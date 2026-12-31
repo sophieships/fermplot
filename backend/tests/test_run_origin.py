@@ -193,7 +193,9 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
         points = _channel_points(db, run_id=run_id)
         assert body["origin_kind"] == "derived"
         assert all(hours == (instant - origin).total_seconds() / 3600 for hours, instant in points)
-        assert body["unified_time"] == []
+        assert body["unified_time"] == [0.0, 1.0]
+        assert body["reported_variables"][0]["values"] == [0.1, 0.25]
+        assert body["variables"] == []
         assert body["eligibility_exclusions"][0]["ineligibility_reason"] == "reported_unit_missing"
         assert body["eligibility_exclusions"][0]["count"] == len(points) == 2
 

@@ -36,6 +36,7 @@ from app.services.assay_reads import (
 from app.services.run_frame_hours import sample_run_hours
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import (
+    REPORTABLE_REASONS,
     RESULT_CENSORED,
     assay_import_gap,
     run_assay_ineligibility_reason,
@@ -63,6 +64,7 @@ class _RunCompanions(TypedDict):
     sample_total: int
     assay_result_total: int
     assay_censored_total: int
+    reported_assay_total: int
     events: list[KindedRunEventSummary]
     phases: list[ProcessPhaseRead]
 
@@ -77,6 +79,7 @@ class RunAssayPlotRecord:
     metric_display_name: str
     canonical_status: CanonicalStatus
     unit_symbol: str | None
+    display_only_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +395,7 @@ class AssayDescriptors:
     def describe_rows(
         self,
         rows: Iterable[tuple[AssayResult, MeasurementType, Unit | None, Unit | None, Acquisition]],
+        reasons: Mapping[UUID, str] | None = None,
     ) -> list[RunAssayPlotRecord]:
         """Attach plot descriptors and canonical status to stored results."""
         return [
@@ -402,12 +406,15 @@ class AssayDescriptors:
                     acquisition,
                     metric,
                     result.measurement_type_version,
-                    result.canonical_unit_id or metric.default_unit_id,
+                    result.unit_id
+                    if reasons is not None
+                    else result.canonical_unit_id or metric.default_unit_id,
                     result.method or metric.method,
                 ),
                 metric_code=metric.code,
                 metric_display_name=metric.name,
                 canonical_status=canonical_status(result, metric),
+                display_only_reason=reasons[result.id] if reasons is not None else None,
                 unit_symbol=unit.symbol if unit is not None else None,
             )
             for result, metric, unit, _, acquisition in rows
@@ -424,7 +431,9 @@ def read_run_companions(
     qualities: Sequence[str],
     start_hours: float | None,
     end_hours: float | None,
-) -> tuple[_RunCompanions, list[RunAssayPlotRecord], list[RunAssayPlotRecord]]:
+) -> tuple[
+    _RunCompanions, list[RunAssayPlotRecord], list[RunAssayPlotRecord], list[RunAssayPlotRecord]
+]:
     """Read independent assay observations and chart annotations in the same snapshot.
 
     A censored result is counted under ``result_censored`` and returned only on
@@ -449,6 +458,20 @@ def read_run_companions(
         censored.add_columns(Acquisition).order_by(AssayResult.id).limit(COMPANION_ROW_LIMIT).all()
     )
     unit_ids = {row[1].default_unit_id for row in [*assay_rows, *censored_rows]}
+    reported = independent.filter(
+        reason.in_(REPORTABLE_REASONS),
+        AssayResult.quality.in_(qualities),
+        AssayResult.value_numeric.is_not(None),
+    )
+    reported_rows = (
+        reported.add_columns(Acquisition, reason)
+        .order_by(AssayResult.id)
+        .limit(COMPANION_ROW_LIMIT)
+        .all()
+        if eligibility_groups
+        else []
+    )
+    unit_ids.update(row[0].unit_id for row in reported_rows)
     unit_ids.update(row.unit_id for row in quality_groups)
     unit_ids.update(row.unit_id for row in eligibility_groups)
     units = (
@@ -499,6 +522,9 @@ def read_run_companions(
         "assay_quality_exclusions": quality_exclusions,
         "sample_total": samples.count(),
         "assay_result_total": assay_total,
+        "reported_assay_total": reported.count()
+        if len(reported_rows) == COMPANION_ROW_LIMIT
+        else len(reported_rows),
         "assay_censored_total": assay_censored_total,
         "events": read_cohort_events(db, [str(run_id)], kinded_run_event_summary)[str(run_id)],
         "phases": read_cohort_phases(db, [str(run_id)])[str(run_id)],
@@ -507,4 +533,8 @@ def read_run_companions(
         companions,
         descriptors.describe_rows(assay_rows),
         descriptors.describe_rows(censored_rows),
+        descriptors.describe_rows(
+            [(r, m, u, c, a) for r, m, u, c, a, _ in reported_rows],
+            {r.id: why for r, _, _, _, _, why in reported_rows if why is not None},
+        ),
     )

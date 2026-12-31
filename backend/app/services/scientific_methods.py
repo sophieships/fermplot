@@ -699,6 +699,8 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             values declared in a unit other than the spec's output unit, a window
             instance that does not fit the window kind, or a reason in the wrong slot.
     """
+    if spec.formula:
+        raise ValueError("Reduce the operands separately before applying the formula")
     method = spec.calculation.method
     definition = METHOD_REGISTRY[method]
     is_rate = method == "rate:v1"

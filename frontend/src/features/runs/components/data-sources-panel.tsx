@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ClockReviewNote } from '@/components/clock-review-note';
 import { ImportOmissions } from '@/components/import-omissions';
 import { LoadError } from '@/components/load-error';
@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { RunDataSource } from '@/lib/api/endpoints/data-sources';
+import type { RunDataSource, RunDataSourceListResponse } from '@/lib/api/endpoints/data-sources';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { profileRepairLink } from '@/lib/profile-repair-link';
@@ -31,6 +31,9 @@ import { useClockAlignmentCommand } from '../hooks/use-clock-alignment-command';
 import { ALIGNMENT_DENIED } from '../lib/run-write';
 
 const SOURCES_PAGE_SIZE = 100;
+const SourceActions = lazy(async () => ({
+  default: (await import('@/components/source-actions')).SourceActions,
+}));
 
 interface DataSourcesPanelProps {
   runId: string;
@@ -42,7 +45,7 @@ function sourceLabel(source: RunDataSource): string {
 }
 
 function alignable(source: RunDataSource): boolean {
-  return source.origin_provenance === 'relative_frame';
+  return !source.removed && source.origin_provenance === 'relative_frame';
 }
 
 function ClockAlignmentControl({
@@ -88,7 +91,9 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
   const [offset, setOffset] = useState(0);
   const command = useClockAlignmentCommand(runId);
   const canWrite = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
-  const sources = useQuery({
+  const sources = useQuery<RunDataSourceListResponse>({
+    refetchInterval: ({ state }) =>
+      state.data?.data_sources.some((item) => item.replacing) ? 2000 : false,
     queryKey: runKeys.dataSources(scopeKey, runId, offset),
     queryFn: ({ signal }) =>
       dataSourcesAPI.listForRun(runId, { limit: SOURCES_PAGE_SIZE, offset }, { signal }),
@@ -101,7 +106,6 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
 
   const rows = sources.data?.data_sources ?? [];
   const anyAlignable = rows.some(alignable);
-
   return (
     <Card>
       <CardHeader>
@@ -140,6 +144,27 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                   <TableCell className="font-medium">
                     <div className="flex flex-wrap items-center gap-2">
                       {sourceLabel(source)}
+                      {source.removed && <Badge variant="outline">Removed</Badge>}
+                      {source.replacing && <span role="status">Importing the new version…</span>}
+                      {source.replacement_error && (
+                        <span role="alert">
+                          The new version could not be imported. {source.replacement_error}
+                        </span>
+                      )}
+                      {source.filename && !source.replacing && (
+                        <Suspense fallback={<Skeleton className="h-8" />}>
+                          <SourceActions
+                            runId={runId}
+                            id={source.id}
+                            filename={source.filename}
+                            removed={source.removed}
+                            failed={!!source.replacement_error}
+                            events={source.source_kind === 'events'}
+                            timeseries={source.source_kind === 'timeseries'}
+                            onChanged={onRunDataChanged}
+                          />
+                        </Suspense>
+                      )}
                       {source.rules_stale &&
                         source.source_profile &&
                         source.channel_rules_revision_id && (

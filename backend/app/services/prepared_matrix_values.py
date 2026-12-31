@@ -97,7 +97,7 @@ def current_censoring(cell: PreparedCell) -> bool:
     if not (bounds.left_count or bounds.right_count):
         return False
     value = current_value(cell)
-    if value is None or cell.scalar is None:
+    if value is None or cell.scalar is None or cell.scalar.calculated is not None:
         return True
     if cell.scalar.method == "max:v1":
         limit = bounds.largest_left_limit

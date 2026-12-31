@@ -58,6 +58,7 @@ def pack_run_data_variable(item: PreparedSeries) -> dict[str, object]:
     """Pack one run variable's retained point columns."""
     return dict(
         _point_columns(item),
+        display_only_reason=item.display_only_reason,
         qualities=item.qualities[0] if len(set(item.qualities)) == 1 else item.qualities,
         breaks=[
             (index, reason) for index, reason in enumerate(item.gap_reasons) if reason is not None
@@ -119,9 +120,14 @@ def pack_comparison_assay_series(item: PreparedAssaySeries) -> RunComparisonAssa
 
 def pack_run_assay_groups(rows: list[RunAssayPlotRecord]) -> list[dict[str, object]]:
     """Pack plotted assay records while retaining their positions in the lane."""
-    groups: dict[tuple[str, str, str | None], list[tuple[int, RunAssayPlotRecord]]] = {}
+    groups: dict[tuple[str, str, str | None, str | None], list[tuple[int, RunAssayPlotRecord]]] = {}
     for position, row in enumerate(rows):
-        key = (row.descriptor.model_dump_json(), row.canonical_status, row.unit_symbol)
+        key = (
+            row.descriptor.model_dump_json(),
+            row.canonical_status,
+            row.unit_symbol,
+            row.display_only_reason,
+        )
         groups.setdefault(key, []).append((position, row))
 
     packed: list[dict[str, object]] = []
@@ -135,13 +141,19 @@ def pack_run_assay_groups(rows: list[RunAssayPlotRecord]) -> list[dict[str, obje
                 metric_code=common.metric_code,
                 metric_display_name=common.metric_display_name,
                 canonical_status=common.canonical_status,
+                display_only_reason=common.display_only_reason,
                 unit_symbol=common.unit_symbol,
                 positions=[position for position, _ in entries],
                 ids=[assay.id for assay in assays],
                 sample_ids=[assay.sample_id for assay in assays],
                 observation_origins=[assay.observation_origin for assay in assays],
                 reported_values=[assay.value_numeric for assay in assays],
-                canonical_values=[assay.canonical_value_numeric for assay in assays],
+                canonical_values=[
+                    None
+                    if common.display_only_reason is not None
+                    else assay.canonical_value_numeric
+                    for assay in assays
+                ],
                 qualities=[validate_quality_value(assay.quality) for assay in assays],
                 censoring=[assay.censoring for assay in assays],
             )

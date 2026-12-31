@@ -1,10 +1,13 @@
 # fermPlot scientific methods
 
-Published equations, conventions, and literature references behind fermPlot's scalar,
-reactor-balance, off-gas, and bioreactor-scale calculations. Statistical modeling and
-design-of-experiments methods live in [`docs/statistical-methods.md`](statistical-methods.md).
-Authoritative input schemas, refusal codes, and edge-case rules live in the backend
-services and their `@pytest.mark.reference` tests.
+See also [statistical methods and experimental design](statistical-methods.md).
+Backend services and their `reference` tests define input and refusal rules.
+
+## Measurement eligibility
+
+A single run can display source readings that calculations exclude. See
+[reported values and calculation approvals](measurement-eligibility.md) for
+unit decisions and the distinction between unreviewed and omitted readings.
 
 ## Incomplete time-series imports
 
@@ -14,20 +17,6 @@ An unreadable endpoint can change a reported result into a refusal. For example,
 substrate `>10, 6, 2` and product `1, 2, 4` at hours 0, 5 and 10 previously gave
 0.5 g/g over the last interval. The whole-run yield is below 0.375 g/g at constant
 volume with no additions or withdrawals. The right limit now withholds the yield.
-
-## Calculation approvals
-
-An approval binds a metric to its canonical unit, permitted source units and missing-unit
-decision. New installations adopt a missing unit only for pH and OD600. A label that
-does not resolve is never a missing unit. Only the reviewed fit, input basis and output
-unit can produce a rate. See [installation and review](ops/scientific-readiness.md#first-install-and-upgrades).
-
-The active plan checks each input against the reviewed metric definition, conversion
-chains, ambiguous symbol claims, species and rate relationships. Balance target units
-and same-sample titer partners also need approval. New units, unambiguous spellings,
-descriptions and plausible ranges leave existing inputs approved. Older operator
-registrations keep their missing-unit choice across metric-only edits when the live
-default still matches. Review never rewrites older observations or repairs their evidence.
 
 ## Scalar methods
 
@@ -87,6 +76,12 @@ the same time retain their readings.
   how treatment lines, requested times and saved results use readings. Interpolation
   follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
   [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+
+### Calculations on declared quantities
+
+Run quantities and experiment responses share the same calculations for named
+summaries, paired readings, changes, rates, thresholds and concentration integrals.
+See [operation definitions, evidence and worked examples](quantity-calculations.md).
 
 ## Reactor material balances
 

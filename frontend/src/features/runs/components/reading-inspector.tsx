@@ -113,16 +113,12 @@ function ReadingInspector({
   return (
     <Sheet open={!!selected} onOpenChange={open}>
       <SheetTrigger asChild>
-        <Button
-          size="xs"
-          variant="link"
-          aria-label={
-            slot === undefined
-              ? 'Inspect overlay reading'
-              : 'Inspect ' + channels[slot].panel.name + ' reading'
-          }
-        >
+        <Button size="xs" variant="link">
           Inspect reading
+          <span className="sr-only">
+            {' '}
+            for {slot === undefined ? 'overlay' : channels[slot].panel.name}
+          </span>
         </Button>
       </SheetTrigger>
       {selected && (

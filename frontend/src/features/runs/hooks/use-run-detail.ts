@@ -52,6 +52,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
       }
       return { run: result.data, etag: result.etag };
     },
+    refetchInterval: ({ state }) => (state.data?.run.replacing_file ? 3000 : false),
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,

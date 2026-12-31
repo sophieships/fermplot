@@ -55,6 +55,7 @@ class QuantityInputs(Closed):
     harvest_titer: HarvestTiterTemplate
     data_revision: Revision
     series: list[QuantitySeries]
+    calculation_units: dict[str, UUID] = Field(default_factory=dict)
 
 
 class QuantitySelection(Closed):

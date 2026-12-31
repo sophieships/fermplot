@@ -155,6 +155,7 @@ def summary_mappings_to_review(
         )
         .join(MetricMapping, MetricMapping.data_source_id == DataSource.id)
         .filter(
+            DataSource.removed_at.is_(None),
             DataSource.run_id.in_(run_ids),
             MetricMapping.is_confirmed.is_(False),
         )

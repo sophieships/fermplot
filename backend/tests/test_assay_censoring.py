@@ -480,3 +480,40 @@ def test_manual_result_without_enough_sample_is_an_endpoint(scalar_fixture):
     prepared, _ = prepare(fixture)
     result = prepared.context.result
     assert (result.value, result.reason, result.time_hours) == (None, "endpoint_unreadable", 72)
+
+
+@pytest.mark.parametrize(
+    ("operation", "limit", "value"),
+    [("difference:v1", 0.1, None), ("scale:v1", 3.0, None), ("scale:v1", 0.1, 0.002)],
+)
+def test_detection_limits_are_assessed_before_combining_sources(
+    scalar_fixture, operation, limit, value
+):
+    fixture = scalar_fixture
+    raw = fixture.spec.model_dump(mode="json")
+    unit = raw["output"]["unit_id"]
+    assay = dict(
+        metric_id=raw["input"]["metric_id"], source_kind="assay_results", assay_method="analyser"
+    )
+    _, bound = _analyser_results(fixture, [(1.0, 2.0), (2.0, limit)])
+    _censor(bound, "left", session=partial(Session, fixture.engine))
+    formula = dict(left_name="Product", operation=operation, input_unit_id=unit)
+    if operation == "difference:v1":
+        formula["right"] = dict(
+            name="Substrate",
+            input=assay,
+            method="last:v1",
+            unit_id=unit,
+            quality=["good"],
+            window={"kind": "all"},
+        )
+    else:
+        raw.update(input=assay, calculation={"method": "max:v1"})
+        formula.update(factor=0.001, factor_unit="1")
+    fixture.spec = ScientificSpecV1.model_validate({**raw, "formula": formula})
+    prepared, _ = prepare(fixture)
+    context = prepared.context
+    assert context.result.value == value
+    assert context.censoring_bounds.left_count == int(value is None)
+    if value is None:
+        assert context.result.reason == "calculation_censored"

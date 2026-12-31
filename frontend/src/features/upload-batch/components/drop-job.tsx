@@ -17,7 +17,7 @@ export function DropJob({
   id?: string | null;
   rejected?: boolean;
   locked: boolean;
-  onReview: () => void;
+  onReview?: () => void;
 }) {
   const recent = useContext(RecentJobs).find((job) => job.id === id);
   const failed = rejected || recent?.status === 'failed' || recent?.status === 'dead_letter';
@@ -35,7 +35,8 @@ export function DropJob({
   return (
     <>
       <IngestionStatus status={status} />
-      {review && (
+      {review && !onReview && <span>Save a corrected export in the watched folder.</span>}
+      {review && onReview && (
         <Button size="sm" variant="outline" disabled={locked} onClick={onReview}>
           Review again
         </Button>

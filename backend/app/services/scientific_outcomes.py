@@ -18,6 +18,14 @@ class Outcome(StrEnum):
 class ReasonCode(StrEnum):
     """Closed stable codes explaining every non-value outcome."""
 
+    THRESHOLD_NOT_REACHED = "threshold_not_reached"
+    CALCULATION_GAP = "calculation_gap"
+    INCOMPLETE_SEQUENCE = "incomplete_sequence"
+    ENDPOINT_MISSING = "endpoint_missing"
+    POSITIVE_ENDPOINTS_REQUIRED = "positive_endpoints_required"
+    SERIES_LIMIT = "series_limit"
+    CALCULATION_CENSORED = "calculation_censored"
+    ZERO_DIVISOR = "zero_divisor"
     INSUFFICIENT_RATE_OBSERVATIONS = "insufficient_rate_observations"
     DEGENERATE_RATE_TIME = "degenerate_rate_time"
     OUTPUT_UNIT_INCOMPATIBLE = "output_unit_incompatible"
@@ -79,6 +87,14 @@ class ReasonCode(StrEnum):
 
 
 REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
+    ReasonCode.THRESHOLD_NOT_REACHED: Outcome.MISSING,
+    ReasonCode.CALCULATION_GAP: Outcome.INCOMPATIBLE,
+    ReasonCode.INCOMPLETE_SEQUENCE: Outcome.MISSING,
+    ReasonCode.ENDPOINT_MISSING: Outcome.MISSING,
+    ReasonCode.POSITIVE_ENDPOINTS_REQUIRED: Outcome.INCOMPATIBLE,
+    ReasonCode.SERIES_LIMIT: Outcome.INCOMPATIBLE,
+    ReasonCode.CALCULATION_CENSORED: Outcome.MISSING,
+    ReasonCode.ZERO_DIVISOR: Outcome.INCOMPATIBLE,
     ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS: Outcome.MISSING,
     ReasonCode.DEGENERATE_RATE_TIME: Outcome.INCOMPATIBLE,
     ReasonCode.OUTPUT_UNIT_INCOMPATIBLE: Outcome.INCOMPATIBLE,
@@ -107,6 +123,7 @@ REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
     ReasonCode.NON_FINITE_VALUE: Outcome.INCOMPATIBLE,
     ReasonCode.UNTIMED_OBSERVATION: Outcome.INCOMPATIBLE,
     ReasonCode.TIED_WINNING_TIME: Outcome.AMBIGUOUS,
+    ReasonCode.INSUFFICIENT_OBSERVATIONS: Outcome.MISSING,
     ReasonCode.REPEATED_TIME: Outcome.AMBIGUOUS,
     ReasonCode.TIED_WINNING_CANDIDATE: Outcome.AMBIGUOUS,
 }

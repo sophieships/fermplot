@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import json
 import platform
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -20,22 +20,26 @@ from app.auth import (
     workspace_not_found,
 )
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
-from app.db.transaction_budget import transaction_budget
-from app.models.domain import Run
+from app.models.domain import MeasurementType, Run
 from app.schemas.auth import Principal
-from app.schemas.catalogue_readiness import PilotCataloguePlan, RateApproval
+from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateApproval
 from app.schemas.retained_inputs import (
+    ResolverReason,
     RetainedManifestContext,
     RetainedPlanIdentity,
     RetainedProvenance,
     RetainedRateContext,
     RetainedScalarResult,
     RetainedSourceReference,
+    RetainedWindow,
+    ScalarCensoringBounds,
     ScalarSnapshotContext,
     ScalarSourceEvidence,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
-from app.services import retained_publication, retained_records
+from app.schemas.scientific_specs import POINT_METHODS, ScientificSpecV1, evaluator_input_basis
+from app.schemas.series import AcquisitionRead
+from app.services import retained_publication, retained_records, scalar_formula
+from app.services.formula_units import viable_sources
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_result_choices import result_choices
 from app.services.retained_assays import AssayInputs, titer_partner_approval
@@ -49,20 +53,11 @@ from app.services.retained_snapshot import (
     resolve_window,
     select_acquisition,
 )
+from app.services.retained_snapshot_budget import SnapshotBudget, scientific_snapshot
 from app.services.retained_storage import RetainedStorageError, storage_transaction
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_methods import evaluate, version_digest
+from app.services.scientific_methods import ReasonCode, ScalarResult, evaluate, version_digest
 from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
-
-
-@dataclass(frozen=True, slots=True)
-class SnapshotBudget:
-    wall_seconds: float
-    statement_ms: int
-    lock_ms: int
-    row_limit: int
-    count_before_extraction: bool
-
 
 RETAINED_BUDGET = SnapshotBudget(
     wall_seconds=600,
@@ -92,31 +87,6 @@ class _StreamedSnapshot:
     proofs: tuple[RetainedFile, ...]
 
 
-@contextmanager
-def _scientific_snapshot(
-    bind: Engine,
-    guard: retained_publication.PreparationGuard,
-    budget: SnapshotBudget,
-) -> Generator[Session]:
-    try:
-        with bind.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
-            with (
-                connection.begin(),
-                transaction_budget(
-                    connection,
-                    timeout_ms=max(int(budget.wall_seconds * 1000), 1),
-                    lock_timeout_ms=budget.lock_ms,
-                    statement_timeout_ms=budget.statement_ms,
-                ),
-            ):
-                connection.execute(text("SET TRANSACTION READ ONLY"))
-                guard.register_backend(connection)
-                with Session(connection, autoflush=False) as db:
-                    yield db
-    finally:
-        guard.clear_backend()
-
-
 def _stream_scalar_snapshot(
     db: Session,
     *,
@@ -136,13 +106,13 @@ def _stream_scalar_snapshot(
     ).one_or_none()
     if run is None:
         raise workspace_not_found()
+    registration = catalogue_plan
     metric, approval, units, report, fingerprint, catalogue_plan, epoch = catalogue(
         db, catalogue_plan, spec.input.metric_id
     )
     if (
-        spec.calculation.method == "rate:v1"
-        and plan_admission_refusal(catalogue_plan.model_dump(mode="json"), spec=spec) is not None
-    ):
+        spec.calculation.method == "rate:v1" or spec.formula is not None
+    ) and plan_admission_refusal(catalogue_plan.model_dump(mode="json"), spec=spec) is not None:
         raise RetainedStorageError("retained_metric_unapproved")
     rate_relation = next(
         (
@@ -161,25 +131,47 @@ def _stream_scalar_snapshot(
             if not log_chain_compatible(unit_id, units)
         )
     fingerprints = unit_evidence_fingerprints(db)
-    inputs = (
-        ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
-        if spec.input.source_kind == "measurements"
-        else AssayInputs(
+
+    def reader(given: ScientificSpecV1, source: MeasurementType) -> ChannelInputs | AssayInputs:
+        if given.input.source_kind == "measurements":
+            return ChannelInputs(db, workspace_id, run_id, source, fingerprints)
+        return AssayInputs(
             db,
             workspace_id,
             run_id,
-            spec,
+            given,
             fingerprints,
-            partner=titer_partner_approval(db, spec, catalogue_plan),
+            partner=titer_partner_approval(db, given, catalogue_plan),
         )
+
+    inputs = reader(spec, metric)
+    sources = [inputs]
+    right = spec.formula.right.specification() if spec.formula and spec.formula.right else None
+    partner_approval = partner_metric = None
+    if right:
+        partner_metric, partner_approval, *_ = catalogue(db, registration, right.input.metric_id)
+        if (
+            spec.formula
+            and spec.formula.operation == "viable_area:v1"
+            and not viable_sources(metric, partner_metric)
+        ):
+            unit_reason = ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+        sources.append(reader(right, partner_metric))
+    identities = sorted(
+        {identity for source_input in sources for identity in source_input.source_ids(1025)}
     )
-    identities = inputs.source_ids(1025)
-    if writer is not None:
-        provenance = retained_records._provenance_scopes(inputs, workspace_id, run_id, identities)
-        writer.reserve(
-            retained_bytes(db, inputs.retained_size(), workspace_id, run_id, identities, provenance)
+    provenance = [
+        scope
+        for source_input in sources
+        for scope in retained_records._provenance_scopes(
+            source_input, workspace_id, run_id, identities
         )
-    evidence, references, proofs, unavailable, source_ids = [], [], [], set(), []
+    ]
+    if writer is not None:
+        sizes = [source_input.retained_size() for source_input in sources]
+        estimate = (sum(n for n, _ in sizes), sum(size for _, size in sizes))
+        writer.reserve(retained_bytes(db, estimate, workspace_id, run_id, identities, provenance))
+    evidence, references, proofs, unavailable = [], [], [], set()
     for source in retained_records._verified_sources(
         db,
         identities,
@@ -188,7 +180,6 @@ def _stream_scalar_snapshot(
         storage_root=storage_root,
         checkpoint=checkpoint,
     ):
-        source_ids.append(source.data_source_id)
         if not source.available:
             unavailable.add(source.data_source_id)
         ordinal = (
@@ -226,49 +217,94 @@ def _stream_scalar_snapshot(
                 )
                 proofs.append(proof)
     # Run even when writer is None so preview enforces the same provenance limits as durable runs.
-    retained_records._provenance(
-        db,
-        retained_records._provenance_scopes(inputs, workspace_id, run_id, source_ids),
-        writer,
-        checkpoint,
-    )
-    # ChannelInputs buffers rows before yielding, so enforce limits before extraction regardless
-    # of budget.count_before_extraction.
-    if budget.count_before_extraction or isinstance(inputs, ChannelInputs):
-        checkpoint()
-        if inputs.exceeds(budget.row_limit):
-            raise RetainedStorageError("retained_observation_limit")
-        if writer is not None and inputs.exceeds(CHUNKED_OBSERVATIONS):
-            raise RetainedStorageError("retained_chunk_limit")
-    inputs.exclude(approval, unavailable, log_incompatible=log_incompatible)
-    acquisition, acq_reason, acq_count = select_acquisition(
-        db, workspace_id, run_id, spec, *inputs.eligible_acquisitions()
-    )
-    window = resolve_window(db, run, acquisition, spec.selection.window)
-    unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
-    stream = retained_records.ScalarObservationStream(spec, window)
-    if isinstance(inputs, ChannelInputs):
-        bounds = stream.bounds
-        inputs.apply_clock_gaps(
-            float(bounds[0]) if bounds else None, float(bounds[1]) if bounds else None
+    retained_records._provenance(db, provenance, writer, checkpoint)
+    selected_count = 0
+    exclusions: Counter[ResolverReason] = Counter()
+
+    def reduce_input(
+        given: ScientificSpecV1,
+        source_input: ChannelInputs | AssayInputs,
+        approved: PilotMetricApproval,
+        issue: ReasonCode | None,
+        readings: scalar_formula.Readings,
+        side: str,
+    ) -> tuple[
+        ScalarResult,
+        AcquisitionRead | None,
+        ReasonCode | None,
+        int,
+        RetainedWindow,
+        ScalarCensoringBounds | None,
+    ]:
+        nonlocal selected_count
+        remaining = budget.row_limit - selected_count
+        # Channels buffer their points before yielding the first record.
+        if budget.count_before_extraction or isinstance(source_input, ChannelInputs):
+            checkpoint()
+            if source_input.exceeds(remaining):
+                raise RetainedStorageError("retained_observation_limit")
+            if writer is not None and source_input.exceeds(CHUNKED_OBSERVATIONS - selected_count):
+                raise RetainedStorageError("retained_chunk_limit")
+        source_input.exclude(approved, unavailable, log_incompatible=log_incompatible)
+        acquisition, acq_reason, acq_count = select_acquisition(
+            db, workspace_id, run_id, given, *source_input.eligible_acquisitions()
         )
-    records = stream.observations(
-        inputs.records(RecordContext(acquisition, unresolved, spec, units, run, checkpoint)),
-        limit=budget.row_limit,
-        writer=writer,
+        window = resolve_window(db, run, acquisition, given.selection.window)
+        unresolved = bool(acq_reason or issue or window.kind == "unresolved")
+        endpoints_only = bool(
+            spec.formula and spec.formula.operation in POINT_METHODS | {"change_difference:v1"}
+        )
+        stream = retained_records.ScalarObservationStream(
+            given, window, endpoints_only=endpoints_only
+        )
+        if isinstance(source_input, ChannelInputs):
+            bounds = stream.bounds
+            source_input.apply_clock_gaps(
+                float(bounds[0]) if bounds else None, float(bounds[1]) if bounds else None
+            )
+        raw = source_input.records(
+            RecordContext(acquisition, unresolved, given, units, run, checkpoint)
+        )
+        records = stream.observations(
+            readings.capture(raw, given, window, side, endpoints_only=endpoints_only)
+            if spec.formula
+            else raw,
+            limit=remaining,
+            writer=writer,
+        )
+        base = (
+            given.model_copy(update={"formula": None, "output": evaluator_input_basis(given)})
+            if given.formula
+            else given
+        )
+        result = evaluate(
+            base,
+            retained_records._input(run_id, given, acquisition, acq_reason, issue, window, records),
+        )
+        for _ in records:
+            pass
+        if sum(stream.exclusions.values()) + result.accounting.total != stream.selected_count:
+            raise RetainedStorageError("retained_accounting_mismatch")
+        selected_count += stream.selected_count
+        exclusions.update(stream.exclusions)
+        return result, acquisition, acq_reason, acq_count, window, stream.censoring_bounds()
+
+    a, b = scalar_formula.Readings(), scalar_formula.Readings()
+    result, acquisition, acq_reason, acq_count, window, censoring = reduce_input(
+        spec, inputs, approval, unit_reason, a, "left"
     )
-    result = evaluate(
-        spec,
-        retained_records._input(
-            run_id, spec, acquisition, acq_reason, unit_reason, window, records
-        ),
-    )
-    for _ in records:
-        pass
+    partner = partner_acquisition = partner_bounds = None
+    if right and partner_approval and partner_metric is not None:
+        other_issue = output_reason(right, partner_approval, units, metric=partner_metric)
+        partner, partner_acquisition, *_, partner_bounds = reduce_input(
+            right, sources[1], partner_approval, other_issue, b, "right"
+        )
+    if spec.formula:
+        censoring = scalar_formula.combined_limits(
+            result, censoring, partner, partner_bounds, spec.formula.operation
+        )
     if writer is not None:
         writer.flush()
-    if sum(stream.exclusions.values()) + result.accounting.total != stream.selected_count:
-        raise RetainedStorageError("retained_accounting_mismatch")
     context = ScalarSnapshotContext(
         workspace_id=workspace_id,
         run_id=run_id,
@@ -312,10 +348,25 @@ def _stream_scalar_snapshot(
         eligible_acquisition_count=acq_count,
         output_unit_reason=unit_reason,
         window=window,
-        selected_count=stream.selected_count,
-        resolver_exclusions=dict(stream.exclusions),
-        censoring_bounds=stream.censoring_bounds(),
-        result=RetainedScalarResult.from_result(result),
+        selected_count=selected_count,
+        partner_approval=partner_approval,
+        partner_acquisition=partner_acquisition,
+        resolver_exclusions=dict(exclusions),
+        censoring_bounds=censoring,
+        result=scalar_formula.calculate(
+            spec,
+            units,
+            metric.quantity_kind,
+            result,
+            partner,
+            a,
+            b,
+            acquisition,
+            partner_acquisition,
+            censoring,
+        )
+        if spec.formula
+        else RetainedScalarResult.from_result(result),
         runtime_python=platform.python_version(),
         runtime_implementation=platform.python_implementation(),
         resolver_implementation_digest=RESOLVER_IMPLEMENTATION_DIGEST,
@@ -348,7 +399,7 @@ def prepare_retained_scalar(
         attempt_guard.check_active()
 
     writer = retained_publication._ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
-    with _scientific_snapshot(bind, attempt_guard, RETAINED_BUDGET) as db:
+    with scientific_snapshot(bind, attempt_guard, RETAINED_BUDGET) as db:
         snapshot = _stream_scalar_snapshot(
             db,
             workspace_id=workspace_id,
@@ -417,7 +468,7 @@ def prepare_scalar_preview(
         row_limit=PREVIEW_ROW_LIMIT,
         count_before_extraction=True,
     )
-    with _scientific_snapshot(bind, preparation_guard, budget) as db:
+    with scientific_snapshot(bind, preparation_guard, budget) as db:
         snapshot = _stream_scalar_snapshot(
             db,
             workspace_id=workspace_id,
