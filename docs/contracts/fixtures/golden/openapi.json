@@ -396,6 +396,20 @@
             ],
             "title": "Hidden Rows"
           },
+          "missing_channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Channels",
+            "type": "array"
+          },
+          "omissions": {
+            "items": {
+              "$ref": "#/components/schemas/ImportOmission"
+            },
+            "title": "Omissions",
+            "type": "array"
+          },
           "preamble_rows": {
             "title": "Preamble Rows",
             "type": "integer"
@@ -409,6 +423,11 @@
           },
           "rows_excluded": {
             "title": "Rows Excluded",
+            "type": "integer"
+          },
+          "rows_lost": {
+            "default": 0,
+            "title": "Rows Lost",
             "type": "integer"
           },
           "rows_outside_block": {
@@ -4952,6 +4971,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -5781,6 +5801,12 @@
               }
             ],
             "title": "New Run Name"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -6913,6 +6939,18 @@
               }
             ],
             "title": "Layout Profile"
+          },
+          "new_run_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Run Name"
           },
           "run_id": {
             "anyOf": [
@@ -20477,6 +20515,74 @@
         "title": "IgnoreRule",
         "type": "object"
       },
+      "ImportOmission": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OmittedReading"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "required": [
+          "code",
+          "reason",
+          "sheet",
+          "count",
+          "items"
+        ],
+        "title": "ImportOmission",
+        "type": "object"
+      },
+      "ImportedSeriesRead": {
+        "additionalProperties": false,
+        "description": "The shared layout and series already read from these bytes.",
+        "properties": {
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "layout": {
+            "additionalProperties": true,
+            "title": "Layout",
+            "type": "object"
+          }
+        },
+        "required": [
+          "layout",
+          "labels"
+        ],
+        "title": "ImportedSeriesRead",
+        "type": "object"
+      },
       "IngestedSourceRead": {
         "additionalProperties": false,
         "description": "A matching source and the run where it can be opened.",
@@ -21087,6 +21193,12 @@
           "filename": {
             "title": "Filename",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "resolution_status": {
             "$ref": "#/components/schemas/ResolutionStatus"
@@ -25696,6 +25808,40 @@
         "title": "NulCharacterRefusal",
         "type": "object"
       },
+      "OmittedReading": {
+        "additionalProperties": false,
+        "properties": {
+          "cell": {
+            "title": "Cell",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_text": {
+            "title": "Time Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "cell",
+          "channel",
+          "text",
+          "time_text"
+        ],
+        "title": "OmittedReading",
+        "type": "object"
+      },
       "OpeningAmountEvidence": {
         "description": "The evidence establishing an opening amount for run formation.",
         "properties": {
@@ -28849,6 +28995,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -34621,6 +34768,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -40606,6 +40754,7 @@
               "missing_absolute_timestamps",
               "metadata_incomplete",
               "missing_relative_time",
+              "import_gap",
               "non_numeric_skipped",
               "no_curated_measurements"
             ],
@@ -41050,6 +41199,13 @@
             "title": "Id",
             "type": "string"
           },
+          "omissions": {
+            "items": {
+              "$ref": "#/components/schemas/ImportOmission"
+            },
+            "title": "Omissions",
+            "type": "array"
+          },
           "origin_provenance": {
             "anyOf": [
               {
@@ -41371,7 +41527,8 @@
             "enum": [
               "duplicate_timestamp",
               "unit_unresolved",
-              "unit_mismatch"
+              "unit_mismatch",
+              "import_gap"
             ],
             "title": "Code",
             "type": "string"
@@ -43600,7 +43757,8 @@
                 "enum": [
                   "multiple_series",
                   "no_eligible_series",
-                  "no_numeric_measurements"
+                  "no_numeric_measurements",
+                  "import_gap"
                 ],
                 "type": "string"
               },
@@ -43702,7 +43860,8 @@
                 "enum": [
                   "multiple_series",
                   "no_eligible_series",
-                  "no_numeric_measurements"
+                  "no_numeric_measurements",
+                  "import_gap"
                 ],
                 "type": "string"
               },
@@ -44991,6 +45150,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -49019,6 +49179,16 @@
             "title": "Id",
             "type": "string"
           },
+          "imported_series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportedSeriesRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ingested_source": {
             "anyOf": [
               {
@@ -49082,6 +49252,17 @@
         "additionalProperties": false,
         "description": "A staged file's table, its draft layout profile, the profiles it matches and suggestions.\n\nA workbook lists every sheet and the sets of sheets that share one layout;\n``header_row`` is the one-based row the drafted header starts at.\n``layout_fingerprint`` is the fingerprint of the table an exact match reads, else of\nthe drafted table. ``matches`` lists the live profiles whose latest approved revision\nthe file matches; ``matches_limited`` is true when more profiles were left uncompared.",
         "properties": {
+          "accepted_readers": {
+            "items": {
+              "enum": [
+                "timeseries",
+                "assay"
+              ],
+              "type": "string"
+            },
+            "title": "Accepted Readers",
+            "type": "array"
+          },
           "channels": {
             "items": {
               "$ref": "#/components/schemas/ChannelCandidatesRead"
@@ -49123,6 +49304,17 @@
             },
             "title": "Groups",
             "type": "array"
+          },
+          "has_resolved_metric": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Resolved Metric"
           },
           "header_row": {
             "anyOf": [
@@ -49213,6 +49405,13 @@
             },
             "title": "Sheets",
             "type": "array"
+          },
+          "vessels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Vessels",
+            "type": "array"
           }
         },
         "required": [
@@ -49273,7 +49472,7 @@
       },
       "SourceFilePreview": {
         "additionalProperties": false,
-        "description": "A staged file read in full under a layout profile, with no scientific write.\n\n``preview_digest`` names what the preview shows: the file, the profile, the reader's\nversion, the zone and each channel's binding with its catalogue fingerprints.",
+        "description": "A staged file read under a layout profile, with no scientific write.\n\n``preview_digest`` names what the preview shows: the file, the profile, the reader's\nversion, the zone and each channel's binding with its catalogue fingerprints.",
         "properties": {
           "accounting": {
             "anyOf": [
@@ -49388,6 +49587,12 @@
             "additionalProperties": true,
             "title": "Layout Profile",
             "type": "object"
+          },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
           },
           "timezone": {
             "anyOf": [
@@ -52451,6 +52656,12 @@
             "title": "Corrections",
             "type": "object"
           },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
+          },
           "sheet": {
             "anyOf": [
               {
@@ -52867,6 +53078,12 @@
             "format": "uuid",
             "title": "Job Id",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -57520,6 +57737,13 @@
             "minimum": 1.0,
             "title": "Max File Size Bytes",
             "type": "integer"
+          },
+          "reactor_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reactor Terms",
+            "type": "array"
           },
           "specified_schema_extensions": {
             "items": {
@@ -96288,6 +96512,18 @@
             }
           },
           {
+            "in": "query",
+            "name": "omission_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Omission Offset",
+              "type": "integer"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -120454,7 +120690,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nor ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose\n``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,\n``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under\na workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object\nthat names an analyser reader and its analyte map, which then reads that analyser's\nexport. ``source_profile_revision_id`` in place of ``layout_profile`` reads it under\nan approved revision's layout.\nA staged time series can use ``specified_schema`` with the reviewed headers, corrections,\npinned channel rules and preview digest from the specified-schema endpoint.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.\n``staged_file_id`` in place of ``file`` promotes a staged source file under the same\nadmission, consuming it in the upload's command.",
+        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nor ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose\n``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,\n``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under\na workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object\nthat names an analyser reader and its analyte map, which then reads that analyser's\nexport. ``source_profile_revision_id`` in place of ``layout_profile`` reads it under\nan approved revision's layout.\nA staged time series can use ``specified_schema`` with the reviewed headers, corrections,\npinned channel rules and preview digest from the specified-schema endpoint.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.\n``staged_file_id`` in place of ``file`` promotes a staged source file under the same\nadmission, consuming it in the upload's command. A promotion creating a run can\nname it with ``new_run_name``.",
         "operationId": "upload_file_api_upload_post",
         "parameters": [
           {
@@ -120730,6 +120966,7 @@
                                       "layout_profile_invalid",
                                       "layout_workbook_format_unsupported",
                                       "layout_workbook_profile_required",
+                                      "run_name_invalid",
                                       "specified_schema_invalid",
                                       "upload_csv_extension_unsupported",
                                       "upload_layout_conflict",
@@ -120750,6 +120987,26 @@
                           "properties": {
                             "code": {
                               "const": "upload_source_invalid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "run_name_invalid",
                               "type": "string"
                             }
                           },

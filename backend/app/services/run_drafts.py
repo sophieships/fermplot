@@ -10,12 +10,17 @@ from app.models.domain import Run
 from app.models.run_events import OperationMode
 from app.services.command_receipts import CommandContext
 from app.services.run_commands import person_origin, refuse_organism, require_active_code
+from app.services.run_discovery import failed_drop_draft
 
 
 def taken_names(db: Session, workspace_id: UUID, names: set[str]) -> set[str]:
     """Return which of ``names`` a run of the workspace already has."""
     return set(
-        db.scalars(select(Run.name).where(Run.workspace_id == workspace_id, Run.name.in_(names)))
+        db.scalars(
+            select(Run.name).where(
+                Run.workspace_id == workspace_id, Run.name.in_(names), ~failed_drop_draft()
+            )
+        )
     )
 
 

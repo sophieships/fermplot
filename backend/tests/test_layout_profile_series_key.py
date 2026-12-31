@@ -39,7 +39,7 @@ def test_a_cell_in_a_row_of_another_series_is_never_read():
     }
     assert absent["raw_records"] == []
     assert absent["metadata"]["accounting"]["rows_excluded"] == 5
-    assert (code, context["cell"]) == ("layout_cell_error", "'Vessel 1'!D3")
+    assert (code, context["cell"]) == ("layout_formula_uncached", "'Vessel 1'!C5")
 
 
 @pytest.mark.parametrize(
@@ -56,7 +56,7 @@ def test_a_row_whose_key_is_blank_or_an_error_refuses_at_its_key_cell(key, code)
 def test_a_reading_that_selects_no_series_checks_every_cell():
     code, context = refusal(one_sheet(PLATE), _layout())
 
-    assert (code, context["cell"]) == ("layout_cell_error", "'Vessel 1'!D3")
+    assert (code, context["cell"]) == ("layout_several_series", "'Vessel 1'!B3")
 
 
 def test_an_error_unread_rows_lists_leaves_a_row_of_another_series_unread():

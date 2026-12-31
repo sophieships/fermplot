@@ -284,7 +284,7 @@ it('allows failed imports to be read again and lists remaining staged copies on 
   await selectFiles('plate.csv', 'other.csv');
   await screen.findByText('2 of 2 staged');
   expect(screen.queryByText(/Already imported/)).toBeNull();
-  expect(screen.getByText(/already waiting for import/)).toBeVisible();
+  expect(screen.getByText('Duplicate of plate.csv')).toBeVisible();
   view.unmount();
   api.on('get', STAGE, {
     schema_version: 1,
@@ -302,10 +302,10 @@ it('makes the other identical file available when the first is removed', async (
   await renderUpload();
   await selectFiles('R1.csv', 'R2.csv');
   await screen.findByText('2 of 2 staged');
-  expect(screen.getByText(/already waiting for import/)).toBeVisible();
+  expect(screen.getByText('Duplicate of R1.csv')).toBeVisible();
   await press('Remove R1.csv');
   await screen.findByText('1 of 1 staged');
-  expect(screen.queryByText(/already waiting for import/)).toBeNull();
+  expect(screen.queryByText('Duplicate of R1.csv')).toBeNull();
   expect(screen.getByText('Ready')).toBeVisible();
 });
 
@@ -474,6 +474,9 @@ it('keeps folder paths and continues after an unreadable file', async () => {
     return file;
   });
   fireEvent.change(screen.getByLabelText('Browse for folder'), { target: { files } });
+  const useName = await screen.findByRole('button', { name: 'Use offline as the new run name' });
+  expect(screen.queryByText('Ready')).toBeNull();
+  fireEvent.click(useName);
   expect(await screen.findByText('Ready')).toBeVisible();
   expect(screen.getByText('A/offline.csv')).toBeVisible();
   expect(screen.getByText('B/offline.csv')).toBeVisible();

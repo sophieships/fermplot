@@ -977,15 +977,29 @@ class IngestionPipeline:
             data_source.layout_signature = layout
             data_source.layout_fingerprint = fingerprint_layout(layout)
 
-        excel_rows = result["metadata"].get("accounting", {}).get("excel_time_rows")
+        accounting = result["metadata"].get("accounting", {})
         variables = result["metadata"].get("variables", [])
+        omitted = accounting.get("omitted_channels", [])
+        missing_metrics: set[str] = set()
+        if omitted:
+            resolver = MetricResolver(self._db)
+            missing_metrics = {
+                metric.code
+                for name in omitted
+                if (metric := resolver.resolve(name).metric) is not None
+            }
         self._record_step(
             job,
             step,
             t0,
             {
                 "rows_parsed": len(raw_records),
-                **({"excel_time_rows": excel_rows} if excel_rows is not None else {}),
+                **(
+                    {"omitted_channels": omitted, "omitted_metrics": sorted(missing_metrics)}
+                    if omitted
+                    else {}
+                ),
+                **{k: accounting[k] for k in ("excel_time_rows", "omissions") if k in accounting},
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,

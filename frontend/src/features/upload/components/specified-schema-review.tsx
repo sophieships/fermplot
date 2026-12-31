@@ -196,7 +196,21 @@ export function SpecifiedSchemaReview({
       {preview?.refusal ? (
         <LayoutRefusalAlert title="Cannot read this file" refusal={preview.refusal} />
       ) : preview ? (
-        <LayoutReviewPreview preview={preview} zone={timezone} stale={!!resetConflict} />
+        <LayoutReviewPreview
+          preview={preview}
+          loadOmissions={async (offset) =>
+            stagedId
+              ? (
+                  await sourceFilesAPI.specifiedSchema(stagedId, {
+                    ...request,
+                    omission_offset: offset,
+                  })
+                ).preview?.accounting?.omissions
+              : undefined
+          }
+          zone={timezone}
+          stale={!!resetConflict}
+        />
       ) : null}
       {resetConflict && !blockedReason ? (
         <Button

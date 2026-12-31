@@ -143,12 +143,13 @@ export function refreshSession(): Promise<boolean> {
  * Hard navigation, not the router: this runs outside any React tree, and a reload drops the
  * dead session's query caches. No-op on the auth routes, so a 401 on /login never loops.
  */
-export function redirectToLogin(): void {
+export function redirectToLogin(expired: boolean): void {
   if (!sessionAuthEnabled() || typeof window === 'undefined') return;
   const { pathname, search } = window.location;
   if (isAuthRoute(pathname)) return;
   removeSignedInStorage();
-  window.location.assign(loginHref(`${pathname}${search}`));
+  const href = loginHref(`${pathname}${search}`);
+  window.location.assign(expired ? href + '&expired=1' : href);
 }
 
 export function resetSessionRefreshForTests(): void {

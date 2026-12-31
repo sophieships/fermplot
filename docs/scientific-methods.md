@@ -12,6 +12,21 @@ A single run can display source readings that calculations exclude. See
 [reported values and calculation approvals](measurement-eligibility.md) for
 unit decisions and the distinction between unreviewed and omitted readings.
 
+## Incomplete time-series imports
+
+A reviewed layout keeps each usable reading on its own clock. When a cell cannot be
+read, the file must still yield readings on more than half the selected rows with
+nonblank measurements. A tie or minority may describe a different part of the run.
+Blank rows and rows outside the selection provide no evidence of coverage. A clock
+restart or a change of vessel still requires a corrected layout.
+
+The preview, run sources and every export manifest list omitted readings by reason with their
+original text and coordinates. A missing timestamp cannot be localized to a calculation
+window. The affected channel is therefore withheld across its full span from response and
+balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
+An omitted peak could otherwise lower a maximum by the entire observed range. No value
+is imputed. Unaffected channels retain their original values.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric

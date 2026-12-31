@@ -144,6 +144,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "timestamp_ambiguous_local_time": (
             "The file has a local time that occurs twice on a clock change."
         ),
+        "timestamp_calendar_invalid": "A date is invalid. Check the day and month order.",
         "timestamp_format_invalid": ("The file has a timestamp that is not an ISO-8601 instant."),
         "timestamp_locale_ambiguous": (
             "The file has a numeric date whose day and month order is ambiguous."

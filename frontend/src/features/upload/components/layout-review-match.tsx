@@ -31,6 +31,7 @@ function NewHeaders({ match }: { match: SourceProfileMatch }) {
 /** Offer a single matching profile or ask the user to choose among several. */
 export function LayoutReviewMatch({
   matches,
+  action,
   busy,
   blockedReason,
   stagedId,
@@ -40,6 +41,7 @@ export function LayoutReviewMatch({
   onReview,
 }: {
   matches: readonly SourceProfileMatch[];
+  action: string;
   busy: boolean;
   blockedReason: string | null;
   stagedId: string;
@@ -122,19 +124,14 @@ export function LayoutReviewMatch({
       ) : preview.data ? (
         <LayoutReviewPreview
           preview={preview.data.preview}
+          loadOmissions={preview.data.loadOmissions}
           zone={timezone}
           stale={preview.isFetching}
         />
       ) : null}
       <ReasonedButton
         label={
-          exact
-            ? busy
-              ? 'Uploading…'
-              : 'Upload'
-            : review
-              ? 'Review columns'
-              : 'Review new columns'
+          exact ? (busy ? 'Uploading…' : action) : review ? 'Review columns' : 'Review new columns'
         }
         busy={busy}
         reason={blockedReason ?? reason}

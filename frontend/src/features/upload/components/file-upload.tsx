@@ -23,7 +23,7 @@ import { AmbrStationOptions } from './ambr-station-options';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { ExistingRunChoice } from './existing-run-choice';
-import { FileDropZone, isSystemFile } from './file-drop-zone';
+import { FileDropZone, isSystemFile, SkippedFiles } from './file-drop-zone';
 import { LazyAssayReaderMap, LazyLayoutReview } from './lazy-readers';
 import {
   PlainUploadTracker,
@@ -192,14 +192,20 @@ export default function FileUpload({
     suggestion,
   } = useReadChoices(firstFile);
 
+  const dropNumber = useRef(0);
   function addBatch(items: DropItem[]) {
     if (run) {
       setUploadMessage(ONE_FILE_PER_RUN);
       return;
     }
+    const dropId = ++dropNumber.current;
     setBatch({
       scopeKey,
-      items: [...drop, ...selectedFiles.map((file) => ({ file, path: file.name })), ...items],
+      items: [
+        ...drop,
+        ...selectedFiles.map((file) => ({ file, path: file.name, dropId: 0 })),
+        ...items.map((item) => ({ ...item, dropId })),
+      ],
     });
     setSelectedFiles([]);
     setUploadMessage(null);
@@ -326,19 +332,13 @@ export default function FileUpload({
         onBatch={addBatch}
       />
       {!drop.length && !readOnlyReason && <LastDrop key={scopeKey} scopeKey={scopeKey} />}
-      {skipped.length > 0 && (
-        <details className="mt-3 text-sm">
-          <summary>Skipped system files ({skipped.length})</summary>
-          <ul>
-            {skipped.map((item, index) => (
-              <li key={item.path + index}>{item.path}</li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <SkippedFiles skipped={skipped} />
       {drop.length > skipped.length && !readOnlyReason && (
         <ExperimentDrop
           key={scopeKey}
+          timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
+          onZone={setSelectedTimezone}
+          onQueued={onUploadQueued}
           items={drop.filter((item) => !skipped.includes(item))}
           remove={(item) =>
             setBatch((current) => ({
@@ -352,6 +352,7 @@ export default function FileUpload({
       <SelectedFiles files={selectedFiles} locked={destinationLocked} onRemove={removeFile} />
 
       {target &&
+        !drop.length &&
         !target.fixed &&
         !readOnlyReason &&
         !destinationActive &&
@@ -364,12 +365,14 @@ export default function FileUpload({
             onChange={chooseRun}
           />
         )}
-      <DestinationUploadSection
-        destinationState={destinationState}
-        destinationAccess={destinationAccess}
-        isUploading={isUploading}
-        setUploadMessage={setUploadMessage}
-      />
+      {!drop.length && (
+        <DestinationUploadSection
+          destinationState={destinationState}
+          destinationAccess={destinationAccess}
+          isUploading={isUploading}
+          setUploadMessage={setUploadMessage}
+        />
+      )}
 
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">

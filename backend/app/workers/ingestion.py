@@ -888,6 +888,9 @@ class IngestionWorker:
             "data_revision": data_revision,
             "filename": filename,
             "rows_processed": rows_processed,
+            "omitted_readings": sum(
+                group["count"] for step in (parse, assay) for group in step.get("omissions", [])
+            ),
             "columns_detected": [str(column) for column in columns],
             "time_ranges": time_ranges or existing_metadata.get("time_ranges", {}),
             "resolution_status": resolution_status,
