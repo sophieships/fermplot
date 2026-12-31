@@ -15,19 +15,9 @@ import {
 import { logError } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import type { ScientificProvenance } from './chart-export-provenance';
+import type { FigureSource } from './export-run-chart';
 import { FLAGGED_MARKER_SERIES_ID } from './flagged-markers';
 
-export interface FigurePanel {
-  title: string;
-  notes?: readonly string[];
-  option: object;
-  provenance?: ScientificProvenance;
-  legend?: readonly { label: string; color: string; symbol?: string }[];
-}
-export interface FigureSource {
-  name: string;
-  panels: FigurePanel[];
-}
 export interface PanelContext {
   notes?: readonly string[];
   exclusions?: readonly {

@@ -4,11 +4,22 @@ import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
 import { downloadFile } from '@/lib/download';
 import { sanitizeCsvCell } from '@/lib/run-export';
-import { pngWithProvenance } from './chart-export-provenance';
+import { pngWithProvenance, type ScientificProvenance } from './chart-export-provenance';
 import { type ChartWindow, dataZoomWindow } from './chart-window';
-import type { FigurePanel, FigureSource } from './figure-menu';
 
 echarts.use([GraphicComponent, CanvasRenderer, SVGRenderer]);
+
+interface FigurePanel {
+  title: string;
+  notes?: readonly string[];
+  option: object;
+  provenance?: ScientificProvenance;
+  legend?: readonly { label: string; color: string; symbol?: string }[];
+}
+export interface FigureSource {
+  name: string;
+  panels: FigurePanel[];
+}
 
 type Fields = Record<string, unknown>;
 interface Layer {
