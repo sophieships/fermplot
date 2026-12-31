@@ -20,6 +20,7 @@ from pydantic import ValidationError, WithJsonSchema
 from sqlalchemy.orm import Session
 
 from app.api import refusals
+from app.api.endpoints.source_file_preview import PREVIEW_UNAVAILABLE
 from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_commands import PlainUploadResponse, queue_plain_upload, replay_plain_upload
 from app.api.upload_destination_commands import (
@@ -222,6 +223,7 @@ def _upload_source(
     response_model=UploadDestinationAccepted | FileUploadAcceptedResponse | FileUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
     responses={
+        **PREVIEW_UNAVAILABLE,
         **refusal_responses(404, "Not in this workspace", refusals.coded_refusal("not_found")),
         409: {
             "description": "Conflicts with a stored upload, a receipt or a promoted staged "
@@ -441,7 +443,7 @@ def upload_file(
     if replayed is not None:
         return replayed
     if schema is not None:
-        verify_schema(db, workspace_id, schema, staged_source, effective_timezone)
+        verify_schema(db, actor, schema, staged_source, effective_timezone)
     # The worker module reaches this endpoint through the pipeline; handing the queue
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
