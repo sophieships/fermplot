@@ -49,7 +49,12 @@ case "$*" in
             *"python -c "*)
                 if [[ -e $state/kill-check ]]; then kill -KILL "$(cut -d' ' -f1 ../lock/pid)"; exit 1; fi
                 [[ ! -e $state/unhealthy ]] ;;
-            *"up -d"*" 240")
+            *"up -d"*"--wait tls")
+                host=$(cat tls/host)
+                [[ $host != 192.0.2.99 && ! -e $state/missing ]] || exit 1
+                echo "$host" > "$state/shared" ;;
+            *"rm -sf tls") rm -f "$state/shared" ;;
+            *"up -d"*" 240 nginx worker")
                 if [[ -e $state/busy ]] && grep -q 'NGINX_HOST_PORT=8123' settings; then exit 1; fi
                 [[ -f rows ]] || echo first > rows
                 echo "$3" > "$state/serving"
@@ -87,7 +92,7 @@ def command(lab: Path, *args: str, **settings: str):
 @pytest.mark.parametrize(
     ("setting", "value", "remedy"),
     [
-        ("ENGINE", "24.0.9", "Upgrade Docker Engine"),
+        ("ENGINE", "27.5.1", "Upgrade Docker Engine"),
         ("COMPOSE", "2.9.0", "Upgrade Docker Compose"),
         ("CPU", "linux/386", "amd64 or arm64"),
         ("RAM", "2000000000", "4 GB of memory"),
@@ -209,8 +214,8 @@ def test_retry_install_after_late_port_conflict(lab: Path):
     assert "Open http://localhost:8124" in result.stdout
 
 
-def test_lab_certificate_survives_upgrade_and_restore_until_sharing_stops(installed: Path):
-    result = command(installed, "share", "lab-pc.local")
+def test_upgrade_keeps_the_certificate_but_restore_is_local(installed: Path):
+    result = command(installed, "share", "Lab-PC.local")
     assert result.returncode == 0, result.stderr
     assert "Open https://lab-pc.local:8443" in result.stdout
     fingerprint = result.stdout.strip().split("=")[-1]
@@ -218,17 +223,49 @@ def test_lab_certificate_survives_upgrade_and_restore_until_sharing_stops(instal
     upgrade = command(installed, "upgrade")
     assert upgrade.returncode == 0, upgrade.stderr
     assert "Open https://lab-pc.local:8443" in upgrade.stdout
-    result = command(installed, "backup")
-    assert result.returncode == 0, result.stderr
-    path = Path(result.stdout.split("Backup: ")[1].splitlines()[0])
+    assert fingerprint in upgrade.stdout
+    local = command(installed, "share", "off")
+    assert local.returncode == 0, local.stderr
+    assert "Open http://localhost:8080" in local.stdout
+    path = Path(upgrade.stdout.split("Backup: ")[1].splitlines()[0])
     copy = installed / "restore"
     copy.mkdir()
     shutil.copy(OPS / "fermplot", copy)
 
     restored = run_script(installed, copy / "fermplot", "restore", str(path), "8125")
     assert restored.returncode == 0, restored.stderr
-    assert "Open https://lab-pc.local:8443" in restored.stdout
-    assert fingerprint in restored.stdout
-    local = run_script(installed, copy / "fermplot", "share", "off")
-    assert local.returncode == 0, local.stderr
-    assert "Open http://localhost:8125" in local.stdout
+    assert "Open http://localhost:8125" in restored.stdout
+    assert "bash fermplot share" in restored.stdout
+    assert not (installed / "state" / "shared").exists()
+
+
+@pytest.mark.parametrize("problem", ["expired", "missing"])
+def test_unavailable_sharing_does_not_block_repeated_backups(installed: Path, problem: str):
+    assert command(installed, "share", "lab-pc.local").returncode == 0
+    if problem == "expired":
+        openssl = installed / "bin" / "openssl"
+        openssl.write_text("#!/bin/bash\nexit 1\n")
+        openssl.chmod(0o755)
+    else:
+        (installed / "state" / "missing").touch()
+
+    warning = "expired" if problem == "expired" else "unavailable"
+    for _ in range(2):
+        result = command(installed, "backup")
+        assert result.returncode == 0, result.stderr
+        assert "Open http://localhost:8080" in result.stdout
+        assert warning in result.stderr
+    assert len(list((installed / "deploy" / ".fermplot" / "backups").glob("*/database.dump"))) == 2
+    assert command(installed, "admin").returncode == 0
+
+
+def test_failed_address_change_restores_the_previous_listener(installed: Path):
+    first = command(installed, "share", "lab-pc.local")
+    assert first.returncode == 0, first.stderr
+    fingerprint = first.stdout.strip().split("=")[-1]
+
+    failed = command(installed, "share", "192.0.2.99")
+
+    assert failed.returncode != 0
+    assert (installed / "state" / "shared").read_text().strip() == "lab-pc.local"
+    assert fingerprint in failed.stdout
