@@ -23,7 +23,7 @@ async function visibleReading(page, time) {
   const times = await rows.locator('td:first-child').allInnerTexts();
   const candidates = times
     .map((t, i) => [Number(t), i])
-    .filter(([t]) => Math.abs(t - time) <= 0.05);
+    .filter(([t]) => Math.abs(t - time) <= 0.05000001);
   const index = time == null ? times.length - 1 : candidates.length === 1 ? candidates[0][1] : -1;
   const cell = rows.nth(index).locator('td').nth(col);
   const text =
@@ -59,6 +59,19 @@ for (const { email, workspace, output, brief, checkpoint } of tasks) {
       }
       const save = (attempt) =>
         writeFile(join(output, 'attempt.json'), JSON.stringify({ ...attempt, screens }, null, 2));
+      let figures = 0;
+      async function exportPanel() {
+        const download = page.waitForEvent('download');
+        await page.getByRole('menuitem', { name: 'Images and data (ZIP)' }).click();
+        const path = join(output, 'figure-' + ++figures + '.zip');
+        await (await download).saveAs(path);
+        const { stdout } = await promisify(execFile)(
+          process.env.LAB_PYTHON,
+          ['-m', 'tests.proving_ground.figure', path],
+          { cwd: resolve('../backend') }
+        );
+        return JSON.parse(stdout);
+      }
       async function journey() {
         await page.goto('/login');
         await page.getByLabel('Email', { exact: true }).fill(email);
@@ -77,7 +90,11 @@ for (const { email, workspace, output, brief, checkpoint } of tasks) {
         delete process.env.LAB_TASKS;
         delete process.env.BROWSER_JOURNEY_PASSWORD;
         const { default: drive } = await import(driver);
-        return drive({ ...brief, address: baseURL }, page, capture, { ...history, attempt });
+        return drive({ ...brief, address: baseURL }, page, capture, {
+          ...history,
+          attempt,
+          exportPanel,
+        });
       }
       let timer;
       try {

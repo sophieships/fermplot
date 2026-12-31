@@ -16,7 +16,19 @@ function choose(question, options, evidence, { vessel, labels, story }) {
     if (new Set(timed.map((text) => text.replace(/[A-Z]+\d+:([A-Z]+\d+).*/, '$1'))).size === 1)
       return only(headers);
   }
-  if (question === 'Series') {
+  if (question === 'What do the quality codes mean?') {
+    if (/0 (?:for|means|=) good/i.test(story)) return match(/means good$/);
+    if (/0 (?:for|means|=) bad/i.test(story)) return match(/means bad$/);
+  }
+  if (question === 'Table shape') {
+    const row = evidence.match(/^(\d+)\s+(?:age|time|elapsed|hours?)\b.*?\t[0-9]/im);
+    if (row) return match(new RegExp('^Time across row ' + row[1] + ','));
+    if (/\b(?:analyte|compound|composé|tag(?:name)?)(?=\s|$)/i.test(evidence))
+      return match(/ names /);
+  }
+  if (question === 'Leave out the marked rows?' && /reject|rejetée/i.test(evidence))
+    return match(/rejected rows/);
+  if (question === 'Series' || question === 'Which series should be read?') {
     const series = options.filter((name) => name.includes(' = '));
     const selected = series.filter((name) => labels.includes(name.split(' = ').at(-1)));
     if (vessel) {
@@ -25,12 +37,12 @@ function choose(question, options, evidence, { vessel, labels, story }) {
       if (
         series.length &&
         series.every((name) =>
-          /unit|sample|analyte|compound|tag|metric|channel|status|validation|quality|échantillon|composé/i.test(
+          /unit|sample|well|analyte|compound|tag|metric|channel|status|validation|quality|échantillon|composé/i.test(
             name.split(' = ')[0]
           )
         )
       )
-        return match(/^No column names the series$/);
+        return match(/^(No column names the series|Read these labels as one series)$/);
     }
     // One selection opens the preview and its split control for all named vessels.
     if (!vessel && selected.length === series.length && selected.length > 1) return selected[0];
@@ -62,6 +74,7 @@ function choose(question, options, evidence, { vessel, labels, story }) {
 }
 
 export async function resolveLayout(page, context, ask) {
+  const attempts = new Set();
   for (;;) {
     const tableLegend = page.locator('legend').filter({ hasText: /^Table$/ });
     // A custom header row need not be one of the suggested tables.
@@ -75,7 +88,17 @@ export async function resolveLayout(page, context, ask) {
         hasNot: page.getByRole('radio', { checked: true }),
       })
       .first();
-    if (!(await group.count())) return;
+    if (!(await group.count())) {
+      const question = 'Which series should be read?';
+      const select = page.getByRole('combobox', { name: question });
+      if (!(await select.isVisible()) || (await select.inputValue())) return;
+      const options = await select.locator('option:enabled').allInnerTexts();
+      const response = choose(question, options, '', context);
+      ask(question, response);
+      if (!response) return 'Unresolved question: ' + question;
+      await select.selectOption({ label: response });
+      continue;
+    }
     const question = await group.locator('legend').innerText();
     const choices = group
       .locator('label')
@@ -84,9 +107,14 @@ export async function resolveLayout(page, context, ask) {
     const response = choose(
       question,
       options,
-      (await group.locator('p').allInnerTexts()).join(' '),
+      question === 'Table shape'
+        ? await page.getByRole('region', { name: 'Review the layout' }).innerText()
+        : (await group.locator('p').allInnerTexts()).join(' '),
       context
     );
+    const id = await group.getByRole('radio').first().getAttribute('name');
+    if (attempts.has(id)) return 'Question did not accept the answer: ' + question;
+    attempts.add(id);
     ask(question, response);
     if (!response) return 'Unresolved question: ' + question;
     await choices.nth(options.indexOf(response)).getByRole('radio').click();

@@ -25,12 +25,33 @@ async function ingest(page, runs, vessel) {
   return 'Ingestion complete';
 }
 
-async function readRun(page, href, vessel, requested, answers, capture) {
-  const targets = requested.filter((r) => r.vessel === vessel);
+function calculate(method, readings) {
+  const initial = readings[0];
+  const final = readings[1];
+  const values = readings.map((reading) => Number(reading.value));
+  const change = values[1] - values[0];
+  switch (method) {
+    case 'peak':
+      return Math.max(...values);
+    case 'mean':
+      return values.reduce((total, value) => total + value, 0) / values.length;
+    case 'productivity':
+      return change / (final.time - initial.time);
+    case 'log_slope':
+      return Math.log(values[1] / values[0]) / (final.time - initial.time);
+    case 'yield':
+      return change / (values[2] - values[3]);
+  }
+}
+
+async function readRun(page, href, vessel, requested, answers, capture, exportPanel) {
+  const jobs = requested.filter((r) => r.vessel === vessel);
+  const inputs = new Set(jobs.flatMap((job) => job.inputs ?? []));
+  const targets = jobs.flatMap((job) => job.inputs ?? [job]).filter((r) => r.vessel === vessel);
   if (!targets.length) return;
   const url = new URL(href, page.url());
   url.searchParams.set('tab', 'data');
-  url.searchParams.set('metrics', targets.map((r) => r.code).join(','));
+  url.searchParams.set('metrics', [...new Set(targets.map((r) => r.code))].join(','));
   await page.goto(url.href);
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   const plots = page.getByRole('button', { name: / panel menu$/ });
@@ -40,23 +61,68 @@ async function readRun(page, href, vessel, requested, answers, capture) {
     .or(page.getByRole('alert'))
     .first()
     .waitFor();
-  let found = false;
-  for (const { metric, label, time } of targets) {
-    const menu = button(page, label + ' panel menu');
+  const all = page.getByRole('checkbox', { name: /^Show all .* metrics$/ });
+  if ((await all.isVisible()) && !(await all.isChecked())) {
+    for (const r of targets) {
+      if (!(await button(page, r.label + ' panel menu').isVisible())) {
+        await all.click();
+        await plots.first().waitFor();
+        await page
+          .getByText('Updating the visible window…', { exact: true })
+          .waitFor({ state: 'hidden' });
+        break;
+      }
+    }
+  }
+  const readings = new Map();
+  for (const label of new Set(targets.map((r) => r.label))) {
+    const input = targets.find((target) => target.label === label);
+    const menu = button(page, label + ' panel menu').or(
+      button(page, input.metric + ' · As reported panel menu')
+    );
     if (!(await menu.isVisible())) continue;
     await menu.click();
+    const requests = targets.filter((r) => r.label === label);
+    // The table rounds to four significant figures. Use the chart's CSV for arithmetic.
+    const points = requests.some((r) => inputs.has(r)) ? await exportPanel() : null;
+    if (points) await menu.click();
     await page.getByRole('menuitem', { name: 'View as table' }).click();
     const sheet = page.getByTestId('metric-table-sheet');
     await sheet.locator('tbody tr').last().scrollIntoViewIfNeeded();
-    const reading = await capture(vessel + ' · ' + label, time);
-    if (reading?.value != null) {
-      found = true;
-      answers.push({ vessel, metric, time, unit: reading.unit, value: reading.value });
+    for (const target of requests) {
+      const reading = await capture(vessel + ' · ' + label, target.time);
+      if (reading?.value == null) continue;
+      if (!inputs.has(target)) readings.set(target, reading);
+      else {
+        const values = new Set(
+          points.filter(([x]) => Math.abs(x - target.time) < 1e-9).map(([, y]) => y)
+        );
+        if (values.size === 1) readings.set(target, { unit: reading.unit, value: [...values][0] });
+      }
     }
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'hidden' });
   }
-  if (!found) await capture(vessel + ' · Requested measurements unavailable');
+  for (const job of jobs) {
+    const { metric, time, unit, calculation, inputs } = job;
+    if (calculation) {
+      if (!inputs?.length || !inputs.every((r) => readings.get(r)?.unit === r.unit)) continue;
+      const value = calculate(
+        job.method,
+        inputs.map((r) => ({ time: r.time, value: readings.get(r).value }))
+      );
+      if (Number.isFinite(value)) answers.push({ vessel, metric, time, unit, value });
+    } else if (readings.has(job)) {
+      const reading = readings.get(job);
+      answers.push({ vessel, metric, time, unit: reading.unit, value: reading.value });
+    }
+  }
+  if (
+    jobs.some(
+      (r) => !answers.some((a) => a.vessel === vessel && a.metric === r.metric && a.time === r.time)
+    )
+  )
+    await capture(vessel + ' · Requested measurements unavailable');
 }
 
 function runId(href, page) {
@@ -311,6 +377,7 @@ export default async function drive(
     }
     previous.push({ vessel, file, data });
   }
-  for (const [vessel, href] of runs) await readRun(page, href, vessel, requested, answers, capture);
+  for (const [vessel, href] of runs)
+    await readRun(page, href, vessel, requested, answers, capture, state.exportPanel);
   return attempt;
 }

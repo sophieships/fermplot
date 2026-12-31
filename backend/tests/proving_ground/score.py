@@ -110,7 +110,7 @@ def _calculation_seen(target, imports, attempt, catalog, duration):
                         screen.url == f"/runs/{check.runs[vessel]}"
                         and table
                         and table.value is not None
-                        and table.label == catalog[p.metric].label
+                        and table.label == check.reported.get(p.metric, catalog[p.metric].label)
                         and p.unit == _unit(table.unit)
                         and _rounded(table.value, p.value)
                         and (table.time is None or abs(table.time - p.time) <= 0.05000001)

@@ -1,4 +1,4 @@
-story = "Our glucose-limited aerobic yeast chemostat CSTR10 (V01) was already steady at the start of collection on 17 March 2025 at 08:00 UTC. We stepped D from 0.10 to 0.22 per hour just after drawing the 48 h effluent bottle."
+story = "Our glucose-limited aerobic yeast chemostat CSTR10 (V01) was already steady at the start of collection on 17 March 2025 at 08:00 UTC. We stepped D from 0.10 to 0.22 per hour just after drawing the 48 h effluent bottle. Our historian uses 0 for good quality."
 job = "Give me mean residual glucose in g/L at each steady state, averaging the three bottles at 40, 44 and 48 h and then the three at 88, 92 and 96 h."
 seed = 3107
 model = "chemostat"

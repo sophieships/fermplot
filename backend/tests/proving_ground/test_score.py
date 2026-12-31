@@ -1,10 +1,12 @@
 import json
 import shutil
 from decimal import Decimal
+from zipfile import ZipFile
 
 import pytest
 
 from tests.proving_ground.browser import brief
+from tests.proving_ground.figure import readings
 from tests.proving_ground.generate import Answer, Point, Truth
 from tests.proving_ground.manifest import LABS, Metric, Omission, load
 from tests.proving_ground.score import Attempt, Screen, Submission, Table, grade, report
@@ -240,3 +242,25 @@ def test_scoreboard_counts_questions_across_deliveries_and_groups_timeouts(trial
     }
     assert result["stops"] == {"Browser timeout": ["first", "second"]}
     assert "Which flask? → V02" in (tmp_path / "scoreboard.html").read_text()
+
+
+def test_visible_column_omission_requires_matching_file_column_and_row_extent(trial):
+    truth, attempt, _, _ = trial
+    truth.left_out = [Omission(file="data.csv", at="C2:C15", reason="correction")]
+    screen = attempt.screens[0]
+    screen.text = "Left out of readings (1) · data.csv · rows 2–15\nColumn 3 · correction"
+    assert grade(*trial)["outcome"] == "finished"
+    notice = screen.text
+    for old, new in [("2–15", "2–14"), ("Column 3", "Column 4"), ("data.csv", "other.csv")]:
+        screen.text = notice.replace(old, new)
+        assert grade(*trial)["outcome"] == "stuck"
+
+
+def test_panel_download_keeps_precision_and_excludes_annotations(tmp_path):
+    path = tmp_path / "figure.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr(
+            "figure.csv",
+            "Layer,X,Y,Note\nline,2,86.736379,\nevent,2,99,feed\nscatter,3,0,\nline,4,,",
+        )
+    assert list(readings(path)) == [(2, 86.736379), (3, 0)]
