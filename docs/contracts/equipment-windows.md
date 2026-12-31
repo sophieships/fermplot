@@ -4,9 +4,13 @@ Use the [scale descriptor equations](../scientific-methods.md) for both the
 run endpoint and a saved window. The endpoint keeps its original assumptions.
 For a window, apply the equations at each agitation or gas flow reading on its
 own clock. Sum the ungassed powers of independently acting impellers of equal
-diameter. Flag a minimum impeller Reynolds number of 10,000 or less, or an
-unverified regime. Flow per volume retains the stated gas reference. Gas velocity
+diameter. Flow per volume retains the stated gas reference. Gas velocity
 needs the vessel temperature and absolute pressure.
+
+Flag power when the minimum impeller Reynolds number is 10,000 or less
+(McCabe, Smith and Harriott, *Unit Operations of Chemical Engineering*, 5th ed.,
+p. 253, baffled tanks). If the Reynolds number is unavailable, flag the
+unverified regime.
 
 Use the measured density and viscosity, or labeled water defaults when a
 channel is absent. The window can specify viscosity, pressure and fixed working
@@ -29,11 +33,8 @@ computing power would change that answer.
 
 ## Effect of a missing reading
 
-A gap occupying
-fraction `f` of the window can change the mean by at most `f` times the
+A gap occupying fraction `f` of the window can change the mean by at most `f` times the
 descriptor range over that gap, with no finite bound for an unknown range.
-For an isolated missing point
-halfway across a two-hour span in a six-hour window, the omitted trapezoid
+For an isolated missing point halfway across a two-hour span in a six-hour window, the omitted trapezoid
 weight is one sixth. A complete reading between 576 and 4,608 W/m³ can move
-the second example by at most 336 W/m³. No universal bound exists without a
-bound on the missing readings.
+the second example by at most 336 W/m³.

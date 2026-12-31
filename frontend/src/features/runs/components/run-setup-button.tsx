@@ -9,14 +9,29 @@ const SetupDialog = dynamic(() => import('./run-setup-dialog'), {
   loading: () => <span role="status">Opening…</span>,
 });
 
-export function RunSetupButton({ runId, reload }: { runId?: string; reload?: () => void }) {
+export function RunSetupButton({
+  runId,
+  reload,
+  runIds,
+  experimentId,
+}: {
+  runId?: string;
+  reload?: () => void;
+  runIds?: readonly string[];
+  experimentId?: string;
+}) {
   const [open, setOpen] = useState(false);
   const { principal, scopeKey } = useCurrentUser();
   if (!permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist')) return null;
-  const label = runId ? 'New run like this one' : 'Run templates';
+  const follow = !!(runIds || experimentId);
+  const label = follow ? 'Plan follow-ups' : runId ? 'New run like this one' : 'Run templates';
   return (
     <>
-      <Button size={runId ? 'sm' : 'default'} variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        size={runId || follow ? 'sm' : 'default'}
+        variant="outline"
+        onClick={() => setOpen(true)}
+      >
         <IconCopy aria-hidden="true" />
         {label}
       </Button>
@@ -25,6 +40,8 @@ export function RunSetupButton({ runId, reload }: { runId?: string; reload?: () 
           key={scopeKey + runId}
           title={label}
           runId={runId}
+          runIds={runIds}
+          experimentId={experimentId}
           reload={reload}
           close={() => setOpen(false)}
         />

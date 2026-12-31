@@ -8,12 +8,12 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 from app.core.layout_profile.blocks import Blocks
+from app.core.layout_profile.columns import Selection
 from app.core.layout_profile.delimited_rows import check_width, data_rows
 from app.core.layout_profile.grammar import (
     MAX_COLUMNS,
     DelimitedContainer,
     Delimiter,
-    Selection,
     TableLayout,
     UnreadRows,
 )
@@ -31,6 +31,7 @@ from app.core.layout_profile.refusal import (
     repeated_header,
     unnamed_cell,
 )
+from app.core.layout_profile.sections import SectionRead, read_sections
 from app.core.layout_profile.units import changed_time_header
 from app.core.layout_profile.workbook_cells import Cell, cell_text
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
@@ -69,20 +70,26 @@ class Table:
     series_rows: tuple[tuple[str, int, int], ...] = ()
     blocks: tuple[Block, ...] = ()
     records: UnreadRows | None = None
+    sections: SectionRead | None = None
 
     @property
     def total_rows(self) -> int:
         """Return the number of physical lines."""
         return len(self.lines)
 
-    def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[str] | None]]:
+    def rows(
+        self, width: int, unselected: Selection
+    ) -> Iterator[tuple[int, Sequence[Cell] | None]]:
         """Yield each data row's index with its cells, or None for a blank row.
 
         Every cell is text that only the executor checks, so ``unselected`` changes nothing.
         """
-        return data_rows(
+        rows = data_rows(
             self.lines, self.data_start, self.delimiter, width, self.data_end, self.records
         )
+        for index, cells in rows:
+            if self.sections is None or index not in self.sections.repeated:
+                yield index, cells
 
     def flagged(self, index: int, position: int) -> bool:
         """Return False: a delimited cell is text and holds no error value."""
@@ -116,6 +123,10 @@ class Table:
 
     def accounting(self) -> dict[str, object]:
         """Return the read block's own preamble and the rows outside it, else nothing."""
+        if self.sections:
+            return self.sections.accounting(
+                self.total_rows, loose_cells(self.lines[self.header_index], self.delimiter)
+            )
         if self.block_start is None or self.data_end is None:
             return {}
         return {
@@ -433,6 +444,32 @@ def read_table(data: bytes, profile: TableLayout, container: DelimitedContainer)
         refusal = nul_refusal(cells, find)
         if refusal is not None:
             raise refusal
+    if profile.header.unnamed:
+        return Table(lines, delimiter, 0, None, 0, header_rows=0)
+    if profile.header.repeat or (profile.blocks and profile.blocks.source == "headers"):
+
+        def cells(row: int) -> list[str]:
+            return [text.strip() for text in loose_cells(lines[row], delimiter)]
+
+        headers = [i for i in range(len(lines)) if tuple(cells(i)) == find]
+        selected = read_sections(profile, headers, len(lines), cells)
+        for index in headers:
+            _tokenize_header_strictly(lines, index, delimiter, len(find))
+        start = selected.start + 1
+        units = None
+        if profile.units == "row_below_header":
+            units = next(data_rows(lines, start, delimiter, len(find)))[1]
+            start += 1
+        return Table(
+            lines,
+            delimiter,
+            selected.start,
+            units,
+            start,
+            data_end=selected.end,
+            series_rows=selected.series,
+            sections=selected,
+        )
     if profile.blocks is None:
         header_index, units, start = _structure(lines, profile, delimiter, find, None)
         return Table(
@@ -442,6 +479,10 @@ def read_table(data: bytes, profile: TableLayout, container: DelimitedContainer)
             units=units,
             data_start=start,
             records=profile.unread_rows,
+            data_end=profile.header.end_row,
+            sections=SectionRead(header_index, profile.header.end_row, (), frozenset())
+            if profile.header.end_row is not None
+            else None,
         )
     found = find_blocks(lines, delimiter, profile.blocks.markers())
     located = _declared_blocks(found, profile.blocks)

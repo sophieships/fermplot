@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Any, Literal
+from dataclasses import dataclass, replace
+from typing import Any, Literal, get_args
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
@@ -28,7 +28,7 @@ QuestionKind = Literal[
     "unread_rows",
 ]
 Answer = str | Mapping[int, str]
-_NESTED = ("container", "header", "number")
+_NESTED = ("container", "header", "number", "quality")
 
 
 @dataclass(frozen=True)
@@ -197,6 +197,13 @@ def _document(fields: Mapping[str, Any]) -> dict[str, Any]:
         else:
             document[head] = value
     width = len(fields.get("header.find") or ())
+    if fields.get("header.unnamed"):
+        clock = next(p for p in range(width) if f"columns.{p}" in fields)
+        document["columns"] = [
+            fields.get(f"columns.{p}", {"role": "value", "time_column": clock})
+            for p in range(width)
+        ]
+        return document
     unset = [position for position in range(width) if f"columns.{position}" not in fields]
     if unset:
         raise _invalid(f"Columns {unset} have no role", columns=unset)
@@ -223,7 +230,33 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
         raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
     fields = dict(proposal.fields)
     for question in proposal.questions:
+        if question.options[0].id == "unplaced" and fields.get("series") is None:
+            continue
         if question.id not in answers:
             raise _invalid(f"Question {question.id} is not answered", question=question.id)
-        fields.update(_applied(question, answers[question.id]))
+        for path, value in _applied(question, answers[question.id]).items():
+            if path.startswith("columns.") and "series" in value:
+                value = {**fields[path], **value}
+            fields[path] = value
     return parse_profile(canonical_bytes(_document(fields), UTF8_COMPACT))
+
+
+def across_question(
+    draft: Proposal, top: int, leading: tuple[tuple[int, list[str]], ...], sheet: str | None
+) -> Proposal:
+    fields = {"header.across": top}
+    option = Option("across", f"Time across row {top + 1}, measurements below", fields)
+    evidence = ()
+    if leading:
+        row, labels = leading[0]
+        example = " · ".join(t for t in labels[:5] if t)
+        evidence = (Cell(row + 1, 0, f"Row {row + 1} left out of readings · {example}"),)
+    down = Option("down", "Time down the first column", {}, table=Table(sheet, top + 1))
+    question = Question("orientation", "shape", (), (option, down), evidence)
+    return Proposal({**draft.fields, **fields}, (question, *draft.questions), draft.evidence)
+
+
+def numbered(questions: list[Question]) -> tuple[Question, ...]:
+    order = get_args(QuestionKind)
+    ordered = sorted(questions, key=lambda question: order.index(question.kind))
+    return tuple(replace(q, id=f"q{n}") for n, q in enumerate(ordered, start=1))

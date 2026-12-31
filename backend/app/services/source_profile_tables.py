@@ -21,6 +21,7 @@ from app.core.layout_profile import (
     parse_profile,
     read_file,
     signature,
+    unreviewed_quality,
 )
 from app.models.domain import SourceProfileRevision, StagedSourceFile, StagedSourceFileLayout
 from app.services.command_receipts import CommandContext
@@ -62,6 +63,8 @@ def unreviewed_block(layout: LayoutProfile, selected: set[str]) -> bool:
 
 def requires_series_review(layout: LayoutProfile) -> bool:
     """Return whether a different file needs its own approved column assignments."""
+    if layout.positional():
+        return True
     headers = layout.read_header()
     if _repeated_measurements(layout, headers):
         return True
@@ -137,7 +140,9 @@ def read_candidate(
 def reads_table(data: bytes, layout: LayoutProfile, reviewed: str) -> bool:
     """Compare the approved layout's read of the file to its reviewed fingerprint."""
     table = read_file(data, layout)
-    return fingerprint_layout(signature(layout, table.units, table.header_groups())) == reviewed
+    return fingerprint_layout(
+        signature(layout, table.units, table.header_groups())
+    ) == reviewed and not unreviewed_quality(layout, table)
 
 
 def record_approved_tables(

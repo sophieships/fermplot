@@ -7,7 +7,7 @@ duration_h = 72
 sample_jobs = [
   { metric = "Peak viscosity", method = "peak", inputs = ["Viscosity (mPa.s)"], window_h = [0, 72], unit = "mPa.s", tolerance = 0.0005 },
 ]
-left_out = [{ file = "MYC.lvm", at = "C198", reason = "failed sensor" }]
+left_out = [{ file = "MYC.lvm", at = "C198", reason = "failed sensor" }, { file = "MYC.lvm", at = "D198", reason = "instrument comment" }]
 
 [files."MYC.lvm"]
 kind = "controller"

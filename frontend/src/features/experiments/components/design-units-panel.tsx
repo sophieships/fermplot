@@ -2,6 +2,7 @@ import { Link, type LinkOptions } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
+import { RunSetupButton } from '@/features/runs';
 import type { PlannedUnit, PlannedUnitPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
@@ -248,6 +249,7 @@ export function DesignUnitsPanel({
           existing units without increasing the active count.
         </p>
       )}
+      {!readOnlyReason && onAssignRuns && <RunSetupButton experimentId={experimentId} />}
       {!readOnlyReason && onAssignRuns && (
         <Button type="button" variant="outline" size="sm" onClick={onAssignRuns}>
           Assign existing runs
