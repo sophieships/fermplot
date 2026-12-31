@@ -65,6 +65,7 @@ interface RunTimeSeriesChartProps {
   showLegend?: boolean;
   /** Fixed x bounds; omitted, the axis fits the data. */
   xDomain?: ChartWindow;
+  visibleWindow?: ChartWindow;
   /** Colour slot by series id or assay group key; omitted, series are coloured in plot order. */
   seriesSlots?: ReadonlyMap<string, number>;
 }
@@ -83,6 +84,7 @@ export function RunTimeSeriesChart({
   axisScales,
   showLegend,
   xDomain,
+  visibleWindow,
   seriesSlots,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
@@ -134,6 +136,7 @@ export function RunTimeSeriesChart({
       axisScales,
       showLegend,
       xDomain,
+      visibleWindow,
       seriesSlots,
     });
   const option = hasRunTimeSeriesPoints(data, overlay) ? build(theme) : null;

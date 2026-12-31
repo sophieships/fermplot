@@ -13,11 +13,24 @@ interface SavedZoom {
 export function useChartZoom(
   instance: EChartsInstance | null,
   option: MetricPanelOption,
-  xDomain: readonly [number, number]
+  xDomain: readonly [number, number],
+  window?: readonly [number, number] | null
 ) {
   const savedZoomRef = useRef<SavedZoom | null>(null);
   useLayoutEffect(() => {
     if (!instance) return;
+    if (window !== undefined) {
+      // Replacing the option mid-drag ends the gesture. Only restore a controlled
+      // window when a refresh or an explicit reset has changed the live axis.
+      const zoom = (
+        instance.getOption().dataZoom as { startValue?: number; endValue?: number }[]
+      )[0];
+      const [startValue, endValue] = window ?? xDomain;
+      if (zoom.startValue !== startValue || zoom.endValue !== endValue) {
+        instance.dispatchAction({ type: 'dataZoom', startValue, endValue }, { silent: true });
+      }
+      return;
+    }
     const saved = savedZoomRef.current;
     if (
       saved &&
@@ -36,5 +49,5 @@ export function useChartZoom(
         ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain }
         : null;
     };
-  }, [option, xDomain, instance]);
+  }, [option, xDomain, instance, window]);
 }

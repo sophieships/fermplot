@@ -574,9 +574,10 @@ export function panelGutterPx(input: Omit<MetricPanelInput, 'theme'>, mono = 'mo
   return tickGutterPx(niceExtent(values), PANEL_Y_GUTTER_PX, mono);
 }
 
-export function insideTimeZoom(): DataZoomComponentOption {
+export function insideTimeZoom(window?: readonly [number, number] | null): DataZoomComponentOption {
   return {
     type: 'inside',
+    ...(window && { startValue: window[0], endValue: window[1] }),
     xAxisIndex: 0,
     zoomOnMouseWheel: true,
     moveOnMouseWheel: false,

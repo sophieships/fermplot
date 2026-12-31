@@ -74,6 +74,7 @@ export interface MetricPanelProps {
   cursorStops?: readonly number[];
   onInspect?: (anchor: { x: number; y: number; keyboard?: boolean }) => void;
   onCursorChange?: (hours: number | null) => void;
+  visibleWindow?: ChartWindow | null;
   onZoomChange?: (window: ChartWindow | null) => void;
   figure?: PanelContext;
   figureIndex?: number;
@@ -109,6 +110,7 @@ export function MetricPanel({
   onInspect,
   inspect,
   onZoomChange,
+  visibleWindow,
   figure,
   figureIndex = 0,
   onViewAsTable,
@@ -187,7 +189,7 @@ export function MetricPanel({
     if (instance) fade(instance);
   }, [option, fade, instance]);
 
-  useChartZoom(instance, option, chart.xDomain);
+  useChartZoom(instance, option, chart.xDomain, visibleWindow);
 
   // Fades here as well as in the effect: the wrapper paints the chart it keeps before the
   // re-render `setInstance` schedules.
@@ -278,16 +280,18 @@ export function MetricPanel({
     event.preventDefault();
     const box = currentTarget.getBoundingClientRect();
     const at = (x: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, x));
-    const start = at(option.grid.left);
-    const end = at(box.width - PANEL_RIGHT_PX);
+    const [start, end] = visibleWindow ?? [at(option.grid.left), at(box.width - PANEL_RIGHT_PX)];
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-    if (key === '+' || key === '=' || key === '-') {
-      const width = (end - start) * (key === '-' ? 2 : 0.5);
+    const pan = event.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight');
+    if (pan || key === '+' || key === '=' || key === '-') {
+      const width = pan ? end - start : (end - start) * (key === '-' ? 2 : 0.5);
       if (key === '-' && width / 2 >= chart.xDomain[1] - chart.xDomain[0]) {
         zoomRef.current?.(null);
         return;
       }
-      const center = cursorHours ?? (start + end) / 2;
+      const center = pan
+        ? (start + end) / 2 + (key === 'ArrowLeft' ? -width : width) / 4
+        : (cursorHours ?? (start + end) / 2);
       const left = Math.max(
         chart.xDomain[0],
         Math.min(center - width / 2, chart.xDomain[1] - width)
@@ -413,7 +417,8 @@ export function MetricPanel({
       <div className="relative">
         {onInspect && (
           <span id={controlsId} className="sr-only">
-            Left and right arrows read points. Plus and minus zoom. Escape hides the reading.
+            Left and right arrows read points. Plus and minus zoom. Shift with left or right arrow
+            pans. Escape hides the reading.
           </span>
         )}
         <div

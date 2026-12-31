@@ -54,6 +54,7 @@ interface RunOverlayChartProps {
   logMetrics?: ReadonlySet<string>;
   onMetricScaleChange?: (codes: readonly string[], scale: YAxisScale) => void;
   /** The x span of the Panels view, by coordinate group key. */
+  zoom?: { domain: ChartWindow; window: ChartWindow } | null;
   xDomains?: ReadonlyMap<string, ChartWindow>;
 }
 
@@ -69,6 +70,7 @@ export function RunOverlayChart({
   onZoomChange,
   logMetrics,
   onMetricScaleChange,
+  zoom,
   xDomains,
 }: RunOverlayChartProps) {
   const headingIdBase = useId();
@@ -282,7 +284,8 @@ export function RunOverlayChart({
               onZoomChange={groups.length === 1 ? onZoomChange : undefined}
               axisScales={axisScales}
               showLegend={false}
-              xDomain={xDomains?.get(group.key)}
+              xDomain={zoom?.domain ?? xDomains?.get(group.key)}
+              visibleWindow={zoom?.window}
               seriesSlots={seriesSlots}
             />
             {logNotes.length > 0 && (

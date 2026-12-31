@@ -97,12 +97,13 @@ export function DataTab({
     [pointHour]
   );
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
-  const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
+  const [zoom, setZoom] = useState<{ domain: ChartWindow; window: ChartWindow } | null>(null);
+  const visibleWindow = zoom?.window ?? null;
   const [previousRunId, setPreviousRunId] = useState(runId);
   if (previousRunId !== runId) {
     setPreviousRunId(runId);
     setSelection({});
-    setVisibleWindow(null);
+    setZoom(null);
   }
   // Derived, not stored in `selection`: an effect that writes it back leaves the first
   // render after a toggle holding the previous quality, which reads the wrong cache entry.
@@ -258,6 +259,12 @@ export function DataTab({
     [colorSlots, slotColor]
   );
   const domain = groups.find((group) => group.domain)?.domain ?? null;
+  // A windowed response has shorter series. Keep the original axis so a drag can leave it.
+  const onZoomChange =
+    groups.length === 1 && pointHour === null && domain
+      ? (window: ChartWindow | null) =>
+          setZoom((current) => (window ? { domain: current?.domain ?? domain, window } : null))
+      : undefined;
   const groupDomains = useMemo(
     () =>
       new Map(
@@ -276,7 +283,7 @@ export function DataTab({
   const clockAvailable =
     panels.length > 0 && panels.every((panel) => seriesClockOriginMs(panel.descriptor) !== null);
   useEffect(() => {
-    if (groups.length > 1) setVisibleWindow(null);
+    if (groups.length > 1) setZoom(null);
   }, [groups.length]);
 
   if (loading) return <DataTabSkeleton />;
@@ -388,7 +395,7 @@ export function DataTab({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setVisibleWindow(null);
+                  setZoom(null);
                   if (pointHour !== null) plot.clearPoint();
                 }}
               >
@@ -458,7 +465,8 @@ export function DataTab({
             events={events}
             slotColor={slotColor}
             seriesSlots={colorSlots.series}
-            onZoomChange={pointHour === null ? setVisibleWindow : undefined}
+            onZoomChange={onZoomChange}
+            zoom={zoom}
             logMetrics={plot.logMetrics}
             onMetricScaleChange={plot.setMetricScale}
             xDomains={groupDomains}
@@ -479,7 +487,8 @@ export function DataTab({
                       )}
                       originLabel={groupIndex > 0 ? group.label : undefined}
                       groupId={`run-panels-${runId}-${group.key}`}
-                      xDomain={groupDomains.get(group.key) ?? group.domain}
+                      xDomain={zoom?.domain ?? groupDomains.get(group.key) ?? group.domain}
+                      visibleWindow={onZoomChange ? visibleWindow : undefined}
                       xMode={
                         seriesClockOriginMs(group.descriptor) === null ? 'relative' : plot.xMode
                       }
@@ -505,9 +514,7 @@ export function DataTab({
                         },
                       }}
                       onViewAsTable={(slot) => setTableSlot(panels.indexOf(group.panels[slot]))}
-                      onZoomChange={
-                        groups.length === 1 && pointHour === null ? setVisibleWindow : undefined
-                      }
+                      onZoomChange={onZoomChange}
                       logMetrics={plot.logMetrics}
                       onMetricScaleChange={plot.setMetricScale}
                     />
