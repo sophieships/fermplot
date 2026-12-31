@@ -5,11 +5,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import { runSetupsAPI } from '@/lib/api/endpoints/run-setups';
+import { runSetupsAPI, type SetupPreview } from '@/lib/api/endpoints/run-setups';
 import { isAPIError } from '@/lib/api/errors';
+import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { runKeys } from '@/lib/run-query-keys';
 import { textareaClass } from '@/lib/textarea-class';
+import { metricNameWithoutUnit } from '@/lib/units';
 import { useCurrentUser } from '@/providers/auth-provider';
 import {
   available,
@@ -31,6 +33,7 @@ import { type PasteError, SamplingTimes, SetupGrid } from './setup-grid';
 import { VesselSheetsButton } from './vessel-sheets-button';
 
 type Props = {
+  copiedSettings: (source: SetupPreview, medium: string | null) => React.ReactNode;
   ids: readonly string[];
   experimentId?: string;
   setBusy: (busy: boolean) => void;
@@ -99,6 +102,7 @@ export function FollowUps(props: Props) {
 }
 
 function Batch({
+  copiedSettings,
   all,
   design,
   setBusy,
@@ -139,14 +143,19 @@ function Batch({
   if (command.receipt)
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <strong>{rows.length === 1 ? '1 draft created' : rows.length + ' drafts created'}</strong>
+        <strong>{countLabel(rows.length, 'draft')} created</strong>
         <VesselSheetsButton ids={command.receipt.run_ids} />
         <Button onClick={close}>Done</Button>
       </div>
     );
   const current = rows[index];
   const resolved = rows.map((row) => resolve(row, design));
-  const { plan, fixed } = resolved[index];
+  const { plan, fixed, payload } = resolved[index];
+  const vessel = all.vessels.find((v) => v.id === current.source?.vessel_id);
+  const vesselNote =
+    vessel && vessel.id !== current.vessel
+      ? `Copied from ${vessel.name} · ${vessel.total_volume_l} L`
+      : undefined;
   const used = new Set(rows.filter((row) => !row.copy).map((row) => row.unit.id));
   const remaining = free.filter((unit) => !used.has(unit.id)).slice(0, MAX_RUNS - rows.length);
   const names = new Set(rows.map((row) => row.name.trim().toLowerCase()));
@@ -172,7 +181,7 @@ function Batch({
         all.templates.find((t) => t.source.id === id) ??
         all.seed.find((s) => s.source.id === id) ??
         (id ? await runSetupsAPI.preview(id, new AbortController().signal) : undefined);
-      update(settings(source));
+      update({ ...settings(source), usePlan: {} });
     } catch (failure) {
       setError(getApiErrorMessage(failure));
     } finally {
@@ -222,6 +231,8 @@ function Batch({
                   {resolved[i].plan.map(({ cell, copied, display }) => (
                     <span key={cell.id} className="block">
                       {cell.factor_version.name} · {copied} → {display}
+                      {cell.separate &&
+                        ` · Setpoint ${resolved[i].payload[cell.separate] ?? 'unset'} ${cell.symbol}`}
                     </span>
                   ))}
                 </span>
@@ -245,14 +256,13 @@ function Batch({
                 ...rows,
                 {
                   ...current,
+                  vessel: '',
                   ...(current.copy
                     ? {
-                        label: (
-                          'Copy ' +
-                          (rows.length + 1) +
-                          ' of ' +
-                          unitLabel(current.unit)
-                        ).slice(0, 120),
+                        label: `Copy ${rows.length + 1} of ${unitLabel(current.unit)}`.slice(
+                          0,
+                          120
+                        ),
                       }
                     : destination(unit, !remaining.length)),
                   name: draft(current.copy ? current.unit : unit, rows.length, current.source).name,
@@ -273,13 +283,14 @@ function Batch({
                   ...rows,
                   ...remaining.map((unit, i) => ({
                     ...current,
+                    vessel: '',
                     ...destination(unit),
                     name: draft(unit, i + rows.length, current.source).name,
                   })),
                 ]);
               }}
             >
-              Add {remaining.length} free units
+              Add {countLabel(remaining.length, 'free unit')}
             </Button>
           )}
         </div>
@@ -369,7 +380,7 @@ function Batch({
               type="checkbox"
               disabled={!available(current.unit)}
               checked={current.copy}
-              onChange={(e) => update({ copy: e.target.checked })}
+              onChange={(e) => update({ copy: e.target.checked, usePlan: {} })}
             />
             Copy as a new treatment unit
           </label>
@@ -384,21 +395,27 @@ function Batch({
             </label>
           )}
         </div>
+        {current.source && copiedSettings(current.source, payload.medium)}
         {plan.length > 0 && (
           <div className="grid grid-cols-3 items-center gap-2 rounded-md border p-3 [overflow-wrap:anywhere]">
             <strong>Factor</strong>
             <strong>Copied setting</strong>
             <strong>New run · planned</strong>
-            {plan.map(({ cell, copied, value, display }) => {
+            {plan.map(({ cell, setting, copied, value, display }) => {
               const factor = cell.factor_version;
               const change = (v: string) =>
                 update({ edits: { ...current.edits, [cell.factor_id]: v } });
               return (
                 <div key={cell.id} className="contents">
                   <span>
-                    {factor.name} {cell.symbol}
+                    {metricNameWithoutUnit(factor.name, cell.symbol)} {cell.symbol}
                   </span>
-                  <span>{copied}</span>
+                  <span>
+                    {copied}
+                    {vesselNote && (setting === 'agitation_rpm' || setting === 'planned_feeds') && (
+                      <small className="block">{vesselNote}</small>
+                    )}
+                  </span>
                   {!current.copy ? (
                     <strong>{display}</strong>
                   ) : factor.levels ? (
@@ -419,6 +436,25 @@ function Batch({
                       onChange={(e) => change(e.target.value)}
                     />
                   )}
+                  {cell.separate && (
+                    <label className="col-span-3 grid gap-1">
+                      {factor.name} is separate. Draft{' '}
+                      {cell.separate === 'temperature_c' ? 'temperature' : 'agitation'}
+                      <select
+                        className={selectClass}
+                        value={current.usePlan[cell.factor_id] ?? ''}
+                        onChange={(e) =>
+                          update({
+                            usePlan: { ...current.usePlan, [cell.factor_id]: e.target.value },
+                          })
+                        }
+                      >
+                        <option value="">Choose a setpoint</option>
+                        <option value="setting">Use the run setting</option>
+                        <option value="planned">Use {display}</option>
+                      </select>
+                    </label>
+                  )}
                 </div>
               );
             })}
@@ -429,6 +465,7 @@ function Batch({
           rows={[current.row]}
           base={current.row}
           fixed={fixed}
+          vesselNote={vesselNote}
           names={[current.name]}
           many={false}
           organism={current.source?.setup.organism_code ?? null}
@@ -440,6 +477,7 @@ function Batch({
           {!fixed.includes('planned_feeds') && (
             <label className="grid gap-1">
               Planned feeds
+              {vesselNote && <span className="text-xs">{vesselNote}</span>}
               <textarea
                 className={textareaClass}
                 rows={2}
@@ -449,6 +487,15 @@ function Batch({
               />
             </label>
           )}
+          <label className="grid gap-1">
+            Tags · one per line
+            <textarea
+              className={textareaClass}
+              rows={2}
+              value={current.tags}
+              onChange={(e) => update({ tags: e.target.value })}
+            />
+          </label>
           <SamplingTimes value={current.times} onChange={(times) => update({ times })} />
         </div>
         {rows.length > 1 && (
@@ -486,7 +533,7 @@ function Batch({
               ? 'Creating…'
               : command.uncertain
                 ? 'Retry'
-                : 'Create ' + rows.length + (rows.length === 1 ? ' draft' : ' drafts')}
+                : 'Create ' + countLabel(rows.length, 'draft')}
           </Button>
         </div>
       </div>

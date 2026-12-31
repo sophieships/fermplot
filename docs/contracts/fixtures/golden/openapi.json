@@ -47630,6 +47630,13 @@
       "SetupPreview": {
         "additionalProperties": false,
         "properties": {
+          "medium_recipes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Medium Recipes",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"

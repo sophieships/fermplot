@@ -8,7 +8,13 @@ from sqlalchemy import create_engine, select, text
 from app.db.database import SessionLocal
 from app.models.domain import Run, Workspace
 from tests.migration_fixtures import _alembic, prepared_target
-from tests.planning_fixtures import _binding_command, _design_edit, _design_seed, _execution_rows
+from tests.planning_fixtures import (
+    _binding_command,
+    _design_edit,
+    _design_seed,
+    _execution_rows,
+    _planning_role,
+)
 from tests.planning_fixtures import planning as planning
 from tests.unit_resolution_support import create_run, ingest_session, keyed, manual_sample
 
@@ -229,6 +235,21 @@ def test_follow_ups_bind_and_copy_plans_in_one_replayable_change(planning):
         "value_numeric": "7",
     }
     assert _design_edit(client, experiment, "conditions", {"assignments": [planned]}).is_success
+    assert _design_edit(
+        client,
+        experiment,
+        "design-units",
+        {
+            "units": [
+                {
+                    "id": units[0]["id"],
+                    "replicate_kind": "grouped",
+                    "replicate_group": "Series A",
+                    "design_role": "center_point",
+                },
+            ]
+        },
+    ).is_success
     revision = client.get(path).json()["record_revision"]
     first, second = _execution_rows(engine, statuses=("completed", "completed"))
     source = client.get(f"/api/runs/{first}/setup").json()
@@ -256,6 +277,7 @@ def test_follow_ups_bind_and_copy_plans_in_one_replayable_change(planning):
     result = client.post("/api/runs", headers=headers, json=body)
     assert result.status_code == 201, result.text
     assert client.post("/api/runs", headers=headers, json=body).json() == result.json()
+    assert client.post("/api/runs", headers=keyed({}), json=body).status_code == 412
     a, b = result.json()["run_ids"]
     assert client.get(path).json()["status"] == "active"
     bound = client.get(f"{path}/design-units").json()["units"]
@@ -264,9 +286,52 @@ def test_follow_ups_bind_and_copy_plans_in_one_replayable_change(planning):
         ("Treatment", None),
         ("Repeat", b),
     ]
+    assert bound[0]["replicate_group"] == "Series A"
+    assert bound[2]["replicate_group"] is None
+    assert bound[2]["replicate_kind"] == bound[2]["design_role"] == "unspecified"
     assert client.get(f"/api/runs/{a}/setup").json()["setup"]["design_conditions"] == ["pH = 7"]
     assert client.get(f"/api/runs/{b}/setup").json()["setup"]["design_conditions"] == ["pH = 7.2"]
     assert client.get(f"/api/runs/{first}/setup").json() == source
+
+
+def test_follow_up_drops_old_medium_and_validation_role(planning):
+    client, engine, actor = planning
+    experiment, _, units = _design_seed(client)
+    unit = units[1]["id"]
+    assert _design_edit(
+        client, experiment, "design-units", {"units": [{"id": unit, "design_role": "validation"}]}
+    ).is_success
+    run = _execution_rows(engine)[0]
+    for name in ("Medium", "Feed"):
+        response = client.post(
+            f"/api/runs/{run}/solutions", headers=keyed({}), json={"name": name, "lines": []}
+        )
+        assert response.is_success, response.text
+    source = client.get(f"/api/runs/{run}/setup").json()
+    path = f"/api/experiments/{experiment}"
+    body = {
+        "source": source["source"],
+        "experiment": {
+            "id": experiment,
+            "record_revision": client.get(path).json()["record_revision"],
+        },
+        "runs": [
+            {
+                **source["setup"]["fields"],
+                "name": "Fresh",
+                "medium": "M9",
+                "assignment": {"unit_id": unit, "copy_label": "New", "vessel_id": None},
+            }
+        ],
+    }
+    response = client.post("/api/runs", headers=keyed({}), json=body)
+    assert response.is_success, response.text
+    draft = response.json()["result"]["id"]
+    solutions = client.get(f"/api/runs/{draft}/solutions").json()["solutions"]
+    assert [row["declaration"]["name"] for row in solutions] == ["Feed"]
+    assert client.get(path + "/design-units").json()["units"][-1]["design_role"] == "unspecified"
+    _planning_role(engine, actor, "viewer")
+    assert client.post("/api/runs", headers=keyed({}), json=body).status_code == 403
 
 
 def test_late_factor_refusal_rolls_back_drafts_and_bindings(planning):

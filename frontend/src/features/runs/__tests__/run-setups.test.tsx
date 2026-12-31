@@ -5,6 +5,7 @@ import { commandReceipt } from '@/__tests__/command-receipt';
 import { inTurn, refusal, typedResponse } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { SetupPreview } from '@/lib/api/endpoints/run-setups';
 import { renderPage, serveRunPage } from './run-detail-page';
 import { preloadRunsTable } from './runs-table-preload';
@@ -384,6 +385,7 @@ it('shows the planned pH beside the copied setting and creates the reviewed draf
   api.on('get', '/api/experiments', { ...page, experiments: [exp] });
   api.on('get', '/api/experiments/{experiment_id}', exp);
   api.on('get', '/api/units', []);
+  api.on('get', '/api/metrics/{code}', ({ pathParams: { code } }) => metricFixture(code, code));
   api.on(
     'get',
     '/api/experiments/{experiment_id}/design-units',
@@ -435,13 +437,22 @@ it('shows the planned pH beside the copied setting and creates the reviewed draf
   expect(await screen.findByText('The first assignment starts this experiment.')).toBeVisible();
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByText('7')).toBeVisible();
+  const copy = dialog.getByRole('checkbox', { name: 'Copy as a new treatment unit' });
+  await user.click(copy);
+  const ph = dialog.getByLabelText('Planned pH');
+  await user.clear(ph);
+  await user.type(ph, '7.4');
+  expect(ph).toHaveValue('7.4');
+  await user.click(copy);
   expect(dialog.getByText('7.2')).toBeVisible();
+  expect(dialog.getByText('glucose (g/L)')).toBeVisible();
+  await user.type(dialog.getByLabelText('Tags · one per line'), '{end}{enter}reviewed');
   await user.click(dialog.getByRole('button', { name: 'Create 1 draft' }));
   await user.click(await dialog.findByRole('button', { name: 'Retry' }));
   expect(await dialog.findByText('Print vessel sheets')).toBeVisible();
   const requests = api.requestsTo('post', '/api/runs');
   expect(requests[0].body).toMatchObject({
-    runs: [{ ph: 7.2, assignment: { unit_id: 'unit', source } }],
+    runs: [{ ph: 7.2, tags: ['pilot', 'reviewed'], assignment: { unit_id: 'unit', source } }],
   });
   expect(requests[1].headers.get('Idempotency-Key')).toBe(
     requests[0].headers.get('Idempotency-Key')

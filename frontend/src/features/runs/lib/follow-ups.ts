@@ -4,12 +4,14 @@ import {
   type PlannedUnit,
 } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { type Metric, metricsAPI } from '@/lib/api/endpoints/metrics';
 import { type DraftFields, runSetupsAPI, type SetupPreview } from '@/lib/api/endpoints/run-setups';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { experimentEtag } from '@/lib/api/entity-tag';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import { ConditionDecimalSchema } from '@/lib/validation/experiment-design.schema';
 import { plannedUnits } from './planned-units';
-import { cellError, columns, readFields, type SetupRow, setupRow } from './setup-rows';
+import { cellError, columns, parseTags, readFields, type SetupRow, setupRow } from './setup-rows';
 
 export async function choices(ids: readonly string[], signal: AbortSignal) {
   const [train, templates, vessels, seed, first] = await Promise.all([
@@ -31,11 +33,12 @@ export async function choices(ids: readonly string[], signal: AbortSignal) {
 }
 
 export async function readDesign(id: string, signal: AbortSignal) {
-  const [experiment, { units, etag }, catalog, factors] = await Promise.all([
+  const [experiment, { units, etag }, catalog, factors, metrics] = await Promise.all([
     experimentsAPI.get(id, { signal }),
     plannedUnits(id, signal),
     experimentDesignAPI.catalogUnits({ signal }),
     experimentDesignAPI.factors(id, { limit: 200 }, { signal }),
+    Promise.all(['temperature', 'agitation', 'ph'].map(metricsAPI.get)),
   ]);
   const cells: Condition[] = [];
   const changed = 'The experiment changed. Reload the design.';
@@ -60,7 +63,7 @@ export async function readDesign(id: string, signal: AbortSignal) {
       .filter((c) => active.has(c.factor_id))
       .map((c) => ({
         ...c,
-        symbol: symbols.get(c.factor_version.unit_id ?? '') ?? '',
+        ...quantity(c, symbols.get(c.factor_version.unit_id ?? '') ?? '', metrics),
         current: active.get(c.factor_id)?.id === c.factor_version.id,
       })),
   };
@@ -83,6 +86,7 @@ export function settings(source?: SetupPreview) {
   return {
     source,
     vessel: source?.vessel_id ?? '',
+    tags: fields?.tags.join('\n') ?? '',
     feeds: fields?.planned_feeds ?? '',
     times: fields?.planned_sampling_times ?? '',
     row,
@@ -91,11 +95,13 @@ export function settings(source?: SetupPreview) {
 
 export function destination(unit: PlannedUnit, copy = !available(unit)) {
   const edits: Record<string, string> = {};
+  const usePlan: Record<string, string> = {};
   return {
     unit,
     copy,
     label: ('Copy of ' + unitLabel(unit)).slice(0, 120),
     edits,
+    usePlan,
   };
 }
 
@@ -106,19 +112,47 @@ export function draft(unit: PlannedUnit, index: number, source?: SetupPreview) {
 }
 export type Draft = ReturnType<typeof draft>;
 
-function fieldFor({ factor_version: factor, symbol }: Cell) {
+function quantity(cell: Condition, symbol: string, metrics: Metric[]) {
+  const f = cell.factor_version;
+  const unit = formatUnitSymbol(symbol)?.toLowerCase();
+  const key =
+    unit === '°c'
+      ? 'temperature_c'
+      : unit === 'rpm'
+        ? 'agitation_rpm'
+        : unit === 'ph' || f.dimensionless
+          ? 'ph'
+          : undefined;
+  const metric = metrics.find((m) => m.code === key?.split('_')[0]);
+  const normalize = (text: string) =>
+    metricNameWithoutUnit(
+      text
+        .trim()
+        .replace(/\[(.+)\]$/, '($1)')
+        .replace(/\(rpm\)$/i, '(rpm)')
+        .replace(/\(°c\)$/i, '(°C)'),
+      unit === '°c' ? '°C' : unit === 'ph' ? 'pH' : (unit ?? null)
+    )
+      .toLowerCase()
+      .replace(/[ _-]/g, '')
+      .replace('stirrerspeed', 'stirspeed');
+  const match =
+    metric &&
+    [metric.code, metric.display_name, ...metric.alternative_names, key ?? ''].some(
+      (term) => normalize(term) === normalize(f.name)
+    );
+  const candidate = f.kind === 'numeric' && key !== 'ph' ? key : undefined;
+  return {
+    symbol: unit === '°c' ? '°C' : symbol,
+    matched: match ? key : undefined,
+    separate: match ? undefined : candidate,
+  } as const;
+}
+
+function fieldFor({ factor_version: factor, matched, separate }: Cell) {
+  if (separate) return undefined;
+  if (matched) return matched;
   const name = factor.name.toLowerCase().replace(/[ _-]/g, '');
-  if (name === 'ph' && factor.kind === 'numeric' && (!symbol || symbol === 'pH')) return 'ph';
-  if (
-    ['temperature', 'temperaturec', 'temperature(°c)', 'temp'].includes(name) &&
-    ['°C', 'degC', 'C'].includes(symbol)
-  )
-    return 'temperature_c';
-  if (
-    ['agitation', 'agitationrpm', 'agitation(rpm)', 'stirrerspeed'].includes(name) &&
-    symbol.toLowerCase() === 'rpm'
-  )
-    return 'agitation_rpm';
   if ((name === 'strain' || name === 'medium') && factor.kind === 'categorical') return name;
   if (['feed', 'feeds', 'plannedfeeds', 'feedrate'].includes(name)) return 'planned_feeds';
   return undefined;
@@ -134,9 +168,15 @@ export function resolve(d: Draft, design: Design) {
     .filter((c) => c.unit_id === d.unit.id)
     .map((cell) => {
       const factor = cell.factor_version;
-      const value = d.edits[cell.factor_id] ?? cell.value_numeric ?? cell.value_categorical ?? '';
+      const value =
+        (d.copy ? d.edits[cell.factor_id] : undefined) ??
+        cell.value_numeric ??
+        cell.value_categorical ??
+        '';
       const display = [value, cell.symbol].filter(Boolean).join(' ');
-      const key = fieldFor(cell);
+      const choice = d.usePlan[cell.factor_id];
+      if (cell.separate && !choice) error = 'Choose the draft setpoint for ' + factor.name + '.';
+      const key = choice === 'planned' ? cell.separate : fieldFor(cell);
       if (d.copy && !cell.current)
         error = 'Update the original unit to the current factor version before copying.';
       if (factor.kind === 'numeric' && !ConditionDecimalSchema.safeParse(value).success)
@@ -154,9 +194,11 @@ export function resolve(d: Draft, design: Design) {
       const prior = d.source?.setup.design_conditions
         .find((text) => text.startsWith(prefix))
         ?.slice(prefix.length);
-      const copied = key ? fields?.[key] : undefined;
+      const setting = cell.separate ?? key;
+      const copied = setting ? fields?.[setting] : undefined;
       return {
         cell,
+        setting,
         value,
         display,
         copied:
@@ -171,8 +213,10 @@ export function resolve(d: Draft, design: Design) {
     const issue = cellError(key, row);
     if (issue) error = label + ' · ' + issue;
   }
+  const tags = parseTags(d.tags);
+  if (tags.some((t) => t.length > 255)) error = 'Use up to 255 characters per tag.';
   const payload: DraftFields = {
-    ...readFields(row, fields?.tags ?? [], feeds, d.times),
+    ...readFields(row, tags, feeds, d.times),
     name: d.name.trim(),
     assignment: {
       source: d.source?.source,

@@ -90,16 +90,21 @@ that run.
 A follow-up batch selects one experiment revision and a source setup, vessel and planned
 unit per draft. Empty settings are available when starting from a design. The command locks
 the experiment and checks every source digest before binding drafts to free units or creating
-treatment copies. A copy keeps the block and replicate information, design role and note.
-It gets a new label, position and reviewed planned values. Placement, execution history and
+treatment copies. A copy keeps the block and note. It gets a new label, position and reviewed
+planned values. Changing any planned value clears the replicate group, replicate kind and
+design role. A validation role never transfers to a copy. Placement, execution history and
 prediction commitments stay on the original unit. The first assignment starts a planned
 experiment. A refusal rolls back drafts, assignments, planned values and activation together.
 Ordinary drafts start unassigned.
 
 The planner shows copied and planned values together. It uses the plan for matching
-temperature (Celsius), agitation (rpm), pH, strain, medium and feed settings. Other factors
-remain separate. Assigned experiment factors govern analysis. Sampling times are free text
-for the vessel sheet and do not create observations. Browser printing reads the run, its
+temperature (Celsius), agitation (rpm), pH, strain, medium and feed settings. When a temperature
+or agitation unit matches but the name is unfamiliar, the scientist chooses whether to
+apply that factor to the setpoint. A changed medium leaves out the source medium recipe
+and mixtures that use it. The planner identifies the recipe by the source medium name,
+that name followed by “medium”, or “Medium”. Vessel changes do not scale settings.
+Assigned experiment factors govern analysis. Sampling times are free text for the vessel
+sheet and do not create observations. Browser printing reads the run, its
 current assignment, planned factors and direct seed links. The QR code encodes the same
 address printed on the sheet.
 

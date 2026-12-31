@@ -25,6 +25,7 @@ interface Props {
   many: boolean;
   organism: string | null;
   fixed?: readonly string[];
+  vesselNote?: string;
   onChange: (rows: SetupRow[]) => void;
 }
 
@@ -35,6 +36,7 @@ export function SetupGrid({
   many,
   organism,
   fixed,
+  vesselNote,
   onChange,
   pasteError,
   onPasteError,
@@ -118,6 +120,7 @@ export function SetupGrid({
         {visible.map(([key, label], i) => (
           <div key={key} className="grid content-start gap-1.5">
             <Label htmlFor={`setup-0-${key}`}>{label}</Label>
+            {key === 'agitation_rpm' && vesselNote && <span className="text-xs">{vesselNote}</span>}
             {cell(0, i)}
           </div>
         ))}

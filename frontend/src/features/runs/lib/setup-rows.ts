@@ -46,6 +46,13 @@ export function cellError(field: Column, row: SetupRow) {
   return null;
 }
 
+export function parseTags(tags: string) {
+  return tags
+    .split('\n')
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+}
+
 export function readFields(
   row: SetupRow,
   tags: string[],

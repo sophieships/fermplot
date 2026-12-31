@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import replace
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -150,6 +151,26 @@ def _next_numbers(db: Session, workspace_id: UUID) -> dict[str, int]:
     return numbers
 
 
+def _medium_recipes(setup: SetupSnapshot) -> set[str]:
+    # A recipe that uses the old medium as a stock cannot be rebuilt without it.
+    medium = (setup.fields.medium or "").casefold()
+    omit = {
+        key
+        for key, recipe in setup.recipes.items()
+        if recipe.name.casefold() in {medium, "medium", f"{medium} medium"}
+    }
+    while omit:
+        dependent = {
+            key
+            for key, recipe in setup.recipes.items()
+            if any(line.kind == "solution" and line.solution_id in omit for line in recipe.lines)
+        }
+        if dependent <= omit:
+            break
+        omit.update(dependent)
+    return {setup.recipes[key].name for key in omit}
+
+
 def _preview(db: Session, row: Run | RunTemplate, next_number: int = 1) -> SetupPreview:
     vessel = (
         db.scalar(
@@ -174,6 +195,7 @@ def _preview(db: Session, row: Run | RunTemplate, next_number: int = 1) -> Setup
         next_number=str(next_number),
         vessel=vessel,
         vessel_id=row.vessel_id,
+        medium_recipes=sorted(_medium_recipes(setup)),
         setup=setup,
     )
 
@@ -330,6 +352,27 @@ def _bind_drafts(
 ) -> CommandResult:
     assert body.experiment
     experiment_id = body.experiment.id
+    planned = {}
+    cell = ConditionAssignment
+    for item in db.scalars(
+        select(cell).where(
+            cell.workspace_id == ctx.workspace_id,
+            cell.experiment_id == experiment_id,
+            cell.unit_id.in_(
+                [
+                    r.assignment.unit_id
+                    for r in body.runs
+                    if r.assignment and r.assignment.copy_label is not None
+                ]
+            ),
+            cell.kind == "planned",
+            cell.superseded_at.is_(None),
+        )
+    ):
+        planned.setdefault(item.unit_id, {})[item.factor_id] = (
+            item.value_numeric,
+            item.value_categorical,
+        )
     bindings = []
     for run_id, row in zip(ids, body.runs, strict=True):
         target = row.assignment
@@ -341,6 +384,13 @@ def _bind_drafts(
         assert original is not None and original.experiment_id == experiment_id
         if original.retired_at:
             raise Refusal(RefusalKind.CONFLICT, SETUP_CHANGED, message="Choose an active unit.")
+        changed = planned.get(original.id, {}) != {
+            v.factor_id: (
+                Decimal(v.value_numeric) if v.value_numeric is not None else None,
+                v.value_categorical,
+            )
+            for v in target.values
+        }
         bindings.append(
             {
                 "run_id": str(run_id),
@@ -349,9 +399,11 @@ def _bind_drafts(
                     "sample_role": "treatment",
                     "block_label": original.block_label,
                     "whole_plot_label": original.whole_plot_label,
-                    "replicate_kind": original.replicate_kind,
-                    "replicate_group": original.replicate_group,
-                    "design_role": original.design_role,
+                    "replicate_kind": "unspecified" if changed else original.replicate_kind,
+                    "replicate_group": None if changed else original.replicate_group,
+                    "design_role": "unspecified"
+                    if changed or original.design_role == "validation"
+                    else original.design_role,
                     "note": original.note,
                 },
                 "planned": [item.model_dump(mode="json") for item in target.values],
@@ -421,7 +473,11 @@ def start_runs(db: Session, ctx: CommandContext, body: StartRuns) -> CommandResu
         if isinstance(source, RunTemplate):
             run.template_id = source.id
         db.flush()
-        start_recipes(db, ctx, run, setup.recipes)
+        recipes = setup.recipes
+        if target and fields.medium != setup.fields.medium:
+            omit = _medium_recipes(setup)
+            recipes = {key: recipe for key, recipe in recipes.items() if recipe.name not in omit}
+        start_recipes(db, ctx, run, recipes)
         ids.append(run.id)
         stage_required_audit(
             db,

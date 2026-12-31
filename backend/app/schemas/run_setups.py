@@ -53,6 +53,7 @@ class SetupPreview(Closed):
     vessel: str | None
     setup: SetupSnapshot
     vessel_id: UUID | None = None
+    medium_recipes: list[str] = Field(default_factory=list)
 
 
 class TemplateSave(Closed):

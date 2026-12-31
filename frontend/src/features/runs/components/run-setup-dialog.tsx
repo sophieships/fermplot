@@ -43,7 +43,7 @@ import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { invalidateRunListings } from '../lib/run-listings';
 import { commandRefusal } from '../lib/run-write';
-import { cellError, columns, readFields, setupRow } from '../lib/setup-rows';
+import { cellError, columns, parseTags, readFields, setupRow } from '../lib/setup-rows';
 import { FollowUps } from './follow-ups';
 import { type PasteError, SamplingTimes, SetupGrid } from './setup-grid';
 
@@ -92,6 +92,9 @@ export default function RunSetupDialog({
         </DialogHeader>
         {follow ? (
           <FollowUps
+            copiedSettings={(preview, medium) => (
+              <CopiedSettings preview={preview} medium={medium} />
+            )}
             ids={runIds ?? (runId ? [runId] : [])}
             experimentId={experimentId}
             setBusy={setBusy}
@@ -169,12 +172,14 @@ function SetupPicker({
   );
 }
 
-function CopiedSettings({ preview }: { preview: SetupPreview }) {
+function CopiedSettings({ preview, medium }: { preview: SetupPreview; medium?: string | null }) {
   const { setup, vessel } = preview;
-  const recipes = Object.values(setup.recipes);
+  const omitted =
+    medium !== undefined && medium !== setup.fields.medium ? (preview.medium_recipes ?? []) : [];
+  const recipes = Object.values(setup.recipes).filter((r) => !omitted.includes(r.name));
   const facts = [
     ['Organism', setup.organism_code && humanizeCode(setup.organism_code)],
-    ['Vessel', vessel],
+    [medium === undefined ? 'Vessel' : 'Source vessel', vessel],
     ['Mode', setup.operation_mode && humanizeCode(setup.operation_mode)],
     ['Time zone', setup.timezone],
     ['Solutions', recipes.map((recipe) => recipe.name).join(', ')],
@@ -190,6 +195,7 @@ function CopiedSettings({ preview }: { preview: SetupPreview }) {
           </div>
         ))}
       </dl>
+      {omitted.length > 0 && <div>Medium changed. Recipes left out: {omitted.join(', ')}</div>}
       {recipes.length > 0 && (
         <details>
           <summary className="cursor-pointer">Recipe details</summary>
@@ -214,7 +220,9 @@ function CopiedSettings({ preview }: { preview: SetupPreview }) {
         samples, bottle changes, declared volume and gas sources, calibrations, opening amounts and
         solution lots
       </div>
-      <div>Drafts start unassigned. Experiment factors take precedence in analysis.</div>
+      {medium === undefined && (
+        <div>Drafts start unassigned. Experiment factors take precedence in analysis.</div>
+      )}
     </div>
   );
 }
@@ -253,10 +261,7 @@ function SetupForm({
   const names = values.map((_, i) =>
     many ? `${prefix.trim()} ${number(i)}` : saving ? templateName.trim() : name.trim()
   );
-  const tagList = tags
-    .split('\n')
-    .map((tag) => tag.trim())
-    .filter(Boolean);
+  const tagList = parseTags(tags);
   const invalidName = names.some((next) => !next || next.length > 255) || (many && !prefix.trim());
   const invalidTag = tagList.some((tag) => tag.length > 255);
   const invalid =
