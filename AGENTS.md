@@ -103,7 +103,9 @@ methods docs and JSON manifests in the same PR.
   request bodies). Hidden workspaces/objects return generic `404`; insufficient roles may
   return `403 workspace_permission_denied` before lookup. Enforce same-workspace lineage
   in PostgreSQL constraints/triggers, not only Python.
-- **Schema migrations:** alpha's DB is rebuildable only while it holds no real user
+- **Schema migrations:** preserve lab data from the first dataset. A self-hosted upgrade
+  must migrate a copy and refuse incompatible data generations (see `docs/self-host.md`).
+  Alpha's DB is rebuildable only while it holds no real user
   accounts or manual uploads (leave alpha access requests unapproved). Once a real user
   exists, copy rows to `<table>_quarantine` before destructive revisions and ship
   `NOT NULL` backfills in the same revision. Add new Alembic revisions on head noting in
