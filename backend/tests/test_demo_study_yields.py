@@ -5,7 +5,8 @@ import shutil
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
 from app.db.adapt_demo_studies import (
     apply_clock_alignments,
@@ -16,7 +17,7 @@ from app.db.adapt_demo_studies import (
 from app.db.corpus.loader import load_corpus, read_manifest
 from app.db.corpus.studies import StudiesSidecar
 from app.db.demo_study_inputs import load_catalog, resolve_corpus_runs
-from app.db.seeds.runner import seed_metrics
+from app.db.seeds.runner import seed_development, seed_metrics
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.db.study_api import Journal, StudyApi
 from app.models.domain import MeasurementType, Workspace
@@ -37,13 +38,13 @@ from scripts.synth_data.studies.definitions import (
 )
 from scripts.synth_data.studies.productivity import PRODUCTIVITY_LABEL
 from scripts.synth_data.studies.sidecar import observed_productivity_run
-from tests import database_snapshots
 from tests.corpus_loader_fixtures import (
     DEMO_AUTHOR_EMAIL,
     PREVIEW_DIR,
     _seed_demo_author,
     adopt_corpus_gas_units,
 )
+from tests.database_snapshots import StartingState, restored, starts_from
 from tests.demo_board_fixtures import ClientApi
 from tests.response_fixtures import claim_response, publish_claimed_response
 from tests.retained_execution_fixtures import retained_allowance
@@ -135,42 +136,42 @@ def _approve_yield_metrics(db):
     db.commit()
 
 
-_CORPUS = ("demo corpus",)
+def _corpus_environment(patch):
+    patch.setenv("ENV", "development")
+    patch.setenv("AUTH_MODE", "disabled")
+    patch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
+
+
+def _load_preview_corpus(bench, _built):
+    _corpus_environment(bench.patch)
+    uploads = resolve_upload_storage_dir()
+    with Session(bench.engine) as db:
+        seed_development(db)
+        seed_metrics(db)
+        workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
+        author = _seed_demo_author(db, bench.patch, workspace)
+        _approve_yield_metrics(db)
+        retained_allowance(db.bind, uploads)
+        summary = load_corpus(db, MANIFEST, workspace=workspace, actor=author.display_name)
+        assert not summary.errors, summary.errors
+    shutil.copytree(uploads, bench.root, dirs_exist_ok=True)
+
+
+CORPUS = StartingState(("demo corpus",), _load_preview_corpus)
 
 
 @pytest.fixture
-def loaded_corpus(development_db, guarded_database, monkeypatch, tmp_path_factory):
-    """Yield a session over the loaded preview corpus, which each worker loads once."""
-    db = development_db
-    root = resolve_upload_storage_dir()
-    monkeypatch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
-    snapshot = database_snapshots.find(_CORPUS)
-    if snapshot is not None:
-        shutil.copytree(snapshot.files, root, dirs_exist_ok=True)
-        return db
-    workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
-    seed_metrics(db)
-    author = _seed_demo_author(db, monkeypatch, workspace)
-    _approve_yield_metrics(db)
-    retained_allowance(db.bind, root)
-    summary = load_corpus(db, MANIFEST, workspace=workspace, actor=author.display_name)
-    assert not summary.errors, summary.errors
-    db.close()
-    db.bind.dispose()
-    files = tmp_path_factory.mktemp("corpus")
-    shutil.copytree(root, files, dirs_exist_ok=True)
-    database_snapshots.take(_CORPUS, working=guarded_database, files=files, state=None)
-    return db
-
-
-def _corpus_source(request):
-    if getattr(request.module, "loaded_corpus", None) is not loaded_corpus:
-        return None
-    snapshot = database_snapshots.find(_CORPUS)
-    return snapshot.database if snapshot else None
-
-
-database_snapshots.DATABASE_SOURCES.append(_corpus_source)
+@starts_from(lambda request: CORPUS)
+def loaded_corpus(guarded_database, monkeypatch, request):
+    """Yield a session over the loaded preview corpus."""
+    _corpus_environment(monkeypatch)
+    snapshot = restored(request, CORPUS)
+    assert snapshot is not None, "the corpus comes only from a snapshot"
+    snapshot.copy_files(resolve_upload_storage_dir())
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        yield db
+    engine.dispose()
 
 
 def test_every_preview_run_belongs_to_a_scored_study():

@@ -1,8 +1,8 @@
 """Convention and experiment data for analysis plan and Effects API tests."""
 
 import json
-import shutil
 from dataclasses import dataclass, replace
+from functools import partial
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,19 +12,17 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.db.engines import create_utc_engine
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import MeasurementChannel, MeasurementType, Run
 from app.services.measurement_channels import write_generation_channels
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from tests import database_snapshots
+from tests.database_snapshots import StartingState, parameters, restored, starts_from
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
 from tests.retained_execution_fixtures import (
-    RESTORED_SCALAR,
+    SCALAR,
     attach_retained_source,
-    build_scalar_fixture,
-    restored_scalar,
+    open_scalar,
     retained_run,
     scalar_environment,
 )
@@ -141,83 +139,38 @@ class StudyCase:
     other: bool = False
 
 
-# About 20 MB each, and enough for every study the Effects files share: rebuilding one can
-# cost 15 response jobs.
-_KEPT_STUDIES = 40
-
-
 def _study_case(param) -> StudyCase:
     if isinstance(param, StudyCase):
         return param
     return StudyCase(*param) if isinstance(param, tuple) else StudyCase(param)
 
 
-def _study_source(request):
-    """Start a test that uses ``study`` from a snapshot of its case.
-
-    This runs before the test's own database fixtures, so nothing they write can reach the
-    snapshot, and the first test starts from the same restored copy as the last.
-    """
-    if getattr(request.module, "study", None) is not study or "study" not in request.fixturenames:
-        return None
-    params = request.node.callspec.params if hasattr(request.node, "callspec") else {}
-    if "scalar_fixture" in params:
-        return None
-    snapshot = _prepared_study(request, _study_case(params.get("study", "raw")))
-    request.node.stash[RESTORED_SCALAR] = snapshot
-    return snapshot.database
+def _study_state(case) -> StartingState:
+    extended = _extended_case(case)
+    return StartingState(
+        ("study", case),
+        partial(_built_study, case),
+        parent=SCALAR if extended is None else _study_state(extended),
+        # Rebuilding a study without results costs little more than a copy.
+        kept=case.values is not None,
+    )
 
 
-database_snapshots.DATABASE_SOURCES.append(_study_source)
-
-
-def _prepared_study(request, case):
-    """Return the snapshot of ``case``, building the ones it extends that are missing."""
-    missing = []
-    parent = None
-    step = case
-    while step is not None:
-        parent = database_snapshots.find(("study", step))
-        if parent is not None:
-            break
-        missing.append(step)
-        step = _extended_case(step)
-    if not missing:
-        return parent
-
-    database = request.getfixturevalue("guarded_database")
-    request.getfixturevalue("reset_guarded_database")(parent.database if parent else None)
-    make_directory = request.getfixturevalue("tmp_path_factory").mktemp
-    root = make_directory("study")
-    engine = create_utc_engine(database.database_url)
-    with pytest.MonkeyPatch.context() as patch:
-        scalar_environment(patch)
-        fixture = (
-            restored_scalar(parent, engine, root) if parent else build_scalar_fixture(engine, root)
-        )
-        client = request.getfixturevalue("api_client")(principal=fixture.actor, lifespan=False)
-        api = _restored_study(parent, fixture, client) if parent else None
-        for step in reversed(missing):
-            if api is None:
-                api = _build_study(fixture, client, step.variant, step.objective)
-            else:
-                _extend_study(api, step)
-            if step.values is None and step != case:
-                continue  # Rebuilding a study without results costs little more than a copy.
-            engine.dispose()
-            parent = database_snapshots.take(
-                ("study", step),
-                working=database,
-                files=shutil.copytree(root, make_directory("snapshot"), dirs_exist_ok=True),
-                state=SimpleNamespace(
-                    scalar=fixture,
-                    experiment_id=api.experiment_id,
-                    run_ids=tuple(api.run_ids),
-                    reference_id=api.reference_id,
-                ),
-                limit=_KEPT_STUDIES,
-            )
-    return parent
+def _built_study(case, bench, built):
+    scalar_environment(bench.patch)
+    fixture = open_scalar(bench.engine, bench.root, built["scalar"])
+    client = bench.client(fixture.actor)
+    if "study" in built:
+        _extend_study(_restored_study(built["study"], fixture, client), case)
+        return built
+    api = _build_study(fixture, client, case.variant, case.objective)
+    return built | {
+        "study": {
+            "experiment_id": api.experiment_id,
+            "run_ids": api.run_ids,
+            "reference_id": api.reference_id,
+        }
+    }
 
 
 def _extended_case(case):
@@ -249,21 +202,29 @@ def _extend_study(api, case):
         refresh_effects_values(api, case.values)
 
 
-def _restored_study(snapshot, fixture, client):
-    api = study_api(fixture, client, snapshot.state.experiment_id)
-    api.run_ids = list(snapshot.state.run_ids)
-    api.reference_id = snapshot.state.reference_id
+def _restored_study(built, fixture, client):
+    api = study_api(fixture, client, built["experiment_id"])
+    api.run_ids = built["run_ids"]
+    api.reference_id = built["reference_id"]
     return api
 
 
+def _requested_study(request) -> StartingState | None:
+    params = parameters(request)
+    if "scalar_fixture" in params:
+        return None
+    return _study_state(_study_case(params.get("study", "raw")))
+
+
 @pytest.fixture
+@starts_from(_requested_study)
 def study(scalar_fixture, api_client, request):
     """Return the study named by the parameter: a variant, or the fields of a ``StudyCase``."""
     client = api_client(principal=scalar_fixture.actor)
-    snapshot = request.node.stash.get(RESTORED_SCALAR, None)
-    if snapshot is not None:
-        return _restored_study(snapshot, scalar_fixture, client)
     case = _study_case(getattr(request, "param", "raw"))
+    snapshot = restored(request, _study_state(case))
+    if snapshot is not None:
+        return _restored_study(snapshot.built["study"], scalar_fixture, client)
     assert case.values is None and not case.other, "results come only from a snapshot"
     return _build_study(scalar_fixture, client, case.variant, case.objective)
 

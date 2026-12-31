@@ -1,7 +1,6 @@
 """Isolated studies with source series and optional retained response scalars."""
 
 import hashlib
-import shutil
 from datetime import datetime, timedelta, timezone
 from threading import Event
 from time import monotonic
@@ -41,7 +40,7 @@ from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND
 from app.workers.artifact_control import run_attempt as run_materialization
 from app.workers.job_queue import JobRefused, transact
-from tests import database_snapshots
+from tests.database_snapshots import StartingState, parameters, restored, starts_from
 from tests.response_fixtures import (
     IN_PROCESS_WALL_SECONDS,
     _plan,
@@ -52,8 +51,6 @@ from tests.response_fixtures import (
 from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
 
 ORIGIN = datetime(2026, 1, 1, tzinfo=timezone.utc)
-# A database source that starts a test from a prepared artifact study leaves it here.
-PREPARED_STUDY = pytest.StashKey[database_snapshots.Snapshot]()
 RUN_VALUES = ((1.0, 3.0, 5.0), (2.0, 6.0, 10.0))
 
 
@@ -63,13 +60,14 @@ class Study:
     response_id: UUID
     spec_version_id: str
 
-    def __init__(self, client, engine, actor, catalogue, experiment_id, run_ids):
+    def __init__(self, client, engine, actor, catalogue, experiment_id, run_ids, **authored):
         self.client = client
         self.engine = engine
         self.actor = actor
         self.catalogue = catalogue
         self.experiment_id = experiment_id
         self.run_ids = run_ids
+        vars(self).update(authored)
 
     def etag(self, artifact_id: UUID) -> str:
         """Return the current artifact ETag the next command must present."""
@@ -246,28 +244,56 @@ def seed_series_catalogue(engine) -> dict:
         return dict(unit_id=unit.id, metric_id=metric.id)
 
 
-def restored_study(snapshot, client, engine, actor, root) -> Study:
-    """Copy the snapshot's files under ``root`` and return its artifact study."""
-    shutil.copytree(snapshot.files, root, dirs_exist_ok=True)
-    built = snapshot.state.study
-    study = Study(
-        client, engine, actor, dict(built.catalogue), built.experiment_id, list(built.run_ids)
-    )
-    study.response_id = built.response_id
-    study.spec_version_id = built.spec_version_id
-    return study
+def bench_study(bench, built) -> Study:
+    """Return the study a build made earlier, on the database being prepared."""
+    return Study(*_bench_access(bench), **built["study"])
+
+
+def _bench_access(bench):
+    series_environment(bench.patch)
+    actor = series_actor(bench.request.getfixturevalue("principal_factory"))
+    return bench.client(actor), bench.engine, actor
+
+
+def _series_state(bench, _built):
+    client, engine, actor = _bench_access(bench)
+    study = build_study(client, engine, actor, seed_series_catalogue(engine), bench.root)
+    return {
+        "study": {
+            "catalogue": study.catalogue,
+            "experiment_id": study.experiment_id,
+            "run_ids": study.run_ids,
+        }
+    }
+
+
+def _artifact_state(bench, built):
+    study = prepare_artifact_study(bench_study(bench, built), bench.root)
+    authored = {"response_id": study.response_id, "spec_version_id": study.spec_version_id}
+    return {"study": built["study"] | authored}
+
+
+SERIES_STUDY = StartingState(("series study",), _series_state)
+ARTIFACT_STUDY = StartingState(("artifact study",), _artifact_state, parent=SERIES_STUDY)
+
+
+def starts_from_default_study(state):
+    """Start from ``state`` unless the test gives ``series_study`` its own run values."""
+    return starts_from(lambda request: None if "series_study" in parameters(request) else state)
 
 
 @pytest.fixture
+@starts_from_default_study(SERIES_STUDY)
 def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory, request):
     series_environment(monkeypatch)
     engine = create_engine(guarded_database.database_url)
     actor = series_actor(principal_factory)
     client = api_client(principal=actor)
-    snapshot = request.node.stash.get(PREPARED_STUDY, None)
+    snapshot = restored(request, SERIES_STUDY)
     try:
         if snapshot is not None:
-            yield restored_study(snapshot, client, engine, actor, tmp_path)
+            snapshot.copy_files(tmp_path)
+            yield Study(client, engine, actor, **snapshot.built["study"])
         else:
             yield build_study(
                 client,
@@ -282,8 +308,9 @@ def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_
 
 
 @pytest.fixture
+@starts_from_default_study(ARTIFACT_STUDY)
 def artifact_study(series_study, tmp_path, request):
-    if PREPARED_STUDY in request.node.stash:
+    if restored(request, ARTIFACT_STUDY) is not None:
         return series_study
     return prepare_artifact_study(series_study, tmp_path)
 

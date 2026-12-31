@@ -11,7 +11,7 @@ from app.db import stuck_states
 from tests.response_fixtures import _queued_jobs, claim_response
 from tests.response_fixtures import responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.cold_start]
 
 MARGIN = timedelta(minutes=1)
 

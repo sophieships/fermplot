@@ -1,11 +1,8 @@
 """Shared report publication fixtures for integration suites."""
 
-from copy import deepcopy
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import (
@@ -13,23 +10,18 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.models.domain import Board
-from tests import database_snapshots
 from tests.artifact_fixtures import (
-    PREPARED_STUDY,
+    ARTIFACT_STUDY,
     _created_artifact,
     _detail,
     _kpi_spec,
     _markdown_spec,
     _table_spec,
     _timeseries_spec,
-    artifact_study,
-    build_study,
-    prepare_artifact_study,
-    restored_study,
-    seed_series_catalogue,
-    series_actor,
-    series_environment,
+    bench_study,
+    starts_from_default_study,
 )
+from tests.database_snapshots import StartingState, restored
 
 BOARD = UUID("7d5b2a1c-4e3f-4a6b-9c8d-1e2f3a4b5c6d")
 
@@ -53,64 +45,34 @@ def _add_board(engine):
         db.commit()
 
 
-def _publication_source(request):
-    """Start a test that uses this module's ``study`` from a snapshot of it."""
-    module = request.module
-    if (
-        "study" not in request.fixturenames
-        or getattr(module, "study", None) is not study
-        or getattr(module, "artifact_study", None) is not artifact_study
-    ):
-        return None
-    snapshot = _prepared_publication(request, with_items="items" in request.fixturenames)
-    request.node.stash[PREPARED_STUDY] = snapshot
-    return snapshot.database
+def _publication_state(bench, built):
+    _add_board(bench.engine)
+    return built
 
 
-database_snapshots.DATABASE_SOURCES.append(_publication_source)
+def _items_state(bench, built):
+    return built | {"items": _document(bench_study(bench, built))}
 
 
-def _prepared_publication(request, *, with_items):
-    """Return the snapshot of a study and its empty board, or of one that also has ``items``."""
-    key = ("publication", with_items)
-    if (snapshot := database_snapshots.find(key)) is not None:
-        return snapshot
-    parent = _prepared_publication(request, with_items=False) if with_items else None
-
-    database = request.getfixturevalue("guarded_database")
-    request.getfixturevalue("reset_guarded_database")(parent.database if parent else None)
-    root = request.getfixturevalue("tmp_path_factory").mktemp("publication")
-    engine = create_engine(database.database_url)
-    actor = series_actor(request.getfixturevalue("principal_factory"))
-    client = request.getfixturevalue("api_client")(principal=actor, lifespan=False)
-    with pytest.MonkeyPatch.context() as patch:
-        series_environment(patch)
-        if parent:
-            built = restored_study(parent, client, engine, actor, root)
-            items = _document(built)
-        else:
-            built = build_study(client, engine, actor, seed_series_catalogue(engine), root)
-            prepare_artifact_study(built, root)
-            _add_board(engine)
-            items = None
-    engine.dispose()
-    return database_snapshots.take(
-        key, working=database, files=root, state=SimpleNamespace(study=built, items=items)
-    )
+PUBLICATION = StartingState(("publication",), _publication_state, parent=ARTIFACT_STUDY)
+PUBLICATION_ITEMS = StartingState(("publication items",), _items_state, parent=PUBLICATION)
 
 
 @pytest.fixture
+@starts_from_default_study(PUBLICATION)
 def study(artifact_study, monkeypatch, request):
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
-    if PREPARED_STUDY not in request.node.stash:
+    if restored(request, PUBLICATION) is None:
         _add_board(artifact_study.engine)
     return artifact_study
 
 
 @pytest.fixture
+@starts_from_default_study(PUBLICATION_ITEMS)
 def items(study, request):
     """Return pins of a current chart, table, KPI and cited narrative, not yet on the board."""
-    return deepcopy(request.node.stash[PREPARED_STUDY].state.items)
+    snapshot = restored(request, PUBLICATION_ITEMS)
+    return _document(study) if snapshot is None else snapshot.built["items"]
 
 
 def _artifact(study, spec):

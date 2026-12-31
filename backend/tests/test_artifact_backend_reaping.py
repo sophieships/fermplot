@@ -32,7 +32,7 @@ from tests.artifact_fixtures import (
     series_study as series_study,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.cold_start]
 
 _CLAIM_STAMPS = ("claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at")
 

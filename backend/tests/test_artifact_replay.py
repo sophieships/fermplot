@@ -11,7 +11,7 @@ from app.services import artifacts as artifact_service
 from tests.artifact_fixtures import _create, _created_artifact, _detail, _markdown_spec
 from tests.artifact_fixtures import series_study as series_study
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.cold_start]
 
 
 def test_semantic_dedup_and_transport_replay_are_separate(series_study):

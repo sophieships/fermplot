@@ -38,7 +38,12 @@ from app.db.test_database import (  # noqa: E402
 )
 from tests import database_snapshots  # noqa: E402
 
-pytest_plugins = ["tests.ci_shards", "tests.core_selection", "tests.local_io_fixtures"]
+pytest_plugins = [
+    "tests.ci_shards",
+    "tests.core_selection",
+    "tests.local_io_fixtures",
+    "tests.starting_state_report",
+]
 
 _DUMMY_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
 _UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
@@ -312,10 +317,9 @@ def disposable_integration_state(request):
         return
 
     request.getfixturevalue("production_app")
-    template = request.getfixturevalue("migrated_database_template")
+    request.getfixturevalue("migrated_database_template")
     _INTEGRATION_RAN = True
-    sources = (source(request) for source in database_snapshots.DATABASE_SOURCES)
-    _reset_database_and_uploads(next(filter(None, sources), template))
+    database_snapshots.start(request)
     yield
     _clear_uploads()
 
