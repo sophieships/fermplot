@@ -60,16 +60,16 @@ from app.schemas.run_comparison_treatments import (
 from app.schemas.run_facts import EventKindOrigin, EventSource, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import (
     LiveSeriesRepresentation,
+    RunAssayPlotGroup,
     RunComparisonAssaySeries,
     RunComparisonSeries,
     RunDataVariable,
 )
-from app.schemas.samples import CanonicalStatus, SampleRead
+from app.schemas.samples import SampleRead
 from app.schemas.series import (
     EventAlignment,
     EventKindCode,
     EventOccurrence,
-    ObservationOrigin,
     SeriesDescriptor,
 )
 from app.schemas.vessels import RunScaleDescriptors
@@ -550,29 +550,6 @@ class ScientificMetricDefinition(BaseModel):
     measurement_category: Optional[MeasurementCategoryType]
 
 
-class RunAssayPlotGroup(ResponseModel):
-    """Columns for independent assay results sharing one plot descriptor."""
-
-    descriptor: SeriesDescriptor
-    acquisition_id: UUID
-    metric_code: str
-    metric_display_name: str
-    canonical_status: CanonicalStatus
-    unit_symbol: str | None
-    model_config = ConfigDict(
-        json_schema_extra=allow_omitted_response_fields("display_only_reason")
-    )
-    display_only_reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
-    positions: list[int]
-    ids: list[UUID]
-    sample_ids: list[UUID]
-    observation_origins: list[ObservationOrigin | None]
-    reported_values: list[FiniteFloat | None]
-    canonical_values: list[FiniteFloat | None]
-    qualities: list[MeasurementQuality]
-    censoring: list[Literal["left", "right"] | None]
-
-
 class RunDataResponse(ResponseModel):
     """Run time-series response with global and per-variable time grids."""
 
@@ -674,6 +651,16 @@ class RunComparisonMetric(ResponseModel):
     variable_display_name: str
     units: list[str]
     run_ids: list[str]
+
+
+class ComparisonMetricSelection(ResponseModel):
+    run_ids: list[UUID] = Field(min_length=1, max_length=12)
+
+
+class ComparisonMetricList(ResponseModel):
+    runs: list[RunSummary]
+    events: dict[str, list["KindedRunEventSummary"]]
+    metrics: list[RunComparisonMetric]
 
 
 class RunComparisonMissingSeries(ResponseModel):

@@ -13,7 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
@@ -29,6 +29,7 @@ class StagedSourceFile(Base):
         reservation_id: The same-workspace upload reservation that charges the staged
             bytes, absent when no retained capacity is configured.
         original_name: File name as sent.
+        inbox: Watched folder and initial reading, absent for interactive uploads.
         file_path: Storage-root-relative path of the staged bytes.
         size_bytes: Byte count of the staged file.
         sha256: Hex SHA-256 of the staged bytes.
@@ -71,6 +72,7 @@ class StagedSourceFile(Base):
     )
     reservation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     original_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    inbox: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     file_path: Mapped[str] = mapped_column(Text, nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)

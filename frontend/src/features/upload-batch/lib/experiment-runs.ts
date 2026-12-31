@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { asRecord, fileKindOf, isAssayReader } from '@/features/upload';
+import { asRecord, fileKindOf, isAssayReader, type ReviewFile } from '@/features/upload';
 import {
   type AssayReaderName,
   type SourceFileInspection,
@@ -11,10 +11,17 @@ import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
 import { readStored, readStoredJson, signedInStorageKey } from '@/lib/storage';
 import { type RunIndex } from './batch-rows';
-import { acceptsCsv, dropRetry, fileProblem, type Method, type Reading } from './drop-reading';
+import {
+  acceptsCsv,
+  dropRetry,
+  fileProblem,
+  type Method,
+  type Reading,
+  type TrackDrop,
+} from './drop-reading';
 
 export interface Assignment {
-  file: File;
+  file: ReviewFile;
   read: Reading;
   name: string;
   key: string;
@@ -48,7 +55,7 @@ export async function analyzerChoice(scope: string, id: string, reader: AssayRea
   return { slot, method };
 }
 
-export function csvSlot(scope: string, file: File, read: Reading) {
+export function csvSlot(scope: string, file: ReviewFile, read: Reading) {
   const fingerprint = read.inspection?.layout_fingerprint;
   if (
     !fingerprint ||
@@ -62,10 +69,11 @@ export function csvSlot(scope: string, file: File, read: Reading) {
 }
 
 export async function resolveReading(
-  file: File,
+  file: ReviewFile,
   read: Reading,
   scope: string,
-  timezone: string
+  timezone: string,
+  track: TrackDrop
 ): Promise<Reading> {
   if (read.duplicate || read.error) return read;
   const slot = csvSlot(scope, file, read);
@@ -78,27 +86,37 @@ export async function resolveReading(
     return { ...read, ...(await analyzerChoice(scope, read.id, read.kind)) };
   const matches = read.inspection?.matches.filter((match) => match.kind === 'exact') ?? [];
   if (matches.length !== 1 || read.inspection?.matches_limited) return read;
-  const { method, verify } = await profileMethod(matches[0], timezone);
+  const { method, verify } = await profileMethod(matches[0], timezone, track);
   const failure = await verify(read.id);
   if (failure) return { ...read, failure };
-  const inspection = await methodInspection(read.id, read.inspection, method);
+  const inspection = await methodInspection(read.id, read.inspection, method, track);
   return { ...read, inspection, method };
 }
 
 export async function methodInspection(
   id: string,
   inspection: SourceFileInspection | undefined,
-  method: Method
+  method: Method,
+  track: TrackDrop
 ) {
   if (
     !method.sheet ||
     (inspection?.container?.kind === 'workbook' && inspection.container.sheet === method.sheet)
   )
     return inspection;
-  return sourceFilesAPI.inspect(id, { sheet: method.sheet, headerRow: null }, { retry: dropRetry });
+  return sourceFilesAPI.inspect(
+    id,
+    { sheet: method.sheet, headerRow: null },
+    { retry: dropRetry },
+    track(id, 'inspection', method.sheet)
+  );
 }
 
-export async function profileMethod({ profile, sheet }: SourceProfileMatch, timezone: string) {
+export async function profileMethod(
+  { profile, sheet }: SourceProfileMatch,
+  timezone: string,
+  track: TrackDrop
+) {
   const revision = await sourceProfilesAPI.revision(profile.id, profile.revision.id, {
     retry: dropRetry,
   });
@@ -119,7 +137,8 @@ export async function profileMethod({ profile, sheet }: SourceProfileMatch, time
           channels: revision.channels,
           timezone: timezone || null,
         },
-        { retry: dropRetry }
+        { retry: dropRetry },
+        track(id, 'preview', revision.id, timezone)
       );
       return preview.refusal?.message;
     } catch (error) {

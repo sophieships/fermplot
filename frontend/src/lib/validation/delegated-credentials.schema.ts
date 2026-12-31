@@ -19,7 +19,7 @@ export const MAXIMUM_ACTIVE_CREDENTIALS = 20;
 const FIXED_RUN_MIN = 1;
 export const FIXED_RUN_MAX = 12;
 
-const DelegatedScopeSchema = z.enum(DELEGATED_SCOPES);
+const DelegatedScopeSchema = z.enum([...DELEGATED_SCOPES, 'files:stage']);
 const DelegatedResourceModeSchema = z.enum(DELEGATED_RESOURCE_MODES);
 const DelegatedRoleCeilingSchema = z.enum(DELEGATED_ROLE_CEILINGS);
 
@@ -42,6 +42,17 @@ export const DelegatedCredentialCreateSchema = z
   .superRefine((value, ctx) => {
     if (new Set(value.scopes).size !== value.scopes.length)
       ctx.addIssue({ code: 'custom', path: ['scopes'], message: 'Choose each scope once.' });
+    if (
+      value.scopes.includes('files:stage') &&
+      (value.scopes.length !== 1 ||
+        value.resource_mode !== 'workspace' ||
+        value.role_ceiling !== 'technician')
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['scopes'],
+        message: 'Choose folder upload on its own.',
+      });
     const distinct = new Set(value.run_ids).size;
     if (value.resource_mode === 'runs') {
       if (distinct !== value.run_ids.length || distinct < FIXED_RUN_MIN || distinct > FIXED_RUN_MAX)

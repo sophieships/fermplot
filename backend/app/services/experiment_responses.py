@@ -45,6 +45,7 @@ from app.services.experiment_design import (
     _visible_rows,
 )
 from app.services.experiments import publish_experiment_change, visible_experiment
+from app.services.formula_units import valid_declaration
 from app.services.response_spec_choices import specification_choices, version_choices
 from app.services.response_spec_versions import latest_spec_version
 from app.services.scientific_catalog import harvest_titer_metric
@@ -256,6 +257,12 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             if isinstance(parsed, ScientificSpecV1):
                 if (pointer := dimensionless_pointer(parsed)) is not None:
                     _batch_error(f"{spec_pointer}{pointer}", "dimensionless_unsupported")
+                if not valid_declaration(db, parsed):
+                    _batch_error(
+                        f"{spec_pointer}/formula",
+                        "output_unit_incompatible",
+                        message="Check the metrics and choose compatible units.",
+                    )
             else:
                 metrics = balance_response_metrics(db, parsed, spec_pointer)
                 balance_identity = balance_output(db, parsed, spec_pointer)

@@ -117,6 +117,12 @@ read-only PostgreSQL snapshot returning points, companions, and revisions cohere
 Browser query keys include `data_revision` so cache invalidation never serves stale series
 data across writes.
 
+Compare lists metrics at default quality on the elapsed-time axis through
+`POST /api/runs/compare/metrics`. Discovery checks channel metadata and eligible
+numeric assays. Where a review or a quality edit can change availability it checks
+row identifiers and sparse status flags together. It never loads time or value
+arrays. The plotted comparison reports exclusions and computes summaries.
+
 ## Command runners, receipts, and audit trail
 
 Workspace mutations execute through `run_scoped_command`
@@ -162,6 +168,14 @@ command that changes nothing adds no entry, while refused system commands and pr
 refusals record refusal entries. The
 application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its
 partitions, with no `UPDATE` or `DELETE`.
+
+A workspace `files:stage` credential is exclusive and capped at technician. It admits
+only `POST /api/source-files`. A per-credential limit runs before body parsing and audit,
+including malformed uploads and denied routes. Every use within the budget records
+a separate credential audit entry before body parsing, including denied operations and
+retries. The staging command checks live authority under a credential share lock before
+committing the file and its creation audit. Reading, promoting and deleting require
+separate human authority.
 
 Audit entries use no in-database hash chain. Chain-head locking serialized concurrent
 writes (up to ~47 s audit INSERT durations under four writers) without stopping a

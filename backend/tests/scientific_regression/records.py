@@ -25,12 +25,12 @@ CLASSIFICATION = {
         "metadata": "original_storage_key storage_key provenance_chunk_ordinal",
     },
     RetainedScalarResult: {
-        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours censoring reporting_limit evaluator_version fit titer_basis titer_partners",
+        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours censoring reporting_limit evaluator_version fit titer_basis titer_partners calculated",
         "identity": "run_id",
         "metadata": "implementation_digest",
     },
     RetainedManifestContext: {
-        "science": "schema_version run_origin_ts_utc run_origin_kind spec metric units acquisition acquisition_reason eligible_acquisition_count output_unit_reason window selected_count resolver_exclusions censoring_bounds result plan rate",
+        "science": "schema_version run_origin_ts_utc run_origin_kind spec metric units acquisition acquisition_reason eligible_acquisition_count output_unit_reason window selected_count resolver_exclusions censoring_bounds result plan rate partner_acquisition partner_approval",
         "identity": "workspace_id run_id",
         "metadata": "run_revision catalogue_fingerprint catalogue_epoch runtime_python runtime_implementation resolver_implementation_digest reservation_id choices",
     },
@@ -84,11 +84,17 @@ def check_classification(model, classification=None):
 
 def science_fields(model, record):
     optional = {
-        RetainedManifestContext: {"rate", "censoring_bounds"},
+        RetainedManifestContext: {
+            "rate",
+            "censoring_bounds",
+            "partner_acquisition",
+            "partner_approval",
+        },
         RetainedScalarResult: {
             "fit",
             "titer_basis",
             "titer_partners",
+            "calculated",
             "censoring",
             "reporting_limit",
         },
