@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any
 
+from app.core.elapsed import elapsed_hours
+from app.core.layout_profile.cells import When, moment
 from app.core.layout_profile.grammar import MAX_COLUMNS, UNREAD_TEXTS, UnreadRows
 from app.core.layout_profile.refusal import (
     ECHO_CHARS,
@@ -14,6 +17,8 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.workbook_cells import Cell, cell_text
+from app.core.parse_refusal_codes import CLOCK_RESTART
+from app.core.strict_timestamp import ParsedTimestamp
 
 SHOWN_ROWS = UNREAD_TEXTS
 SHOWN_ROOM = MAX_COLUMNS * (ECHO_CHARS + 1)
@@ -89,8 +94,68 @@ class Omissions:
         self.count = 0
         self.offset: int | None = None
         self.channels: set[str] = set()
+        self.invalid_values = 0
+        self.numeric: set[str] = set()
+        self.reported: set[str] = set()
+        self.previous: dict[object, tuple[int, str, When]] = {}
+        self.pending: dict[object, set[str]] = {}
+        self.intervals: dict[str, list[tuple[When, When]]] = {}
+        self.unbounded: set[str] = set()
         self.common: dict[tuple[str, str], Counter[tuple[str, str]]] = {}
         self.ends: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+    def missing_time(self, channel: str, clock: object) -> None:
+        self.channels.add(channel)
+        self.pending.setdefault(clock, set()).add(channel)
+
+    def advance(
+        self,
+        index: int,
+        position: int,
+        text: str,
+        when: When,
+        tag: str | None,
+        field: str,
+        refuse: Callable[..., LayoutRefusal],
+    ) -> None:
+        clock = position if tag is None else (position, tag)
+        prior = self.previous.get(clock)
+        self.previous[clock] = index, text, when
+        previous = prior[2] if prior is not None else None
+        if prior is not None and moment(when) < moment(prior[2]):
+            previous_index, previous_text, _ = prior
+            raise refuse(
+                CLOCK_RESTART,
+                f"is earlier than {echo(previous_text)!r} in row {previous_index + 1}",
+                index,
+                position,
+                text,
+                field,
+                previous_row=previous_index + 1,
+                previous_value=echo(previous_text),
+                **({"tag": echo(tag)} if tag is not None else {}),
+            )
+        if self.offset is not None:
+            return
+        for channel in self.pending.pop(clock, ()):
+            if previous is None or moment(previous) == moment(when):
+                self.unbounded.add(channel)
+            else:
+                self.intervals.setdefault(channel, []).append((previous, when))
+
+    def gaps(self, origin: datetime | None) -> dict[str, list[tuple[float, float]]]:
+        def hour(when: When) -> float:
+            if isinstance(when, ParsedTimestamp):
+                assert origin is not None
+                return elapsed_hours(when.utc, origin)
+            return when
+
+        open_ended = self.unbounded.union(*self.pending.values())
+        return {
+            name: [(hour(a), hour(b)) for a, b in bounds]
+            for name, bounds in self.intervals.items()
+            if name not in open_ended
+        }
 
     def add(
         self,
@@ -168,4 +233,5 @@ class Omissions:
             "omissions": list(self.groups.values()),
             "rows_lost": self.lost_rows,
             "omitted_channels": sorted(self.channels),
+            "missing_channels": sorted(self.reported - self.numeric),
         }

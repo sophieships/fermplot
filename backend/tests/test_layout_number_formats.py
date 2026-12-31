@@ -3,6 +3,8 @@ import pytest
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.proposal import answer
 from app.core.layout_profile.proposer import propose
+from app.core.source_interpretation import current_interpretation
+from app.services.assay_csv import parse_assay_csv
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.workbook_fixtures import PERCENT, Cell, one_sheet, read_ok, sheet_profile
 
@@ -34,6 +36,7 @@ def test_plain_values_in_excel_percent_columns_are_left_out(plain):
     result = read_ok(data, sheet_profile(header, [HOURS, value()]))
     assert [(r["value_numeric"], r["unit_raw"]) for r in result["raw_records"]] == [
         (29, "%"),
+        (None, "%"),
         (40, "%"),
         (45, "%"),
     ]
@@ -55,7 +58,7 @@ def test_wrong_group_width_and_conflicting_percent_are_reported():
     layout = profile(["Time (h)", "Glucose (g/L)"], [HOURS, value()], delimiter="semicolon")
     data = b"Time (h);Glucose (g/L)\n0;2\n1;2,34.5\n2;12%\n3;3\n4;2\n"
     result = execute(data, layout, timezone=None)
-    assert [r["value_numeric"] for r in result["raw_records"]] == [2, 3, 2]
+    assert [r["value_numeric"] for r in result["raw_records"]] == [2, None, None, 3, 2]
     assert [g["items"][0]["text"] for g in result["metadata"]["accounting"]["omissions"]] == [
         "2,34.5",
         "12%",
@@ -77,7 +80,7 @@ def test_a_different_separator_needs_an_explicit_grouping_choice_even_with_a_kno
     assert q.evidence[0].text == "7,125"
     layout = answer(draft, {q.id: "omit"})
     result = execute(data, layout, timezone=None)
-    assert [r["value_numeric"] for r in result["raw_records"]] == [7.12, 7.13]
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7.12, None, 7.13]
     assert result["metadata"]["accounting"]["omissions"][0]["items"][0]["text"] == "7,125"
     grouped = answer(draft, {q.id: "grouping"})
     assert execute(data, grouped, timezone=None)["raw_records"][1]["value_numeric"] == 7125
@@ -90,7 +93,9 @@ def test_an_existing_decimal_comma_profile_cannot_enlarge_readings_or_times():
     data = b"Time (h);pH;RPM\n0;1.512;1.234.567\n1.250;7;2\n2;1.734;22\n"
     result = execute(data, layout, timezone=None)
     assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [
+        (0, None),
         (0, 1234567),
+        (2, None),
         (2, 22),
     ]
     assert {
@@ -111,8 +116,22 @@ def test_text_percentages_reject_plain_values_and_header_suffixes_preserve_units
     data = b"Time (h),DO,Glucose (g/L) 2,OD x10\n0,29%,5,0.3\n1,0.35,4,0.4\n2,40%,3,0.5\n"
     result = execute(data, answer(propose(data), {}), timezone=None)
     records = result["raw_records"]
-    assert [r["value_numeric"] for r in records if r["column_name"] == "DO"] == [29, 40]
+    assert [r["value_numeric"] for r in records if r["column_name"] == "DO"] == [29, None, 40]
     assert records[1]["unit_raw"] == "g/L"
     assert records[1]["channel_descriptor"]["repeat"] == "2"
     assert records[2]["value_numeric"] == 0.3
     assert records[2]["channel_descriptor"]["scale"] == "x10"
+
+
+def test_missing_sample_is_retained_beside_a_bound_and_a_measured_result(write_csv):
+    path = write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "A,0,glucose,BDL,g/L\nB,24,glucose,<0.05,g/L\nC,72,glucose,7.4,g/L\n"
+    )
+    read = parse_assay_csv(str(path), current_interpretation("assay", "UTC"))
+    assert [(r.value, r.value_text, r.censoring) for r in read.rows] == [
+        (None, "BDL", None),
+        (0.05, None, "left"),
+        (7.4, None, None),
+    ]
+    assert read.omissions[0]["items"][0]["cell"] == "R2C4"

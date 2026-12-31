@@ -143,7 +143,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": (8, 13, [])},
+        {"": (8, 14, [])},
     ),
     "a footer of totals": (
         [

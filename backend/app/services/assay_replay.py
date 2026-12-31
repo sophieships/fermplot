@@ -31,8 +31,9 @@ def corrected_assays(
 
 def matches_corrected_value(result: AssayResult, row: ParsedAssayRow, unit_id: UUID) -> bool:
     """Compare the file's reported value, bound and unit to the corrected observation."""
-    return (row.value, row.censoring, unit_id) == (
+    return (row.value, row.value_text, row.censoring, unit_id) == (
         result.value_numeric,
+        result.value_text,
         result.censoring,
         result.unit_id,
     )

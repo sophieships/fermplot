@@ -77,7 +77,6 @@ class _SampleExecution(_Execution):
     ) -> None:
         super().__init__(profile, table, timezone)
         self.preview_limit = preview_limit
-        self.non_detects = 0
         self.code_position = profile.positions("sample_code")[0]
         self.time_position = self.times[0]
         self.analytes = {
@@ -160,7 +159,7 @@ class _SampleExecution(_Execution):
         )
 
     def read_count(self) -> int:
-        return len(self.rows) + self.buffer.count + self.non_detects
+        return len(self.rows) + self.buffer.count
 
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         code = self._sample_code(index, cells)
@@ -176,27 +175,19 @@ class _SampleExecution(_Execution):
             text = cell_text(cell)
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 continue
-            if isinstance(cell, str) and cell.strip().casefold() in NONDETECTS:
-                self.non_detects += 1
-                error = self._refuse("not_detected", "Not detected", index, position, text, "value")
-                self.omissions.add(
-                    error,
-                    metric,
-                    text,
-                    position,
-                    self.table.where(index, position),
-                    cell_text(cells[self.time_position]),
-                )
-                continue
+            not_detected = isinstance(cell, str) and cell.strip().casefold() in NONDETECTS
             percent = (
                 cell.rstrip().endswith("%")
                 if isinstance(cell, str)
                 else cell.percent_format is not None
             )
-            if (position, "") in self.percents and not percent:
+            mixed = (position, "") in self.percents and not percent
+            if not_detected or mixed:
                 error = self._refuse(
-                    LAYOUT_DISPLAY_SCALED,
-                    "Plain number in a column with Excel percentages",
+                    "not_detected" if not_detected else LAYOUT_DISPLAY_SCALED,
+                    "Not detected"
+                    if not_detected
+                    else "Plain number in a column with Excel percentages",
                     index,
                     position,
                     text,
@@ -210,8 +201,8 @@ class _SampleExecution(_Execution):
                     self.table.where(index, position),
                     cell_text(cells[self.time_position]),
                 )
-                continue
-            if percent and unit != "%":
+                value, censoring = None, None
+            elif percent and unit != "%":
                 raise self._refuse(
                     LAYOUT_DISPLAY_SCALED,
                     "shows percent in a different unit",
@@ -221,14 +212,15 @@ class _SampleExecution(_Execution):
                     "value",
                     format=cell.percent_format if isinstance(cell, Typed) else "%",
                 )
-            try:
-                if percent and isinstance(cell, str):
-                    cell = measurement_token(cell)
-                value, censoring = cell_result(
-                    cell, self.profile.number.decimal, grouping=self.profile.number.grouping
-                )
-            except CellRejected as exc:
-                raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
+            else:
+                try:
+                    if percent and isinstance(cell, str):
+                        cell = measurement_token(cell)
+                    value, censoring = cell_result(
+                        cell, self.profile.number.decimal, grouping=self.profile.number.grouping
+                    )
+                except CellRejected as exc:
+                    raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
             if when is None:
                 raise self._refuse(
                     TIME_MISSING,
@@ -266,6 +258,7 @@ class _SampleExecution(_Execution):
                 sample_code=code,
                 analyte=metric,
                 value=value,
+                value_text=text if value is None else None,
                 unit=unit,
                 censoring=censoring,
                 source_field=self.find[position],

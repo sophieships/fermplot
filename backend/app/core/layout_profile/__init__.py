@@ -45,7 +45,7 @@ from app.core.layout_profile.grammar import (
 )
 from app.core.layout_profile.matching import Known, match
 from app.core.layout_profile.named_columns import schema_header
-from app.core.layout_profile.numbers import header_parts
+from app.core.layout_profile.numbers import NONDETECTS, header_parts
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
 from app.core.layout_profile.record_batch import RecordBatch
@@ -71,6 +71,7 @@ from app.core.layout_profile.samples import SAMPLE_CODE_CHARS, preview_samples, 
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.units import elapsed_unit_name
+from app.core.layout_profile.unread_rows import Omissions
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import (
     HeaderRows,
@@ -118,6 +119,8 @@ __all__ = [
     "MAX_SHEET_NAME_CHARS",
     "METRIC_CODE_CHARS",
     "NUL",
+    "NONDETECTS",
+    "Omissions",
     "NumberFormat",
     "Proposal",
     "QuestionKind",

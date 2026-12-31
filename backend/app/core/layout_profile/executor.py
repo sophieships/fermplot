@@ -15,7 +15,6 @@ from app.core.layout_profile.cells import (
     clock_zone,
     is_missing,
     join_clock,
-    moment,
 )
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
@@ -48,7 +47,6 @@ from app.core.layout_profile.workbook_cells import (
     measurement,
 )
 from app.core.parse_refusal_codes import (
-    CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
     TIME_MISSING,
 )
@@ -84,7 +82,6 @@ class _Execution:
         self.units = wide_units(profile, table, self.missing)
         self.buffer = RecordBuffer(table.header_index + 1)
         self.percents = percent_fields(profile, table, self.missing)
-        self.clocks: dict[object, tuple[int, str, float]] = {}
         self.first_at_instant: dict[str, tuple[datetime, int]] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
@@ -98,7 +95,7 @@ class _Execution:
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
 
     def read_count(self) -> int:
-        return self.buffer.count
+        return self.buffer.count - self.omissions.invalid_values
 
     def _value_column(self, position: int) -> ValueColumn:
         column = self.profile.columns[position]
@@ -266,10 +263,15 @@ class _Execution:
                 times[position] = error
                 continue
             times[position] = when
-            if tag is None:
-                self._advance(position, index, position, text, when)
-            else:
-                self._advance((position, tag), index, position, text, when, tag=echo(tag))
+            self.omissions.advance(
+                index,
+                position,
+                text,
+                when,
+                tag,
+                self._time_field(position),
+                self._refuse,
+            )
         for p, reason in self.extra.items():
             if (text := cell_text(cells[p])).strip():
                 error = self._refuse(
@@ -298,26 +300,6 @@ class _Execution:
             )
         return text.strip()
 
-    def _advance(
-        self, key: object, index: int, position: int, text: str, when: When, **extra: Any
-    ) -> None:
-        previous = self.clocks.get(key)
-        moment_now = moment(when)
-        if previous is not None and moment_now < previous[2]:
-            previous_index, previous_text, _ = previous
-            raise self._refuse(
-                CLOCK_RESTART,
-                f"is earlier than {echo(previous_text)!r} in row {previous_index + 1}",
-                index,
-                position,
-                text,
-                self._time_field(position),
-                previous_row=previous_index + 1,
-                previous_value=echo(previous_text),
-                **extra,
-            )
-        self.clocks[key] = (index, text, moment_now)
-
     def _read_value(
         self,
         index: int,
@@ -331,6 +313,7 @@ class _Execution:
         if not text.strip():
             return
         name = self.find[position] if tag is None else tag
+        self.omissions.reported.add(name)
         time_position = self._value_column(position).time_column
         when = times[time_position]
         time_text = cell_text(cells[time_position])
@@ -344,9 +327,11 @@ class _Execution:
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
-        if self.table.flagged(index, position):
-            when = self._fault(index, position, text, "value")
         if isinstance(when, LayoutRefusal):
+            clock = time_position if tag is None else (time_position, tag)
+            self.omissions.missing_time(name, clock)
+            if self.table.flagged(index, position):
+                when = self._fault(index, position, text, "value")
             self.omissions.add(
                 when, name, text, position, self.table.where(index, position), time_text
             )
@@ -354,7 +339,14 @@ class _Execution:
         unit = self.units[position]
         if tag is not None and self.unit_position is not None:
             unit = self._unit(cell_text(cells[self.unit_position]))
-        if isinstance(cell, str) and is_missing(cell, self.missing):
+        if self.table.flagged(index, position):
+            error = self._fault(index, position, text, "value")
+            self.omissions.add(
+                error, name, text, position, self.table.where(index, position), time_text
+            )
+            self.omissions.invalid_values += 1
+            value = None
+        elif isinstance(cell, str) and is_missing(cell, self.missing):
             value = None
         else:
             try:
@@ -372,8 +364,10 @@ class _Execution:
                     error, name, text, position, self.table.where(index, position), time_text
                 )
                 if exc.code not in {"not_detected", "below_detection", "above_detection"}:
-                    return
+                    self.omissions.invalid_values += 1
                 value = None
+        if value is not None:
+            self.omissions.numeric.add(name)
         if isinstance(when, ParsedTimestamp):
             previous = self.first_at_instant.get(name)
             first = previous[1] if previous is not None and previous[0] == when.utc else index
@@ -455,6 +449,9 @@ class _Execution:
                     ),
                     **self.counts,
                     **self.omissions.accounting(),
+                    **(
+                        {"gap_intervals": bounds} if (bounds := self.omissions.gaps(origin)) else {}
+                    ),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,
                     "records_per_channel": self.buffer.counts or per_channel,

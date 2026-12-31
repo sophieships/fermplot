@@ -16,7 +16,14 @@ from app.core.assay_rows import (
     read_repeat_label,
     read_repeat_ordinal,
 )
-from app.core.layout_profile import echo
+from app.core.layout_profile import (
+    NONDETECTS,
+    CellRejected,
+    LayoutRefusal,
+    Omissions,
+    echo,
+    read_result,
+)
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -271,7 +278,16 @@ def _parse_row(
     if not unit:
         raise AssayCSVError(f"Row {row_number}: unit is required")
     value_raw = row["value"].strip()
-    value = _parse_float(value_raw, row_number=row_number, field="value")
+    censoring = None
+    if value_raw.casefold() in NONDETECTS:
+        value = None
+    elif value_raw.startswith(("<", ">", "≤", "≥")):
+        try:
+            value, censoring = read_result(value_raw, ".")
+        except CellRejected as exc:
+            raise AssayCSVError(f"Row {row_number}: value {exc.rule}") from exc
+    else:
+        value = _parse_float(value_raw, row_number=row_number, field="value")
 
     (
         sample_time_hours,
@@ -287,6 +303,8 @@ def _parse_row(
         sample_code=sample_code,
         analyte=analyte,
         value=value,
+        censoring=censoring,
+        value_text=row["value"] if value is None else None,
         unit=unit,
         sample_name=_optional(row.get("sample_name", "")),
         sample_time_hours=sample_time_hours,
@@ -440,6 +458,26 @@ def parse_assay_csv(
             )
         original_columns, columns, records = _read_assay_rows(_decoded(payload))
         rows = _rows_from_records(columns, records, profile)
+        report = Omissions()
+        for row in rows:
+            if row.value_text is not None:
+                report.add(
+                    LayoutRefusal(
+                        "not_detected",
+                        "Not detected",
+                        {"rule": "Not detected", "row": row.row_number},
+                    ),
+                    row.analyte,
+                    row.value_text,
+                    columns.index("value"),
+                    {},
+                    str(
+                        row.sample_time_hours
+                        if row.sample_time_hours is not None
+                        else row.sample_ts_raw
+                    ),
+                )
+        omissions = list(report.groups.values())
         repeat_fields = columns
     else:
         try:
