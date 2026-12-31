@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
-from app.models.domain import DataSource, IngestionJob, MeasurementChannel, Run, Species
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    MeasurementChannel,
+    Run,
+    RunTemplate,
+    Species,
+)
 from app.services.superseded_snapshots import write_channel_snapshot_file
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -72,6 +79,7 @@ BODIES = {
 }
 V2 = {"series_representation": "acquisition-v2"}
 QUERIES = {
+    "DELETE /api/run-templates/{template_id}": {"digest": "0" * 64},
     "GET /api/runs/{run_id}/data": V2,
     "DELETE /api/runs/{run_id}": {"change_reason": "cleanup"},
 }
@@ -152,6 +160,18 @@ def _seed_reference(client, headers, study):
 def _run_identifiers(path, study, ids, client, headers):
     if "{set_id}" in path:
         return ids(study, set_id=_seed_reference(client, headers, study))
+    if "{template_id}" in path:
+        preview = client.get(f"/api/runs/{study.run_ids[0]}/setup", headers=headers).json()
+        created = client.post(
+            "/api/run-templates",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json={
+                "source": preview["source"],
+                "name": "Test",
+                "fields": preview["setup"]["fields"],
+            },
+        )
+        return ids(study, template_id=created.json()["result"]["id"])
     if "{event_id}" not in path:
         return ids(study)
     created = client.post(
@@ -222,7 +242,7 @@ def test_runs(
             )
         elif case.method == "DELETE" and case.operation.path == CALIBRATION:
             seed_calibration(client, case.path_parameters, headers)
-        elif case.method == "DELETE":
+        elif case.method == "DELETE" and "{run_id}" in case.operation.path:
             with Session(series_study.engine) as db:
                 target = Run(
                     id=uuid4(),
@@ -272,6 +292,12 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return True
     if case.operation.path.startswith("/api/reference-sets") and case.method in {"POST", "PUT"}:
         return any(key not in set(map(str, study.run_ids)) for key in case.body["run_ids"])
+    if case.method == "POST" and case.operation.path in ("/api/runs", "/api/run-templates"):
+        source = case.body["source"]
+        model = Run if source["kind"] == "run" else RunTemplate
+        with Session(study.engine) as db:
+            row = db.get(model, source["id"])
+            return row is None or row.workspace_id != DEVELOPMENT_SANDBOX_ID
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]

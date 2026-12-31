@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
 from app.api.ingestion_queue import active_ingestion_job
-from app.api.source_file_split_commands import taken_names
 from app.api.upload_files import (
     StagedUpload,
     UploadRequest,
@@ -46,6 +45,7 @@ from app.services.command_receipts import (
     CommandResult,
     replay_retry,
 )
+from app.services.run_drafts import taken_names
 from app.services.source_profiles import check_upload_revision
 from app.services.staged_source_files import claim_staged_file, new_run_name
 

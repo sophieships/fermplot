@@ -58,7 +58,7 @@ from app.services.experiments import (
     experiment_state_refusal,
     visible_experiment,
 )
-from app.services.run_discovery import failed_drop_draft
+from app.services.run_drafts import taken_names
 from app.services.source_profiles import check_upload_revision
 from app.services.staged_source_files import claim_staged_file, imported_series, ingested_duplicate
 
@@ -180,17 +180,6 @@ def unit_problem(
     if room[destination.experiment_id] < 0:
         return "experiment_capacity_exceeded"
     return None
-
-
-def taken_names(db: Session, workspace_id: uuid.UUID, names: set[str]) -> set[str]:
-    """Return which of ``names`` a run of the workspace already has."""
-    return set(
-        db.scalars(
-            select(Run.name).where(
-                Run.workspace_id == workspace_id, Run.name.in_(names), ~failed_drop_draft()
-            )
-        )
-    )
 
 
 def _problems(

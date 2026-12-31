@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth import assert_record_revision
 from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, Run, TargetType, Vessel
+from app.models.domain import AuditAction, Run, RunTemplate, TargetType, Vessel
 from app.schemas.vessels import VesselFields, VesselPage, VesselRead
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -116,7 +116,10 @@ def delete_vessel(
     """Delete unassigned equipment at the supplied revision."""
     row = visible_vessel(db, ctx.workspace_id, vessel_id, lock=True)
     assert_record_revision("vessel", row.id, row.record_revision, ctx.request.precondition)
-    if db.scalar(select(_assigned_runs(row).exists())) is True:
+    linked_templates = select(RunTemplate.id).where(
+        RunTemplate.workspace_id == row.workspace_id, RunTemplate.vessel_id == vessel_id
+    )
+    if db.scalar(select(_assigned_runs(row).exists() | linked_templates.exists())) is True:
         raise Refusal(RefusalKind.CONFLICT, VESSEL_IN_USE)
     stage_required_audit(
         db,
