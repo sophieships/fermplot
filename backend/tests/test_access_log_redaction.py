@@ -36,6 +36,10 @@ def access_lines(restored_logging) -> Iterator[list[str]]:
     ("path", "expected"),
     [
         (
+            "/api/auth/oidc/callback?code=MARKER&state=MARKER",
+            '10.0.0.1:5000 - "GET /api/auth/oidc/callback HTTP/1.1" 200',
+        ),
+        (
             "/api/auth/invite?token=eyJ.MARKER.sig",
             '10.0.0.1:5000 - "GET /api/auth/invite HTTP/1.1" 200',
         ),

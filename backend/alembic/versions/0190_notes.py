@@ -1,7 +1,7 @@
 """Add run and experiment discussions. Alpha needs no corpus reload.
 
 Revision ID: notes_20261231
-Revises: treatment_comparison_20261230
+Revises: institutional_sign_in_20261231
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "notes_20261231"
-down_revision = "treatment_comparison_20261230"
+down_revision = "institutional_sign_in_20261231"
 branch_labels = None
 depends_on = None
 
