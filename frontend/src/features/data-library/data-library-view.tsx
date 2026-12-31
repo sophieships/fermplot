@@ -30,6 +30,8 @@ import { pluralize } from '@/lib/count-label';
 import { dynamic } from '@/lib/dynamic';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
+import { useCurrentUser } from '@/providers/auth-provider';
 
 const IngestionDetailDialog = dynamic(
   () =>
@@ -101,6 +103,8 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
 }
 
 function DataLibraryContent(): React.ReactElement {
+  const { principal } = useCurrentUser();
+  const canUpload = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const write = useQueryWriter();
 
   const { page: pageParam, search = '', ingestion } = dataLibraryRoute.useSearch();
@@ -169,14 +173,15 @@ function DataLibraryContent(): React.ReactElement {
       <EmptyState
         icon={IconDatabase}
         title="No files uploaded yet"
-        description="Find original files and check the status of each upload here."
         action={
-          <Button asChild size="sm">
-            <Link to="/upload">
-              <IconUpload className="h-4 w-4" />
-              Upload a file
-            </Link>
-          </Button>
+          canUpload && (
+            <Button asChild size="sm">
+              <Link to="/upload">
+                <IconUpload className="h-4 w-4" />
+                Upload a file
+              </Link>
+            </Button>
+          )
         }
       />
     );
@@ -207,12 +212,14 @@ function DataLibraryContent(): React.ReactElement {
                 Metric library
               </Link>
             </Button>
-            <Button asChild size="sm">
-              <Link to="/upload">
-                <IconUpload className="h-4 w-4" />
-                Upload
-              </Link>
-            </Button>
+            {canUpload && (
+              <Button asChild size="sm">
+                <Link to="/upload">
+                  <IconUpload className="h-4 w-4" />
+                  Upload
+                </Link>
+              </Button>
+            )}
           </>
         }
       />

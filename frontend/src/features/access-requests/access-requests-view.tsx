@@ -155,7 +155,6 @@ export default function AccessRequestsView(): React.ReactElement {
         <EmptyState
           icon={IconUserPlus}
           title={`No ${status} requests`}
-          description="Requests to join the lab appear here."
           action={
             <Button
               variant="outline"

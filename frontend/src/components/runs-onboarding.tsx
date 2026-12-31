@@ -72,7 +72,7 @@ function ExampleProject() {
             </Button>
           )}
           <DialogClose asChild>
-            <Button>Remove example</Button>
+            <Button>Close example</Button>
           </DialogClose>
         </DialogFooter>
       </DialogContent>

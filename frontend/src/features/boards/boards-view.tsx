@@ -1,6 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
 import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
@@ -201,14 +200,7 @@ export default function BoardsView() {
               </TableBody>
             </Table>
             {boards.length === 0 && !query.error ? (
-              <EmptyState
-                title={EMPTY_SENTENCES[state]}
-                description={
-                  state === 'archived'
-                    ? undefined
-                    : 'A board brings saved plots, tables and notes together for a report.'
-                }
-              />
+              <p className="text-muted-foreground py-6 text-sm">{EMPTY_SENTENCES[state]}</p>
             ) : null}
           </div>
         ) : null}

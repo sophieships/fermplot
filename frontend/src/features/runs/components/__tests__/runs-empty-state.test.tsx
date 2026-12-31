@@ -17,7 +17,7 @@ describe('RunsOnboarding', () => {
     ).toEqual(['Choose a file', 'Check the readings', 'View the plot']);
   });
 
-  it('opens and removes an example without leaving the empty workspace', async () => {
+  it('opens and closes an example without leaving the empty workspace', async () => {
     const user = userEvent.setup();
     await renderAt('/', <RunsOnboarding />);
     const trigger = screen.getByRole('button', { name: 'Open example project' });
@@ -26,7 +26,7 @@ describe('RunsOnboarding', () => {
     await user.click(await screen.findByRole('button', { name: 'Glucose (g/L)' }));
     await user.click(screen.getByText('Readings · Glucose (g/L)'));
     expect(screen.getByRole('table', { name: 'Glucose' })).toHaveTextContent('19.5 g/L');
-    await user.click(screen.getByRole('button', { name: 'Remove example' }));
+    await user.click(screen.getByRole('button', { name: 'Close example' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(trigger).toHaveFocus();
   });

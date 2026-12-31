@@ -730,6 +730,32 @@ describe('DataTab empty states', () => {
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
 
+  it.each(['technician', 'viewer'] as const)('links the failed upload for a %s', async (role) => {
+    serveData(nothingMapped());
+    api.on('get', INGESTIONS, {
+      run_id: RUN_ID,
+      jobs: [
+        {
+          id: 'job-1',
+          data_source_id: 'ds-1',
+          status: 'dead_letter',
+          current_step: null,
+          completed_at: null,
+          created_at: '2026-10-09T12:00:00Z',
+        },
+      ],
+    });
+    await renderApp(dataTab(), { url: `/runs/${RUN_ID}`, auth: { role } });
+    expect(await screen.findByRole('heading', { name: 'Import failed' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'See why the import failed' })).toHaveAttribute(
+      'href',
+      '/data-library?ingestion=job-1'
+    );
+    const retry = screen.queryByRole('link', { name: 'Try another upload' });
+    if (role === 'viewer') expect(retry).toBeNull();
+    else expect(retry).toHaveAttribute('href', '/upload');
+  });
+
   it.each(['completed', 'archived_by_worker'])(
     'refreshes when the running ingestion changes to %s',
     async (nextStatus) => {

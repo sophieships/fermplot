@@ -23,11 +23,6 @@ export function MetricsEmptyState({
       className="h-full"
       icon={IconDatabase}
       title={title}
-      description={
-        !hasSearch && !filtered
-          ? 'Metrics define the measurements and units used in your runs.'
-          : undefined
-      }
       action={
         hasSearch && onReset ? (
           <Button variant="outline" onClick={onReset}>

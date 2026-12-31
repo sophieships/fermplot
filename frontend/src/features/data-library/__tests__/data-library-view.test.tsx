@@ -249,6 +249,13 @@ describe('DataLibraryView', () => {
     expect(screen.getByRole('row', { name: /Run replaced/ })).toHaveTextContent('Superseded');
   });
 
+  it('hides both upload links from viewers', async () => {
+    answerList(listing([]));
+    await renderApp(<DataLibraryView />, { url: '/data-library', auth: { role: 'viewer' } });
+    expect(await screen.findByText('No files uploaded yet')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Upload/ })).toBeNull();
+  });
+
   it('offers the upload path when nothing has been ingested', async () => {
     answerList(listing([]));
     await renderView();
