@@ -77,14 +77,6 @@ const ComparePca = dynamic(() => import('./components/compare-pca'), {
 });
 
 export default function CompareView() {
-  return (
-    <ScaleScope>
-      <Compare />
-    </ScaleScope>
-  );
-}
-
-function Compare() {
   const params = useComparisonParams();
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
   const {
@@ -360,7 +352,7 @@ function Compare() {
     );
   }
 
-  return (
+  const view = (
     <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
       {header}
 
@@ -437,6 +429,7 @@ function Compare() {
       )}
       {group === 'run' && comparison && !params.snapshot && (
         <CompareQuantities
+          reload={reload}
           runs={selectedRunIds.flatMap((id) => runsById.get(id) ?? [])}
           catalog={comparison.catalog_fingerprint}
         />
@@ -599,4 +592,6 @@ function Compare() {
       )}
     </div>
   );
+  const scaleKey = JSON.stringify([scopeKey, group, params.snapshot?.fingerprint]);
+  return <ScaleScope key={scaleKey}>{view}</ScaleScope>;
 }

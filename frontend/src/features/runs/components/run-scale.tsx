@@ -189,7 +189,7 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                       ) : (
                         <>
                           {m.reason}
-                          {m.readings > 0 && m.skipped > 0 && ` · ${m.skipped} skipped`}{' '}
+                          {m.skipped > 0 && ` · ${m.skipped} skipped`}{' '}
                           {m.repair === 'channels' ? (
                             <Link
                               className="underline"

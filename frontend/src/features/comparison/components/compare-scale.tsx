@@ -8,11 +8,20 @@ import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { NO_VALUE } from '@/lib/format-measurement';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-function ScaleRow({ run, catalog }: { run: RunSummary; catalog: string }) {
+export type CompareScaleProps = {
+  runs: RunSummary[];
+  catalog: string;
+  reload: () => void;
+};
+
+function ScaleRow({ run, catalog, reload }: Omit<CompareScaleProps, 'runs'> & { run: RunSummary }) {
   const { scopeKey } = useCurrentUser();
   const columns = useVisibleScale();
   const query = useQuery(scaleQuery(scopeKey, run.id, run.data_revision, catalog));
-  const scale = query.data;
+  const stale =
+    query.data &&
+    (query.data.data_revision !== run.data_revision || query.data.catalog_fingerprint !== catalog);
+  const scale = query.isError || stale ? undefined : query.data;
   return (
     <>
       <tr className="border-t">
@@ -32,6 +41,13 @@ function ScaleRow({ run, catalog }: { run: RunSummary; catalog: string }) {
         {query.isError ? (
           <td colSpan={columns.length + 1}>
             <LoadError error={query.error} onRetry={() => void query.refetch()} />
+          </td>
+        ) : stale ? (
+          <td className="px-3 text-left" colSpan={columns.length + 1}>
+            Equipment data changed.{' '}
+            <button type="button" className="min-h-6 underline" onClick={reload}>
+              Refresh comparison
+            </button>
           </td>
         ) : !scale?.window ? (
           <td className="px-3 text-left" colSpan={columns.length + 1}>
@@ -71,7 +87,7 @@ function ScaleRow({ run, catalog }: { run: RunSummary; catalog: string }) {
   );
 }
 
-export function CompareScale({ runs, catalog }: { runs: RunSummary[]; catalog: string }) {
+export function CompareScale({ runs, catalog, reload }: CompareScaleProps) {
   const columns = useVisibleScale();
   return (
     <Collapsible className="mt-2">
@@ -104,7 +120,7 @@ export function CompareScale({ runs, catalog }: { runs: RunSummary[]; catalog: s
               </thead>
               <tbody>
                 {runs.map((run) => (
-                  <ScaleRow key={run.id} run={run} catalog={catalog} />
+                  <ScaleRow key={run.id} run={run} catalog={catalog} reload={reload} />
                 ))}
               </tbody>
             </table>

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.kernel.refusals import Refusal
-from app.models.domain import AssayResult, AuditAction, AuditLog, Run, RunEvent, TargetType, Vessel
+from app.models.domain import AssayResult, AuditAction, AuditLog, Run, RunEvent, TargetType
 from app.schemas.runs import RunComparisonRequest
 from app.services import excel, excel_selection, measurement_channels
 from app.services.excel import ExcelData
@@ -22,6 +22,7 @@ from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import author_response, compute_responses
 from tests.artifact_fixtures import series_study as series_study
 from tests.response_fixtures import _experiment_with_runs, _put_responses, _spec
+from tests.run_export_fixtures import bench_vessel as bench_vessel
 from tests.run_export_fixtures import export_run as export_run
 from tests.treatment_comparison_fixtures import TITER_VALUES
 from tests.treatment_comparison_fixtures import grouped_study as grouped_study
@@ -88,23 +89,10 @@ def test_series_stay_in_their_own_columns_in_runs_and_comparisons(export_run):
         }
 
 
-def test_excel_equipment_columns_use_the_saved_run_window_in_both_downloads(export_run):
-    vessel = Vessel(
-        workspace_id=export_run.run.workspace_id,
-        name="Bench vessel",
-        total_volume_l=3,
-        tank_diameter_m=0.13,
-        impeller_type="rushton_turbine",
-        impeller_count=2,
-        impeller_diameter_m=0.06,
-        power_number=5,
-        power_number_origin="vendor_sheet",
-        power_number_reference="Vendor sheet, p. 2",
-        baffle_count=4,
-        sparger_type="ring",
-    )
-    export_run.add(vessel)
-    export_run.run.vessel_id = vessel.id
+def test_excel_equipment_columns_use_the_saved_run_window_in_both_downloads(
+    export_run, bench_vessel
+):
+    bench_vessel.impeller_count = 2
     export_run.channel([0, 1, 4, 5], [400, 800, 800, 0], code="agitation", unit="RPM")
     assert "Equipment start (h)" not in next(_workbook(export_run)["Summary"].values)
     export_run.run.scale_window = {
@@ -133,6 +121,11 @@ def test_excel_equipment_columns_use_the_saved_run_window_in_both_downloads(expo
         assert row["Ungassed power per volume (W/m³)"] == pytest.approx(8208)
         assert row["Gas flow per volume (vvm)"] == "Airflow missing"
         assert "8,000" in row["Equipment warning"]
+    export_run.run.scale_window = {"start_hours": 0, "end_hours": 4}
+    header, values = _workbook(export_run)["Summary"].values
+    row = dict(zip(header, values, strict=True))
+    assert row["Ungassed power per volume (W/m³)"] == "Working volume missing"
+    assert row["Equipment skipped readings"] is None
 
 
 def test_censoring_and_bad_readings_are_not_presented_as_measurements(export_run):

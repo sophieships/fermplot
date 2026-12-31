@@ -44029,6 +44029,14 @@
             "title": "Assumptions",
             "type": "array"
           },
+          "catalog_fingerprint": {
+            "title": "Catalog Fingerprint",
+            "type": "string"
+          },
+          "data_revision": {
+            "title": "Data Revision",
+            "type": "string"
+          },
           "has_channels": {
             "title": "Has Channels",
             "type": "boolean"
@@ -44128,6 +44136,8 @@
           }
         },
         "required": [
+          "data_revision",
+          "catalog_fingerprint",
           "vessel_id",
           "vessel_name",
           "has_channels",

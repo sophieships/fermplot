@@ -426,7 +426,7 @@ def collect_excel(
             "Experiment ID": run.experiment_id,
         }
         if run.scale_window is not None and not isinstance(selection, PreparedStudy):
-            scale = read_scale_window(db, actor, run)
+            scale = read_scale_window(db, actor, run, catalog_fingerprint=scope.catalog_fingerprint)
             means = [m for m in scale.means if m.metric not in (omit_scale or ())]
             if scale.window is not None and means:
                 row = rows[run.id]

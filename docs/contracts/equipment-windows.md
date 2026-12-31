@@ -18,7 +18,9 @@ volume. Only join inputs that share a native clock or have a declared alignment.
 For supporting traces, match readings by time or interpolate linearly
 between measured neighbors within four median sampling intervals. An unavailable
 input removes only that derived reading. Count the omitted readings separately
-for each descriptor. Negative speeds or flows and duplicated primary timestamps
+for each descriptor with at least one usable reading. With no usable readings,
+report the reason and a skipped count of zero.
+Negative speeds or flows and duplicated primary timestamps
 invalidate that series, including ties at either bracketing time.
 Withhold a mean if either edge lacks support or a span between retained
 readings exceeds four times the original median interval.
@@ -30,6 +32,10 @@ is `[(576 + 4608)/2 + 3 × 4608]/4 = 4104 W/m³`. With readings of 576 at hours
 0 and 1, a missing speed at 2, and 4,608 at hours 3 through 6, the result is
 `[576 + (576 + 4608) + 3 × 4608]/6 = 3264 W/m³`. Interpolating speed before
 computing power would change that answer.
+
+Compare shows equipment results from the run revision and catalog fingerprint
+of the displayed comparison. If either changes, refresh the comparison before
+using the new values. Both Excel downloads use the full-resolution readings.
 
 ## Effect of a missing reading
 

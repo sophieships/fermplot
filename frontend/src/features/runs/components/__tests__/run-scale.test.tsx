@@ -12,6 +12,8 @@ it('can cancel and remove a saved window after its channels disappear', async ()
   const user = userEvent.setup();
   api.on('get', '/api/runs/{run_id}/scale', {
     vessel_id: 'bench',
+    data_revision: '3',
+    catalog_fingerprint: 'a'.repeat(64),
     vessel_name: 'Bench vessel',
     has_channels: false,
     window: { start_hours: 0, end_hours: 4 },
@@ -50,6 +52,8 @@ it('suggests the active window, saves edits and links a withheld value to its in
   const user = userEvent.setup();
   const scale: RunScale = {
     vessel_id: 'bench',
+    data_revision: '3',
+    catalog_fingerprint: 'a'.repeat(64),
     vessel_name: 'Bench vessel',
     has_channels: true,
     window: null,
@@ -168,9 +172,8 @@ it('suggests the active window, saves edits and links a withheld value to its in
   expect(screen.getByLabelText('Absolute pressure (atm)')).toBeVisible();
 });
 
-it('opens a missing power reference on the assigned vessel and preserves its limits', async () => {
+function serveMissingPower() {
   const api = stubApiFetch();
-  const user = userEvent.setup();
   const vessel = {
     id: 'v1',
     name: 'Bench vessel',
@@ -193,6 +196,8 @@ it('opens a missing power reference on the assigned vessel and preserves its lim
   api.on('get', '/api/vessels', { items: [vessel], next_cursor: null });
   api.on('get', '/api/runs/{run_id}/scale', {
     vessel_id: 'v1',
+    data_revision: '3',
+    catalog_fingerprint: 'a'.repeat(64),
     vessel_name: 'Bench vessel',
     has_channels: true,
     window: { start_hours: 0, end_hours: 4 },
@@ -214,6 +219,30 @@ it('opens a missing power reference on the assigned vessel and preserves its lim
       },
     ],
   });
+  return api;
+}
+
+it('shows viewers the saved result without equipment editing controls', async () => {
+  const api = serveMissingPower();
+  const user = userEvent.setup();
+  await renderApp(
+    <RunScalePanel
+      runId={runId}
+      dataRevision="3"
+      catalogFingerprint={'a'.repeat(64)}
+      canEdit={false}
+    />
+  );
+  await user.click(await screen.findByText('Equipment scale'));
+  expect(screen.getByText('Power number missing')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Review vessel' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit scale window' })).toBeNull();
+  expect(api.requestsTo('get', '/api/vessels')).toHaveLength(0);
+});
+
+it('opens a missing power reference on the assigned vessel and preserves its limits', async () => {
+  const api = serveMissingPower();
+  const user = userEvent.setup();
   api.on('put', '/api/vessels/{vessel_id}', {
     operation: 'vessels.update',
     receipt_id: runId,

@@ -1,22 +1,36 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { captureDownloads } from '@/__tests__/downloads';
 import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
-import { DownloadExcel } from '@/components/download-excel';
-import { ScaleScope } from '@/components/scale-columns';
 import type { RunScale } from '@/lib/api/endpoints/run-scale';
+import CompareView from '../compare-view';
 import { CompareScale } from '../components/compare-scale';
-import { RUN_A, RUN_B, runSummary } from './compare-view-fixtures';
+import { comparisonSnapshot } from '../lib/comparison-provenance';
+import {
+  comparison,
+  renderView,
+  RUN_A,
+  RUN_B,
+  runSummary,
+  stubCompareApi,
+} from './compare-view-fixtures';
+
+vi.mock(
+  'echarts-for-react/lib/core',
+  async () => (await import('./compare-view-fixtures')).mockCompareChart
+);
 
 it('compares saved equipment windows and sends the visible columns to Excel', async () => {
-  const api = stubApiFetch();
+  const api = stubCompareApi();
   const downloads = captureDownloads();
   const user = userEvent.setup();
   api.on('get', '/api/runs/{run_id}/scale', ({ pathParams }): RunScale => {
     const bench = pathParams.run_id === RUN_A;
     return {
+      data_revision: '0',
+      catalog_fingerprint: 'a'.repeat(64),
       vessel_id: bench ? 'bench' : 'pilot',
       vessel_name: bench ? 'Bench vessel' : 'Pilot vessel',
       has_channels: true,
@@ -96,16 +110,8 @@ it('compares saved equipment windows and sends the visible columns to Excel', as
     };
   });
   api.on('post', '/api/runs/export.xlsx', new Response('book'));
-  await renderApp(
-    <ScaleScope>
-      <CompareScale
-        runs={[runSummary(RUN_A, 'Run A'), runSummary(RUN_B, 'Run B')]}
-        catalog="catalog"
-      />
-      <DownloadExcel selection={[RUN_A, RUN_B]} />
-    </ScaleScope>
-  );
-  await user.click(screen.getByRole('button', { name: 'Equipment scale' }));
+  const { router } = await renderView(<CompareView />);
+  await user.click(await screen.findByRole('button', { name: 'Equipment scale' }));
   expect(await screen.findByText('4104')).toBeVisible();
   expect(await screen.findByText('0–6')).toBeVisible();
   expect(screen.getByText('Absolute vessel pressure missing')).toBeVisible();
@@ -121,4 +127,45 @@ it('compares saved equipment windows and sends the visible columns to Excel', as
   expect(api.requestsTo('post', '/api/runs/export.xlsx')[0].query.getAll('omit_scale')).toEqual([
     'tip_speed',
   ]);
+
+  const snapshot = encodeURIComponent(JSON.stringify(comparisonSnapshot(comparison([]))));
+  await act(() =>
+    router.navigate({ href: `/analytics/compare?runs=${RUN_A},${RUN_B}&snapshot=${snapshot}` })
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Download Excel' })).toBeEnabled());
+  expect(screen.queryByRole('button', { name: 'Equipment scale' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Download Excel' }));
+  await waitFor(() => expect(downloads).toHaveLength(2));
+  expect(api.requestsTo('post', '/api/runs/export.xlsx')[1].query.getAll('omit_scale')).toEqual([]);
+});
+
+it.each([
+  ['1', 'catalog'],
+  ['0', 'changed'],
+])('withholds equipment from another snapshot (%s, %s)', async (revision, catalog) => {
+  const api = stubApiFetch();
+  const user = userEvent.setup();
+  const reload = vi.fn();
+  api.on('get', '/api/runs/{run_id}/scale', {
+    data_revision: revision,
+    catalog_fingerprint: catalog,
+    vessel_id: 'pilot',
+    vessel_name: 'New vessel',
+    has_channels: true,
+    window: { start_hours: 1, end_hours: 7 },
+    suggested: null,
+    points: [],
+    reading_count: 0,
+    assumptions: [],
+    warning: null,
+    means: [],
+  });
+  await renderApp(
+    <CompareScale runs={[runSummary(RUN_A, 'Run A')]} catalog="catalog" reload={reload} />
+  );
+  await user.click(screen.getByRole('button', { name: 'Equipment scale' }));
+  await user.click(await screen.findByRole('button', { name: 'Refresh comparison' }));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(screen.queryByText('New vessel')).toBeNull();
+  expect(screen.queryByText('1–7')).toBeNull();
 });
