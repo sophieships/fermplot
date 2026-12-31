@@ -11941,6 +11941,16 @@
             ],
             "title": "Agitation Rpm"
           },
+          "assignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "medium": {
             "anyOf": [
               {
@@ -11984,6 +11994,18 @@
               }
             ],
             "title": "Planned Feeds"
+          },
+          "planned_sampling_times": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Sampling Times"
           },
           "strain": {
             "anyOf": [
@@ -20116,6 +20138,86 @@
           "points"
         ],
         "title": "FlaggedPointsResponse",
+        "type": "object"
+      },
+      "FollowUp": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy Label"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionValue"
+            },
+            "maxItems": 20,
+            "title": "Values",
+            "type": "array"
+          },
+          "vessel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Id"
+          }
+        },
+        "required": [
+          "unit_id",
+          "vessel_id"
+        ],
+        "title": "FollowUp",
+        "type": "object"
+      },
+      "FollowUpDesign": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "record_revision"
+        ],
+        "title": "FollowUpDesign",
         "type": "object"
       },
       "ForgotPasswordReceived": {
@@ -43181,6 +43283,9 @@
           "campaign": {
             "$ref": "#/components/schemas/RunFacetField"
           },
+          "medium": {
+            "$ref": "#/components/schemas/RunFacetField"
+          },
           "model_key": {
             "$ref": "#/components/schemas/RunFacetField"
           },
@@ -43215,6 +43320,9 @@
           "site": {
             "$ref": "#/components/schemas/RunFacetField"
           },
+          "strain": {
+            "$ref": "#/components/schemas/RunFacetField"
+          },
           "tags": {
             "$ref": "#/components/schemas/RunFacetField"
           }
@@ -43224,6 +43332,8 @@
           "site",
           "scale_l",
           "organism",
+          "strain",
+          "medium",
           "product",
           "model_key",
           "operation_mode",
@@ -43460,7 +43570,6 @@
         "type": "object"
       },
       "RunListItem": {
-        "description": "A run-list row, which also names the run's experiment.",
         "properties": {
           "campaign": {
             "anyOf": [
@@ -43520,6 +43629,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medium"
           },
           "model_key": {
             "anyOf": [
@@ -43682,6 +43802,17 @@
             "title": "Status",
             "type": "string"
           },
+          "strain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strain"
+          },
           "tags": {
             "anyOf": [
               {
@@ -43732,7 +43863,9 @@
           "seed",
           "tags",
           "duration_hours",
-          "experiment_name"
+          "experiment_name",
+          "strain",
+          "medium"
         ],
         "title": "RunListItem",
         "type": "object"
@@ -48802,6 +48935,18 @@
             ],
             "title": "Planned Feeds"
           },
+          "planned_sampling_times": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Sampling Times"
+          },
           "strain": {
             "anyOf": [
               {
@@ -48852,6 +48997,13 @@
       "SetupPreview": {
         "additionalProperties": false,
         "properties": {
+          "medium_recipes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Medium Recipes",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -48881,6 +49033,18 @@
               }
             ],
             "title": "Vessel"
+          },
+          "vessel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Id"
           }
         },
         "required": [
@@ -54222,6 +54386,16 @@
       "StartRuns": {
         "additionalProperties": false,
         "properties": {
+          "experiment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUpDesign"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/DraftFields"
@@ -54232,7 +54406,14 @@
             "type": "array"
           },
           "source": {
-            "$ref": "#/components/schemas/SetupSource"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -54240,6 +54421,54 @@
           "runs"
         ],
         "title": "StartRuns",
+        "type": "object"
+      },
+      "StartRunsReceipt": {
+        "properties": {
+          "committed_at": {
+            "format": "date-time",
+            "title": "Committed At",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/RunCommandResultRead"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "operation",
+          "idempotency_key",
+          "status_code",
+          "committed_at",
+          "result",
+          "run_ids"
+        ],
+        "title": "StartRunsReceipt",
         "type": "object"
       },
       "StationChannelRead": {
@@ -92800,6 +93029,9 @@
             "schema": {
               "default": "created_at",
               "enum": [
+                "strain",
+                "medium",
+                "experiment_name",
                 "name",
                 "status",
                 "start_time",
@@ -93027,6 +93259,60 @@
                 }
               ],
               "title": "Organism"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "medium",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Medium"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain_medium_match",
+            "required": false,
+            "schema": {
+              "default": "and",
+              "enum": [
+                "and",
+                "or"
+              ],
+              "title": "Strain Medium Match",
+              "type": "string"
             }
           },
           {
@@ -93328,7 +93614,7 @@
         ]
       },
       "post": {
-        "description": "Create all drafts atomically and return a reference to the first run.",
+        "description": "Create and optionally assign all drafts atomically. Return IDs in draft order.",
         "operationId": "start_runs_api_runs_post",
         "parameters": [
           {
@@ -93395,7 +93681,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                  "$ref": "#/components/schemas/StartRunsReceipt"
                 }
               }
             },
@@ -93485,6 +93771,166 @@
                       "type": "object"
                     },
                     {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_not_editable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_capacity_exceeded",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "unit_bound",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "unit_retired",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "design_validation_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "confirmation_already_bound",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "confirmation_response_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "confirmation_requires_fresh_run",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/CommandBusy"
                     },
                     {
@@ -93500,8 +93946,16 @@
                                   "not": {
                                     "enum": [
                                       "command_busy",
+                                      "confirmation_already_bound",
+                                      "confirmation_requires_fresh_run",
+                                      "confirmation_response_changed",
+                                      "design_validation_failed",
+                                      "experiment_capacity_exceeded",
+                                      "experiment_not_editable",
                                       "run_name_taken",
-                                      "run_setup_changed"
+                                      "run_setup_changed",
+                                      "unit_bound",
+                                      "unit_retired"
                                     ]
                                   }
                                 }
@@ -93524,6 +93978,45 @@
                 }
               }
             }
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment revision has changed"
           },
           "422": {
             "content": {
@@ -94171,7 +94664,7 @@
     },
     "/api/runs/facets": {
       "get": {
-        "description": "Return all matching seed sources and up to 50 values per other workspace facet.",
+        "description": "Return all strains, media and seed sources and up to 50 values per other facet.",
         "operationId": "list_run_facets_api_runs_facets_get",
         "parameters": [
           {
@@ -94349,6 +94842,60 @@
                 }
               ],
               "title": "Organism"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "medium",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Medium"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain_medium_match",
+            "required": false,
+            "schema": {
+              "default": "and",
+              "enum": [
+                "and",
+                "or"
+              ],
+              "title": "Strain Medium Match",
+              "type": "string"
             }
           },
           {

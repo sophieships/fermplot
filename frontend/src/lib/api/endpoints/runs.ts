@@ -86,6 +86,9 @@ export interface RunsListParams {
   scale_l_min?: number;
   scale_l_max?: number;
   organism?: string;
+  strain?: string[];
+  medium?: string[];
+  strain_medium_match?: 'and' | 'or';
   product?: string;
   model_key?: string;
   operation_mode?: string;
@@ -110,7 +113,7 @@ function localMidnight(value: string | undefined, dayOffset: number): string | u
 
 // The backend reads a date-only bound as a UTC day, but the runs table shows start dates in
 // the reader's zone, so the day is sent as the reader's local midnights.
-function listQuery(params: RunsListParams) {
+export function listQuery(params: RunsListParams) {
   return {
     ...params,
     ids: params.ids?.slice(),

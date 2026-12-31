@@ -13,9 +13,9 @@ import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import { RunQualityCell } from '../components/run-quality-cell';
 import { RunSparkline } from '../components/run-sparkline';
-import type { runsTableFeatures } from '../components/runs-table';
 import type { GroupedRow } from './grouping';
 import { metricColumnWidth } from './metric-column-width';
+import type { runsTableFeatures } from './run-columns';
 import { summaryUnavailableLabel } from './summary-availability';
 
 const helper = createColumnHelper<typeof runsTableFeatures, GroupedRow>();

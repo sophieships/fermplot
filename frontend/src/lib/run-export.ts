@@ -37,8 +37,20 @@ function linksByRun(train: ExportOptions['seedTrain']) {
   return links;
 }
 
-function runsToCSV(runs: RunView[], links: Map<string, string[]>): string {
-  const headers = ['Name', 'Status', 'Start Time', 'End Time', 'Created At', 'Experiment ID'];
+function runTable(runs: RunView[], links: Map<string, string[]>, filters = '') {
+  const headers = [
+    'Name',
+    'Status',
+    'Start Time',
+    'End Time',
+    'Created At',
+    'Experiment ID',
+    'Experiment',
+    'Strain',
+    'Medium',
+    'Run time zone',
+    'Applied filters',
+  ];
 
   const linked = runs.some((run) => links.has(run.id));
   if (linked) headers.push('Seed links');
@@ -49,10 +61,15 @@ function runsToCSV(runs: RunView[], links: Map<string, string[]>): string {
     run.endTime?.toISOString() || '',
     run.createdAt?.toISOString() || '',
     run.experimentId || '',
+    run.experimentName ?? '',
+    run.strain ?? '',
+    run.medium ?? '',
+    run.timezone ?? '',
+    filters,
     ...(linked ? [links.get(run.id)?.join(' | ') ?? ''] : []),
   ]);
 
-  return [headers.join(','), ...rows.map((row) => row.map(sanitizeCsvCell).join(','))].join('\n');
+  return [headers, ...rows];
 }
 
 function runsToJSON(runs: RunView[], links: Map<string, string[]>): string {
@@ -76,12 +93,25 @@ export async function exportRuns(runs: RunView[], options: ExportOptions): Promi
   }
 
   const timestamp = new Date().toISOString().split('T')[0];
-  const isCSV = options.format === 'csv';
-
+  const filename = `bioprocess-runs-${timestamp}.${options.format}`;
   const links = linksByRun(options.seedTrain);
-  const content = isCSV ? runsToCSV(runs, links) : runsToJSON(runs, links);
-  const filename = `bioprocess-runs-${timestamp}.${isCSV ? 'csv' : 'json'}`;
-  const mimeType = isCSV ? 'text/csv' : 'application/json';
+  if (options.format === 'json') {
+    downloadFile(new Blob([runsToJSON(runs, links)], { type: 'application/json' }), filename);
+    return;
+  }
 
-  downloadFile(new Blob([content], { type: mimeType }), filename);
+  const table = runTable(runs, links, options.filters);
+  if (options.format === 'xlsx') {
+    // The deployed script policy blocks the blob workers used to zip large sheets.
+    const { default: writeWorkbook } = await import('write-excel-file/universal-single-thread');
+    const workbook = writeWorkbook(table, {
+      sheet: 'Runs',
+      columns: table[0].map((header) => ({ width: header === 'Applied filters' ? 60 : 30 })),
+    });
+    downloadFile(await workbook.toBlob(), filename);
+    return;
+  }
+
+  const csv = table.map((row) => row.map(sanitizeCsvCell).join(',')).join('\n');
+  downloadFile(new Blob([csv], { type: 'text/csv' }), filename);
 }

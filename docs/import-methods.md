@@ -72,6 +72,10 @@ in this format supplies no numeric value.
 
 ## Repeated sample results
 
+A sample ID that recurs at different times can name a series. For example,
+alternating rows for Flask A and Flask B at hours 0 and 2 prompt a series choice.
+A different sample ID at every time needs no such choice.
+
 Two results compete only when the sample, time and every other label match
 and both rows hold a number for the same analyte. Complementary columns contribute
 their own results. Different detectors or methods retain separate readings.
