@@ -10,6 +10,7 @@ import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { importText } from '@/lib/import-message';
+import { type LayoutFields, LayoutFieldsSchema } from '@/lib/validation/source-files.schema';
 
 export type Method = {
   kind: FileKind;
@@ -32,7 +33,9 @@ export interface Reading {
   method?: Method;
   slot?: string;
   answered?: boolean;
-  seriesConfirmed?: boolean;
+  seriesConfirmed?: string;
+  duplicateName?: string;
+  partial?: { layout: LayoutFields; labels: string[] };
   name?: string;
   runId?: string;
   failure?: string;
@@ -79,16 +82,25 @@ export function duplicateFiles(files: File[], readings: Map<File, Reading>) {
       .filter((read) => read.failedRun && !read.queued)
       .map((read) => read.digest)
   );
-  const seen = new Set<string>();
-  const duplicates = new Set<File>();
+  const seen = new Map<string, File>();
+  const duplicates = new Map<File, File>();
   for (const file of files) {
     const read = readings.get(file);
-    if (!read?.digest || read.error || read.duplicate) continue;
+    if (!read?.digest || read.error) continue;
     if (read.rejected || (read.queued && retries.has(read.digest))) continue;
-    if (seen.has(read.digest)) duplicates.add(file);
-    seen.add(read.digest);
+    const original = seen.get(read.digest);
+    if (original) duplicates.set(file, original);
+    else seen.set(read.digest, file);
   }
   return duplicates;
+}
+
+export function acceptsCsv(read: Reading, kind: ReadAs) {
+  return (
+    (kind === 'assay' || kind === 'timeseries') &&
+    read.inspection?.accepted_readers?.includes(kind) &&
+    !(kind === 'timeseries' && read.inspection.has_resolved_metric === false)
+  );
 }
 
 export async function readDrop(file: File, id: string): Promise<Reading> {
@@ -101,7 +113,18 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
   };
   if (/\.zip$/i.test(file.name)) return { ...row, error: importText('drop_ambr_clock') };
   if (previous && previous.status !== 'failed')
-    return { ...row, duplicate: previous.run_id, processing: previous.status === 'processing' };
+    return {
+      ...row,
+      duplicate: previous.run_id,
+      duplicateName: previous.name,
+      partial: detail.imported_series
+        ? {
+            layout: LayoutFieldsSchema.parse(detail.imported_series.layout),
+            labels: detail.imported_series.labels,
+          }
+        : undefined,
+      processing: previous.status === 'processing',
+    };
   const header = /\.(txt|csv)$/i.test(file.name)
     ? await uploadAPI.inferFileKind(file, { retry: dropRetry })
     : null;
@@ -109,19 +132,13 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
     return { ...row, kind: header.reader };
   }
   const plain = header?.file_kind && /\.csv$/i.test(file.name) ? header.file_kind : undefined;
-  let inspection: SourceFileInspection;
-  try {
-    inspection = await sourceFilesAPI.inspect(
-      id,
-      { sheet: null, headerRow: null },
-      { retry: dropRetry }
-    );
-  } catch (error) {
-    if (!plain || !isAPIError(error) || error.status !== 413) throw error;
-    return { ...row, kind: plain };
-  }
+  const inspection = await sourceFilesAPI.inspect(
+    id,
+    { sheet: null, headerRow: null },
+    { retry: dropRetry }
+  );
   const matched = inspection.matches.length || inspection.library?.length;
-  const unmapped = plain === 'timeseries' && inspection.has_resolved_metric === false;
+  const unmapped = plain && !acceptsCsv({ ...row, inspection }, plain);
   const kind = matched || unmapped || header?.suggestion ? 'layout' : (plain ?? 'layout');
   const error =
     !matched && !header?.suggestion && !plain && inspection.refusal

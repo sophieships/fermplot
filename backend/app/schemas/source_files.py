@@ -48,10 +48,20 @@ class IngestedSourceRead(Closed):
     status: Literal["processing", "completed", "failed"] | None = None
 
 
+class ImportedSeriesRead(Closed):
+    """The shared layout and series already read from these bytes."""
+
+    layout: dict[str, Any]
+    labels: list[str]
+
+
 class SourceFileDetailRead(SourceFileRead):
     """A staged file and the source whose bytes it matches, if any."""
 
     ingested_source: IngestedSourceRead | None
+    imported_series: ImportedSeriesRead | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class SourceFilePage(Closed, ResponseModel):
@@ -228,6 +238,9 @@ class SourceFileInspection(Closed, ResponseModel):
     sheets: list[SheetRead]
     groups: list[list[str]]
     sample: list[SampleRowRead]
+    accepted_readers: list[Literal["timeseries", "assay"]] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     has_resolved_metric: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     vessels: list[str] = Field(default_factory=list, exclude_if=lambda values: not values)
     proposal: ProposalRead | None

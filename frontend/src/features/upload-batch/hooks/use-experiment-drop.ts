@@ -11,6 +11,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { loadRunIndex } from '../lib/batch-rows';
 import type { DropItem } from '../lib/drop';
 import {
+  acceptsCsv,
   dropRetry,
   duplicateFiles,
   fileProblem,
@@ -53,11 +54,24 @@ export function useExperimentDrop(
     queryFn: ({ signal }) => uploadAPI.limits({ signal }),
     staleTime: Infinity,
   });
+  const reviewing = useRef(new Map<File, Reading>());
   const staging = useDropStage(async (file, id) => {
     let read: Reading;
     try {
       const source = await readDrop(file, id);
-      read = await resolveReading(file, source, scopeKey);
+      const failed = reviewing.current.get(file);
+      if (failed && !source.duplicate) {
+        read = {
+          ...source,
+          name: failed.name,
+          runId: failed.queued,
+          failedRun: failed.queued,
+          kind: 'layout',
+          answered: true,
+        };
+        setEditing(file);
+      } else read = await resolveReading(file, source, scopeKey, timezone);
+      reviewing.current.delete(file);
     } catch (error) {
       logError(error, { operation: 'inspectDrop' });
       read = { id, digest: '', error: fileProblem(error) };
@@ -92,8 +106,13 @@ export function useExperimentDrop(
     });
     return true;
   }
+  async function reviewFailed(file: File, failed: Reading) {
+    reviewing.current.set(file, failed);
+    await staging.restage(file);
+  }
   const proposals = proposalsFor(items, readings, limits.data?.reactor_terms ?? []);
   const duplicates = duplicateFiles(files, readings);
+  const ready: Assignment[] = [];
   const rows = items.map((item, index) => {
     const file = 'file' in item ? item.file : null;
     const read = file ? readings.get(file) : undefined;
@@ -106,13 +125,35 @@ export function useExperimentDrop(
     const unconfirmed = read?.name === undefined && proposal.ask;
     const needsRun = !limits.data || !trimmed || (!runId && (existing.length > 0 || unconfirmed));
     const multiple = (read?.inspection?.vessels?.length ?? 0) > 1;
-    const needsSeries = !!read?.method?.series && !read.seriesConfirmed;
+    const destination = JSON.stringify([trimmed, runId]);
+    const needsSeries = !!read?.method?.series && read.seriesConfirmed !== destination;
+    const original = file && duplicates.get(file);
+    const duplicateOf =
+      original && items.find((entry) => 'file' in entry && entry.file === original)?.path;
     const problem =
       'error' in item
         ? item.error
         : duplicates.has(item.file)
           ? importText('duplicate_staged')
           : (staging.outcomeOf(item.file) ?? read?.error);
+    const editable = !!file && read && !read.queued && !read.duplicate && !read.splitId && !problem;
+    const state = read?.failure
+      ? 'Import paused'
+      : multiple || !read?.method || editing === file || needsSeries
+        ? 'Needs one answer'
+        : needsRun || !runs.data
+          ? 'Choose a run'
+          : 'Ready';
+    if (
+      editable &&
+      file &&
+      read?.method &&
+      !multiple &&
+      !needsRun &&
+      !needsSeries &&
+      editing !== file
+    )
+      ready.push({ file, read, key, name: trimmed, runId, method: read.method });
     return {
       item,
       file,
@@ -123,10 +164,13 @@ export function useExperimentDrop(
       problem,
       multiple,
       needsSeries,
+      duplicateOf,
+      destination,
       needsRun,
-      folder: proposal.folder,
       key,
       proposal,
+      state,
+      editable,
     };
   });
 
@@ -134,8 +178,7 @@ export function useExperimentDrop(
     const target = rows.find((row) => row.file === file);
     if (!target) return;
     for (const row of rows) {
-      if (!row.file || row.read?.queued || row.read?.duplicate || row.read?.splitId || row.multiple)
-        continue;
+      if (!row.file || !row.editable || row.multiple) continue;
       if (row.file === file || (row.needsRun && row.key === target.key))
         update(row.file, { name, runId });
     }
@@ -146,14 +189,9 @@ export function useExperimentDrop(
     if (
       !row.needsRun ||
       row.existing.length !== 1 ||
-      !row.file ||
-      row.problem ||
+      !row.editable ||
       row.multiple ||
-      !row.read ||
-      row.read.queued ||
-      row.read.duplicate ||
-      row.read.splitId ||
-      row.read.name !== undefined
+      row.read?.name !== undefined
     )
       continue;
     const date = row.existing[0].createdAt?.slice(0, 10);
@@ -196,30 +234,9 @@ export function useExperimentDrop(
     setEditing(null);
     void client.invalidateQueries({ queryKey: ['drop-runs', scopeKey] });
   }
-  function confirmSeries(revision: string) {
-    for (const [file, read] of readings)
-      if (read.method?.revision === revision && read.method.series)
-        update(file, { seriesConfirmed: true });
-  }
-  const ready: Assignment[] = [];
-  for (const { file, read, name, key, runId, needsRun, multiple, needsSeries, problem } of rows) {
-    if (
-      !file ||
-      !read?.method ||
-      read.queued ||
-      read.duplicate ||
-      problem ||
-      needsRun ||
-      multiple ||
-      needsSeries ||
-      editing === file
-    )
-      continue;
-    ready.push({ file, read, key, name: name.trim(), runId, method: read.method });
-  }
   async function change(file: File, read: Reading, kind: ReadAs) {
     setEditing(null);
-    const unmapped = kind === 'timeseries' && read.inspection?.has_resolved_metric === false;
+    const unmapped = (kind === 'timeseries' || kind === 'assay') && !acceptsCsv(read, kind);
     if (unmapped) {
       update(file, { kind: 'layout', method: undefined, answered: true });
       setEditing(file);
@@ -230,7 +247,7 @@ export function useExperimentDrop(
       kind,
       method,
       answered: true,
-      seriesConfirmed: false,
+      seriesConfirmed: undefined,
       slot: undefined,
       suggestion: undefined,
     });
@@ -242,7 +259,7 @@ export function useExperimentDrop(
           other !== file &&
           !row.queued &&
           !row.answered &&
-          !(kind === 'timeseries' && row.inspection?.has_resolved_metric === false) &&
+          acceptsCsv(row, kind) &&
           !row.method?.revision &&
           csvSlot(scopeKey, other, row) === slot
         ) {
@@ -282,61 +299,62 @@ export function useExperimentDrop(
     setBusy(true);
     const controller = new AbortController();
     active.current = controller;
-    const inspect = (read: Reading, sheet: string | null = null) =>
-      sourceFilesAPI.inspect(
-        read.id,
-        { sheet, headerRow: null },
-        { signal: controller.signal, retry: dropRetry }
-      );
     try {
-      const initial = await inspect(source);
+      const initial = await sourceFilesAPI.inspect(
+        source.id,
+        { sheet: null, headerRow: null },
+        { retry: dropRetry, signal: controller.signal }
+      );
       const match = initial.matches.find((m) => m.profile.revision.id === revision);
-      if (!match) {
-        update(file, {
+      if (!match)
+        return update(file, {
           inspection: initial,
           method: undefined,
           failure: importText('layout_not_matched'),
         });
-        return;
-      }
-      const method = await profileMethod(match);
+      const { method, verify } = await profileMethod(match, timezone);
       const inspection = await methodInspection(source.id, initial, method);
-      const changedSheet = source.method?.sheet !== method.sheet && !!method.sheet;
-      update(file, {
-        inspection,
-        method,
-        answered: true,
-        seriesConfirmed: false,
-        ...(changedSheet && { name: undefined, runId: undefined }),
-      });
       const fingerprint = inspection?.layout_fingerprint ?? source.inspection?.layout_fingerprint;
-      if (!fingerprint) return;
-      for (const [other, read] of readings) {
+      for (const [other, read] of new Map([[file, source], ...readings])) {
         if (controller.signal.aborted) return;
         if (
-          read.queued ||
-          read.error ||
-          read.answered ||
-          read.method ||
-          read.kind !== 'layout' ||
-          other === file
+          other !== file &&
+          (!fingerprint ||
+            read.queued ||
+            read.answered ||
+            read.method ||
+            read.kind !== 'layout' ||
+            read.inspection?.layout_fingerprint !== fingerprint)
         )
           continue;
-        if (read.inspection?.layout_fingerprint !== fingerprint) continue;
         try {
-          const refreshed = await inspect(read, method.sheet);
+          const table =
+            other === file
+              ? inspection
+              : await sourceFilesAPI.inspect(
+                  read.id,
+                  { sheet: method.sheet ?? null, headerRow: null },
+                  { retry: dropRetry, signal: controller.signal }
+                );
           if (
-            refreshed.matches.some((m) => m.kind === 'exact' && m.profile.revision.id === revision)
+            other !== file &&
+            !table?.matches.some((m) => m.kind === 'exact' && m.profile.revision.id === revision)
           )
-            update(other, {
-              inspection: refreshed,
-              method,
-              answered: true,
-              seriesConfirmed: false,
-            });
+            continue;
+          const failure = await verify(read.id);
+          update(other, {
+            failure,
+            inspection: table,
+            method: failure ? undefined : method,
+            answered: true,
+            seriesConfirmed: undefined,
+            ...(method.sheet &&
+              read.method?.sheet !== method.sheet && { name: undefined, runId: undefined }),
+          });
+          if (failure && other === file) return;
         } catch (error) {
-          logError(error, { operation: 'checkApprovedLayout' });
-          update(other, { failure: fileProblem(error) });
+          update(other, { method: undefined, failure: fileProblem(error) });
+          if (other === file) return;
         }
       }
       await client.invalidateQueries({ queryKey: ['source-file-inspection', scopeKey] });
@@ -405,7 +423,7 @@ export function useExperimentDrop(
     splitRuns,
     splitDone,
     chooseRun,
-    confirmSeries,
+    reviewFailed,
     discard,
     mapAnalyzer,
     approve,

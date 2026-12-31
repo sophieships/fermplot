@@ -7,7 +7,11 @@ export { uploadRefusal } from './hooks/use-plain-upload';
 export { fileKindOf, useProfileApproval } from './hooks/use-profile-approval';
 
 export const LazyRevisionReview = lazy(() => import('./components/revision-review'));
-export { LazyAssayReaderMap, LazyLayoutReview } from './components/lazy-readers';
+export {
+  LazyAssayReaderMap,
+  LazyLayoutReview,
+  LazyLayoutReviewSplit,
+} from './components/lazy-readers';
 export { StageFiles } from './components/stage-files';
 export {
   COMMON_TIMEZONES,

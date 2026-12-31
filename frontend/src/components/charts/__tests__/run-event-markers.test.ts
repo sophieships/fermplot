@@ -39,6 +39,24 @@ describe('runEventMarkers', () => {
     ]);
   });
 
+  it('places imported hours without an origin and shows the source on hover', () => {
+    const markers = runEventMarkers({ ...fourUnitRun, origin_ts_utc: null }, [
+      event({
+        id: 'log',
+        event_type: 'feed_start',
+        source: {
+          filename: 'Run.xlsx',
+          sheet: 'Events',
+          row: 4,
+          sha256: 'a'.repeat(64),
+          multiple: false,
+          hours: 2,
+        },
+      }),
+    ]);
+    expect(eventLabelsAt(markers, 2)).toEqual(['Feed start · Run.xlsx · Events · row 4']);
+  });
+
   it('labels temperature and production transitions without calling them induction', () => {
     const transitions = ['temperature_shift', 'production_start', 'induction'].map(
       (event_type, index) =>

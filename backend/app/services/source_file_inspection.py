@@ -10,7 +10,7 @@ from typing import IO
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.csv_processor import TIME_HOURS_HEADER, TIMESTAMP_HEADER
+from app.core.csv_processor import TIME_HOURS_HEADER, TIMESTAMP_HEADER, CSVProcessor
 from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,
     LAYOUT_CONTAINER_MISMATCH,
@@ -32,6 +32,7 @@ from app.core.layout_profile import (
     read_sheet,
     survey_workbook,
 )
+from app.core.source_interpretation import current_interpretation
 from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
@@ -45,6 +46,7 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     TableRead,
 )
+from app.services.assay_csv import AssayCSVError, header_has_assay_columns, parse_assay_csv
 from app.services.file_kind_inference import REACTOR_TERMS
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
@@ -105,7 +107,10 @@ def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
         if "value" in roles[position] and not long:
             channels.setdefault(sheet.header[position], position)
         if "tag" in roles[position]:
-            for _, text in sheet.cells(position):
+            for _, cells in sheet.all_rows():
+                if len(channels) >= CANDIDATE_CHANNELS:
+                    break
+                text = cells[position]
                 if text.strip():
                     channels.setdefault(text.strip(), position)
     return list(channels.items())[:CANDIDATE_CHANNELS]
@@ -295,8 +300,33 @@ def inspect_staged_file(
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
         inspected.data = path.read_bytes()
-        table = read_sheet(inspected.data, header_row)
-        return inspected.drafted(db, table, propose_sheet(table))
+        table = read_sheet(inspected.data, header_row, draft=True)
+        result = inspected.drafted(db, table, propose_sheet(table))
+        if (
+            name.endswith(".csv")
+            and table.header_index == 0
+            and not isinstance(table.container, WorkbookContainer)
+            and table.container.delimiter == "comma"
+            and table.container.encoding == "utf-8"
+        ):
+            if header_has_assay_columns({cell.strip().lower() for cell in table.header}):
+                try:
+                    parse_assay_csv(
+                        str(path),
+                        current_interpretation("assay", "UTC"),
+                        expected_checksum=row.sha256,
+                    )
+                except AssayCSVError:
+                    pass
+                else:
+                    result.accepted_readers.append("assay")
+            if result.has_resolved_metric is True:
+                parsed = CSVProcessor(
+                    interpretation=current_interpretation("timeseries", "UTC")
+                ).parse_to_raw(str(path), expected_checksum=row.sha256)
+                if parsed["success"] and parsed["raw_records"]:
+                    result.accepted_readers.append("timeseries")
+        return result
     except LayoutRefusal as exc:
         if exc.code in CHOICE_REFUSALS:
             raise
@@ -324,7 +354,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
         elif name.endswith(DELIMITED_EXTENSIONS):
             admit_size(row, "delimited")
             inspected.data = data
-            draft = read_sheet(data, None)
+            draft = read_sheet(data, header_only=True)
     except (LayoutRefusal, Refusal):
         draft = None
     found = inspected.matched(db, draft, staging=True)

@@ -1,26 +1,44 @@
 import { useQuery } from '@tanstack/react-query';
 import { IngestionStatus } from '@/components/ingestion-status';
+import { Button } from '@/components/ui/button';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { importText } from '@/lib/import-message';
 import { OPEN_JOB_STATUSES, pollingFailureMessage } from '@/lib/ingestion-polling';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-export function DropJob({ id }: { id: string }) {
+export function DropJob({
+  id,
+  rejected,
+  locked,
+  onReview,
+}: {
+  id?: string | null;
+  rejected?: boolean;
+  locked: boolean;
+  onReview: () => void;
+}) {
   const { scopeKey } = useCurrentUser();
   const job = useQuery({
     queryKey: ['drop-job', scopeKey, id],
-    queryFn: ({ signal }) => ingestionsAPI.get(id, { signal }),
+    enabled: !!id,
+    queryFn: ({ signal }) => ingestionsAPI.get(id ?? '', { signal }),
     refetchInterval: ({ state }) =>
-      state.data && OPEN_JOB_STATUSES.has(state.data.status) ? 5000 : false,
+      !rejected && state.data && OPEN_JOB_STATUSES.has(state.data.status) ? 5000 : false,
   });
-  if (job.error) return <span>{pollingFailureMessage(job.error)}</span>;
-  if (!job.data) return <span>Queued</span>;
+  const status = rejected ? 'failed' : job.data?.status;
+  const review = status === 'failed' || status === 'dead_letter';
+  if (!status) return <span>{job.error ? pollingFailureMessage(job.error) : 'Queued'}</span>;
   return (
     <>
-      <IngestionStatus status={job.data.status} />
-      {(job.data.error_code || job.data.safe_error_message) && (
+      <IngestionStatus status={status} />
+      {review && (
+        <Button size="sm" variant="outline" disabled={locked} onClick={onReview}>
+          Review again
+        </Button>
+      )}
+      {review && (
         <span className="text-destructive">
-          {importText(job.data.error_code, job.data.safe_error_message)}
+          {importText(job.data?.error_code ?? 'ingestion_failed', job.data?.safe_error_message)}
         </span>
       )}
     </>

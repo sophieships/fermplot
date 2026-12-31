@@ -37,8 +37,8 @@ type Refused = Readonly<Record<string, string>>;
 
 export type SplitRecovery = {
   recovering: boolean;
-  retainStage: () => void;
-  releaseStage: () => void;
+  retainStage?: () => void;
+  releaseStage?: () => void;
   onSplit?: (id: string) => void;
   dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
 };
@@ -87,7 +87,7 @@ export function useLayoutSplit(
     target: stagedId,
     input: SourceFileSplitBodySchema,
     send: (body, key) => {
-      recovery?.retainStage();
+      recovery?.retainStage?.();
       return sourceFilesAPI.split(stagedId, body, key);
     },
     refusal: (failure) => {
@@ -124,15 +124,18 @@ export function useLayoutSplit(
       state.status === 'error' || state.data?.active === 0 ? false : POLL_MS,
   });
 
-  const rows: SplitRow[] = (listing.data?.series ?? []).map(({ label, row_count }) => ({
-    label,
-    rowCount: row_count,
-    place:
-      places[label] ??
-      (recovery?.dropRuns?.has(label)
-        ? { kind: 'run', run: recovery.dropRuns.get(label) ?? null }
-        : NOWHERE),
-  }));
+  const used = detail.data?.imported_series?.labels ?? [];
+  const rows: SplitRow[] = (listing.data?.series ?? [])
+    .filter(({ label }) => !used.includes(label))
+    .map(({ label, row_count }) => ({
+      label,
+      rowCount: row_count,
+      place:
+        places[label] ??
+        (recovery?.dropRuns?.has(label)
+          ? { kind: 'run', run: recovery.dropRuns.get(label) ?? null }
+          : NOWHERE),
+    }));
 
   const place = (label: string, next: SplitPlace) => {
     setPlaces((current) => ({ ...current, [label]: next }));

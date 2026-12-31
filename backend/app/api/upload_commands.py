@@ -251,6 +251,7 @@ def queue_plain_upload(
             if run is None:
                 run, source = create_run_and_datasource(
                     db,
+                    drop_created=staged.new_run_name is not None,
                     safe_name=safe_name,
                     interpretation=interpretation,
                     uploaded_file=uploaded,

@@ -315,3 +315,20 @@ def test_reactor_headers_and_unmapped_time_series(profiling, client, label):
     inspection = client.get(f"/api/source-files/{staged}/inspection", headers=headers).json()
     assert inspection["vessels"] == ["R1", "R2"]
     assert inspection["has_resolved_metric"] is False
+
+
+@pytest.mark.parametrize(
+    ("data", "accepted"),
+    [
+        (b"Time (h),pH\n0,7.0\n1,7.1\n", ["timeseries"]),
+        (b"Time (h);pH\n0;7.0\n1;7.1\n", []),
+        (b"Time (h),pH,note\n0,7.0,\xb0C\n1,7.1,ok\n", []),
+        (b"sample_code,sample_time_hours,analyte,value,unit\ns1,0,Glucose,5,g/L\n", ["assay"]),
+        (b"sample_code,sample_time_hours,analyte,value,unit\ns1,0,Glucose,invalid,g/L\n", []),
+    ],
+)
+def test_inspection_checks_the_whole_file_with_the_plain_reader(profiling, client, data, accepted):
+    headers = profiling.session()
+    staged = _staged(client, headers, "export.csv", data)
+    inspection = client.get(f"/api/source-files/{staged}/inspection", headers=headers).json()
+    assert inspection.get("accepted_readers", []) == accepted

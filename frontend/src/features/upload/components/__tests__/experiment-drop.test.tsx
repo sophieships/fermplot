@@ -217,7 +217,9 @@ it('remembers mappings by analyzer, keys and units', async () => {
 });
 
 it('copies a CSV reader choice across matching headers only', async () => {
-  const same = inspectionReply(inspectionOf({ layout_fingerprint: 'same' }));
+  const same = inspectionReply(
+    inspectionOf({ layout_fingerprint: 'same', accepted_readers: ['timeseries', 'assay'] })
+  );
   api.on(
     'get',
     INSPECTION,
@@ -298,7 +300,9 @@ it('asks before using a saved series selection across matching files', async () 
   await screen.findByText('2 of 2 staged');
   expect(screen.queryByText('Ready')).toBeNull();
   expect(screen.getAllByText('Selected series · R1')).toHaveLength(2);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Use only R1 for this layout' })[0]);
+  await press('Use only R1 for R1');
+  expect(screen.getAllByText('Ready')).toHaveLength(1);
+  await press('Use only R1 for R2');
   expect(screen.getAllByText('Ready')).toHaveLength(2);
 });
 
