@@ -46,6 +46,28 @@ flowchart LR
   `docs/contracts/workspace-route-permissions.json` and
   `docs/contracts/workspace-read-scopes/`.
 
+See the [seed train decision](seed-train.md) for inoculation links between runs.
+
+## Run and experiment notes
+
+Workspace viewers can read discussions. Technicians and higher roles can post notes and
+reply. Authors and workspace admins can edit or delete them. An edit must include the
+loaded `edited_at` value, initially null. A stale edit returns `409 note_changed` so the
+writer can compare their draft with the current text. Deletion clears the text and
+pin while retaining the thread identity for replies. Audit entries identify the note and
+its subject without copying the text.
+
+Experiment pins also appear on the selected run. Time pins move when the origin changes
+only if a measurement channel has timestamps. Without an origin, a single source-relative
+clock can carry time pins. With several independent clocks, the picker offers reading
+pins instead. Reading pins follow the source cell at its current hour and
+disappear from the plot when it is absent. Removing the source clears the source ID and
+keeps the note, column and row. Notes leave quality flags and data revisions unchanged.
+Run and experiment searches match the discussions on their respective pages. Run bundles
+include notes in `run.json` with metadata. Full workspace bundles include `notes.jsonl`
+when notes exist.
+Delegated credentials cannot access or search discussions.
+
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed

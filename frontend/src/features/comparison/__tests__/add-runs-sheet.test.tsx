@@ -291,6 +291,27 @@ describe('selecting a whole set of results', () => {
   });
 });
 
+it('filters Compare by the selected seed run, even when a name is shared', async () => {
+  const user = userEvent.setup();
+  api.on('get', '/api/runs/facets', {
+    total: 4,
+    facets: {
+      ...emptyRunFacets,
+      seed_source: {
+        buckets: [
+          { value: 'seed-1', label: 'Flask · 12345678', count: 2 },
+          { value: 'seed-2', label: 'Flask · 98765432', count: 2 },
+        ],
+        missing_count: 0,
+      },
+    },
+  });
+  await openSheet(0);
+  await user.click(await screen.findByRole('combobox', { name: 'Seed source' }));
+  await user.click(await screen.findByRole('option', { name: 'Flask · 98765432' }));
+  await waitFor(() => expect(lastQuery()).toMatchObject({ seed_source: 'seed-2' }));
+});
+
 describe('the experiment filter', () => {
   it('groups the results under their experiment names', async () => {
     await openSheet(0);

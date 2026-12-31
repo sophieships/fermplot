@@ -27,6 +27,7 @@ _PARTITION_MODULES = (
     "clock_alignment",
     "run_calibrations",
     "run_gas",
+    "notes",
     "run_opening_amounts",
     "run_events",
     "run_solutions",
