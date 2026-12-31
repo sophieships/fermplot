@@ -92,6 +92,7 @@ export function ResponseDefinitionDetails({
                   {spec.formula.intercept != null && ` + ${spec.formula.intercept}`}
                   {spec.formula.comparison &&
                     ` · ${humanizeCode(spec.formula.comparison)} ${spec.formula.threshold}`}
+                  {spec.formula.operation === 'viable_area:v1' && '% at both ends'}
                   {spec.formula.gap_hours && ` · maximum gap ${spec.formula.gap_hours} h`}
                 </dd>
               </>

@@ -22,6 +22,7 @@ from app.schemas.scientific_specs import (
 )
 from app.schemas.series import AcquisitionRead
 from app.services.calculated_series import linear_series, paired_series
+from app.services.density_integral import gated_area
 from app.services.formula_units import compatible_result_unit
 from app.services.retained_records import resolved_window_instance
 from app.services.scientific_methods import (
@@ -267,6 +268,7 @@ def calculate(
         outcome = ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     elif formula.operation in OBSERVED_METHODS:
         descriptions = {
+            "viable_area:v1": f"Trapezoids · linear between observed {unit} readings",
             "area:v1": f"Trapezoids · linear between observed {unit} readings",
             "first_reach:v1": "First observation",
             "episodes:v1": "Observed episodes",
@@ -274,7 +276,11 @@ def calculate(
             "duration:v1": "Hours between consecutive qualifying readings",
         }
         description = descriptions[formula.operation]
-        if formula.comparison is not None:
+        if formula.operation == "viable_area:v1":
+            assert formula.right and formula.comparison
+            rule = formula.comparison.replace("_", " ")
+            description += f" · {formula.right.name} {rule} {formula.threshold}% at both ends"
+        elif formula.comparison is not None:
             description += f" {formula.comparison.replace('_', ' ')} {formula.threshold} {unit}"
         if formula.gap_hours is not None:
             description += f" · maximum gap {formula.gap_hours} h"
@@ -302,6 +308,11 @@ def calculate(
             outcome = left.reason or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
         elif edges_missing:
             outcome = ReasonCode.CALCULATION_GAP
+        elif formula.operation == "viable_area:v1":
+            if not partner or not right or right.reason is not None:
+                outcome = (right.reason if right else None) or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
+            else:
+                outcome = gated_area(spec, evidence, acquisition, partner)
         elif formula.operation == "area:v1":
             assert formula.gap_hours is not None
             outcome = concentration_area(a.rows, formula.gap_hours, "cells" in unit)

@@ -105,7 +105,8 @@ function ScalarResult({ value }: { value: Value }) {
           {spec.formula.right.name} ·{' '}
           {spec.formula.operation === 'change_difference:v1'
             ? 'Change'
-            : spec.formula.operation.startsWith('series_')
+            : spec.formula.operation.startsWith('series_') ||
+                spec.formula.operation === 'viable_area:v1'
               ? 'Paired readings'
               : METHOD_LABELS[spec.formula.right.method]}{' '}
           · {windowLabel(spec.formula.right.window)}

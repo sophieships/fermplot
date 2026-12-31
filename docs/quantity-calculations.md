@@ -15,6 +15,7 @@ In the following definitions x and y have the same reviewed unit. Division by ze
 | `first_reach:v1`, `episodes:v1` | First matching time or count of consecutive groups of hits. |
 | `duration:v1` | Sum of adjacent intervals with both ends matching. |
 | `after_peak:v1` | First strictly lower reading time after the first global maximum. |
+| `viable_area:v1` | Sum [trapezoids](https://dlmf.nist.gov/3.5.i) in cell-days per volume only where both observed viability percentages qualify. |
 | `area:v1` | Σ Δt (x + y)/2 over adjacent concentrations, in days for cell density. |
 
 ## Arithmetic on declared summaries
@@ -97,3 +98,18 @@ For viable cell density, divide by 24 for cell-days per volume. For example
 2, 4 and 6 million cells/mL at 0, 12 and 36 h give (36 + 120)/24 = 6.5
 million cell-days/mL. The result needs no volume. Existing volume-based
 balances and their reported values change by zero.
+
+## Integral with a viability condition
+
+Use `area:v1` for a time window alone. For `viable_area:v1`, pair measured
+viable cell density with cell viability in percent by the same sample or an
+exact shared time. Apply the same window and quality choices. Refuse missing,
+duplicate, unmatched or excluded observations, invalid percentages and gaps
+over the declared maximum, including uncovered edges. Keep only trapezoids
+whose two endpoints meet the percentage condition. No interpolation of the
+condition, multiplication by viability or assumed volume. No qualifying pair
+means no result. Return the included and total interval counts.
+
+For 2, 4 and 6 million cells/mL at 0, 12 and 36 h and viability 95%, 90%
+and 80%, a minimum of 90% admits just the first 12 h. The integral is
+12 × (2 + 4) / 2 / 24 = 1.5 million cell-days/mL.

@@ -27,7 +27,9 @@ function calculationUnit(
   units: Record<string, string | undefined>
 ) {
   const symbol = Object.keys(units).find((key) => units[key] === basis);
-  if (operation === 'area:v1') {
+  if (operation === 'viable_area:v1' && symbol !== 'cells/L' && symbol !== '10^6 cells/mL')
+    return undefined;
+  if (operation === 'area:v1' || operation === 'viable_area:v1') {
     const areas: Record<string, string> = {
       'g/L': 'g·h/L',
       mM: 'mM·h',
@@ -76,11 +78,22 @@ export function FormulaFields({
     const outputId = calculationUnit(next, basis, units);
     onChange({ ...next, outputId, leftName: name.slice(0, 100) });
   };
-  const paired = draft.operation.startsWith('series_');
+  const gated = draft.operation === 'viable_area:v1';
+  const paired = draft.operation.startsWith('series_') || gated;
   const subtractChanges = draft.operation === 'change_difference:v1';
-  const options = subtractChanges ? changes : paired ? (series ?? []) : choices;
+  const options = gated
+    ? (series ?? []).filter((s) => s.unit_id === units['%'])
+    : subtractChanges
+      ? changes
+      : paired
+        ? (series ?? [])
+        : choices;
   const selected = options.findIndex(
-    (item) => draft.right && sortedJson(item) === sortedJson(draft.right)
+    (item) =>
+      draft.right &&
+      (gated
+        ? sortedJson(item.input) === sortedJson(draft.right.input)
+        : sortedJson(item) === sortedJson(draft.right))
   );
   return (
     <div className="flex flex-wrap items-end gap-3 text-sm">
@@ -121,7 +134,7 @@ export function FormulaFields({
                 </select>
               </label>
               <label className="grid gap-1">
-                Threshold in reading units
+                {gated ? 'Viability at both ends (%)' : 'Threshold in reading units'}
                 <Input
                   type="number"
                   step="any"
@@ -131,7 +144,7 @@ export function FormulaFields({
               </label>
             </>
           )}
-          {(draft.operation === 'duration:v1' || draft.operation === 'area:v1') && (
+          {(draft.operation === 'duration:v1' || draft.operation === 'area:v1' || gated) && (
             <label className="grid gap-1">
               Maximum gap (h)
               <Input
@@ -144,7 +157,8 @@ export function FormulaFields({
             </label>
           )}
         </>
-      ) : draft.operation in pointLabels ? (
+      ) : null}
+      {draft.operation in observedLabels && !gated ? null : draft.operation in pointLabels ? (
         !interval && <div role="alert">Select an interval with the two exact reading times.</div>
       ) : draft.operation === 'scale:v1' || draft.operation === 'linear:v1' ? (
         <>
@@ -187,7 +201,7 @@ export function FormulaFields({
               <div>
                 <MetricPicker
                   label={draft.right?.name}
-                  placeholder="Choose a second series"
+                  placeholder={gated ? 'Choose cell viability (%)' : 'Choose a second series'}
                   selectedIds={draft.right ? [draft.right.input.metric_id] : []}
                   onSelect={(m) => {
                     update({
@@ -211,7 +225,7 @@ export function FormulaFields({
             ) : (
               <>
                 <label className="grid gap-1">
-                  {paired ? 'Second series' : 'Second quantity'}
+                  {gated ? 'Viability series (%)' : paired ? 'Second series' : 'Second quantity'}
                   <select
                     className="h-9 rounded-md border bg-background px-2"
                     value={selected}
@@ -229,14 +243,19 @@ export function FormulaFields({
                 </label>
                 {!options.length && !draft.right && (
                   <div role="alert">
-                    {subtractChanges
-                      ? 'Declare the other two-point change first.'
-                      : 'Declare a last value, mean, minimum or maximum first.'}
+                    {gated
+                      ? 'Add cell viability in percent or use the density integral alone.'
+                      : subtractChanges
+                        ? 'Declare the other two-point change first.'
+                        : 'Declare a last value, mean, minimum or maximum first.'}
                   </div>
                 )}
               </>
             )}
-            {draft.right && draft.right.unit_id !== basis && (
+            {gated && draft.right && draft.right.unit_id !== units['%'] && (
+              <div role="alert">Choose cell viability in percent.</div>
+            )}
+            {!gated && draft.right && draft.right.unit_id !== basis && (
               <div role="alert">Choose two quantities in the same unit.</div>
             )}
           </>
@@ -244,9 +263,11 @@ export function FormulaFields({
       )}
       {draft.operation && !draft.outputId && (
         <div role="alert">
-          {draft.operation === 'two_point_log_rate:v1'
-            ? 'Ask an administrator to activate the 1/h rate unit.'
-            : 'No result unit is available. Choose a compatible reading unit or calculation.'}
+          {gated
+            ? 'Choose viable cell density in cells/L or million cells/mL.'
+            : draft.operation === 'two_point_log_rate:v1'
+              ? 'Ask an administrator to activate the 1/h rate unit.'
+              : 'No result unit is available. Choose a compatible reading unit or calculation.'}
         </div>
       )}
     </div>

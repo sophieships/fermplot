@@ -60,7 +60,8 @@ export const observedLabels = {
   'first_reach:v1': 'First time at a threshold',
   'episodes:v1': 'Number of episodes',
   'duration:v1': 'Hours meeting a threshold',
-  'area:v1': 'Concentration integral by trapezoids',
+  'area:v1': 'Concentration or cell density integral',
+  'viable_area:v1': 'Cell density integral with a viability threshold',
   'after_peak:v1': 'First lower reading after peak',
 };
 export const pointLabels = {
@@ -84,7 +85,15 @@ export function withFormula(
   }
   const observed = operation in observedLabels;
   const threshold = observed && operation !== 'after_peak:v1' && operation !== 'area:v1';
-  const duration = operation === 'duration:v1' || operation === 'area:v1';
+  const gated = operation === 'viable_area:v1';
+  const duration = operation === 'duration:v1' || operation === 'area:v1' || gated;
+  if (gated) {
+    if (!right) errors.push('Choose cell viability in percent.');
+    if (Number(draft.threshold) < 0 || Number(draft.threshold) > 100)
+      errors.push('Enter a viability threshold from 0 to 100%.');
+    if (!['all', 'interval'].includes(spec.selection.window.kind))
+      errors.push('Choose all readings or a time interval.');
+  }
   if (threshold && (!draft.threshold.trim() || !Number.isFinite(Number(draft.threshold))))
     errors.push('Enter a threshold.');
   if (duration && !(Number(draft.gap) > 0 && Number.isFinite(Number(draft.gap))))
@@ -103,7 +112,7 @@ export function withFormula(
   if (scale && (!factor.trim() || !Number.isFinite(Number(factor))))
     errors.push('Enter a finite factor.');
   if (!scale && !timed && !observed && !right) errors.push('Choose the second quantity.');
-  if (!scale && right && right.unit_id !== basis)
+  if (!scale && !gated && right && right.unit_id !== basis)
     errors.push('Choose two quantities in the same unit.');
   return {
     ...spec,
@@ -115,7 +124,14 @@ export function withFormula(
       ...(linear ? { intercept: Number(draft.intercept) } : {}),
       left_name: leftName,
       input_unit_id: basis,
-      right: scale || timed ? null : right,
+      right:
+        gated &&
+        right &&
+        (spec.selection.window.kind === 'all' || spec.selection.window.kind === 'interval')
+          ? { ...right, window: spec.selection.window, quality: spec.selection.quality }
+          : scale || timed
+            ? null
+            : right,
       factor: scale ? Number(factor) : null,
       factor_unit: scale ? factorUnit : null,
     },
