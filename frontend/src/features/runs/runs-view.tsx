@@ -632,9 +632,8 @@ function RunsViewContent() {
             }}
           />
 
-          {/* min-h-0: without it the flex item's automatic minimum is its content height and the
-              column overflows instead of scrolling. */}
-          <div className="min-h-0 flex-1">
+          {/* Leave room for rows between the sticky header and pagination at high zoom. */}
+          <div className="min-h-56 flex-1">
             <RunsTable
               runs={runs}
               loading={loading}

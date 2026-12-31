@@ -8,15 +8,15 @@ from app.models.domain import SourceFileBatchFile
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.source_file_batch_fixtures import _plan, _readings, _revision
 from tests.source_file_split_fixtures import _counts, _plate, _split, _staged
 from tests.test_experiment_confirmations import NOISY, _bind, _commit, _draft, _review
-from tests.test_source_file_batches import _plan, _readings, _revision
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def closed_destination(study, monkeypatch, tmp_path):
+def closed_destination(source_preview_worker, study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]

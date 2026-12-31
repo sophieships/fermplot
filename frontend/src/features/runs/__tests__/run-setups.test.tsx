@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { inTurn, refusal } from '@/__tests__/fetch-stub';
+import { inTurn, refusal, typedResponse } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import type { SetupPreview } from '@/lib/api/endpoints/run-setups';
@@ -10,6 +10,7 @@ import { renderPage, serveRunPage } from './run-detail-page';
 import { preloadRunsTable } from './runs-table-preload';
 import { renderRuns, runNamed, serveRuns } from './runs-view-fixtures';
 
+vi.mock('lean-qr', () => ({ generate: () => ({ toCanvas: vi.fn() }) }));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 preloadRunsTable();
 
@@ -42,6 +43,74 @@ const template: SetupPreview = {
     },
   },
 };
+
+it('prints the assigned run, plan, settings and incoming seed on one vessel sheet', async () => {
+  const study = experimentFixture({ name: 'Feed trial' });
+  const api = serveRunPage(
+    runDetailFixture({
+      name: 'F3',
+      data_revision: '2',
+      experiment_id: study.id,
+      metadata: { planned_sampling_times: '2 h, 6 h' },
+    })
+  );
+  api.on('get', '/api/runs/{run_id}/setup', {
+    ...template,
+    name: 'F3',
+    source: { ...template.source, id: 'run-1', kind: 'run' },
+    setup: { ...template.setup, design_conditions: ['Glucose = 8 g/L', 'pH = 7.2'] },
+  });
+  api.on('get', '/api/experiments/{experiment_id}', study);
+  api.on(
+    'get',
+    '/api/experiments/{experiment_id}/design-units',
+    typedResponse(
+      {
+        total: 1,
+        limit: 200,
+        offset: 0,
+        units: [
+          {
+            id: 'unit',
+            label: 'Trial 04',
+            position: 4,
+            current_run_id: 'run-1',
+            sample_role: 'treatment',
+            design_role: 'unspecified',
+            replicate_kind: 'unspecified',
+            block_label: null,
+            replicate_group: null,
+            placement: null,
+            note: null,
+            retired_at: null,
+          },
+        ],
+      },
+      { headers: { ETag: '"experiment:' + study.id + ':1"' } }
+    )
+  );
+  api.on('get', '/api/seed-links', {
+    runs: [{ id: 'seed', name: 'Flask 6', strain: null, status: 'completed' }],
+    links: [{ id: 'transfer', run_id: 'run-1', source_run_id: 'seed', volume_ml: 25 }],
+  });
+  await renderPage('/runs/run-1');
+  await userEvent.click(await screen.findByRole('button', { name: 'Print vessel sheets' }));
+  const sheet = within(await screen.findByRole('article'));
+  expect(sheet.getByRole('heading', { name: 'F3' })).toBeVisible();
+  for (const [label, value] of [
+    ['Vessel', 'Bench 3'],
+    ['Experiment', 'Feed trial'],
+    ['Planned unit', 'Trial 04'],
+    ['Planned factors', 'Glucose = 8 g/L / pH = 7.2'],
+    ['Temperature (°C)', '32'],
+    ['pH', '7'],
+    ['Agitation (rpm)', '250'],
+    ['Seed', 'Flask 6 · 25 mL'],
+    ['Sampling times', '2 h, 6 h'],
+    ['Planned feeds', 'Glucose at 4 h'],
+  ])
+    expect(sheet.getByText(label).nextElementSibling).toHaveTextContent(value);
+});
 
 it('previews the reusable settings and saves a named template without sending execution data', async () => {
   const user = userEvent.setup();

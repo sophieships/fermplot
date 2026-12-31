@@ -107,6 +107,12 @@ test('keeps an invalidated point after the source is reprocessed and the page re
   await page.goto(`/runs/${run.id}`);
   await page.getByRole('tab', { name: 'Quality', exact: true }).click();
   await expect(page.getByText('No flagged points')).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const apply = page.getByRole('button', { name: 'Apply', exact: true });
+  await apply.waitFor();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(1);
 
   await page.getByRole('combobox', { name: 'Action', exact: true }).click();
   await page.getByRole('option', { name: 'Mark invalid', exact: true }).click();
@@ -117,7 +123,7 @@ test('keeps an invalidated point after the source is reprocessed and the page re
   await expect(page.getByText('1 measurement selected')).toBeVisible();
   await page.getByRole('textbox', { name: 'Reason', exact: true }).fill('Bubble on the probe');
   await page.getByRole('radio', { name: 'Correction', exact: true }).click();
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await apply.click();
   await expect(page.getByText('Curation action applied.')).toBeVisible();
 
   const flagged = page.getByRole('table', { name: 'Flagged points' }).getByRole('row');

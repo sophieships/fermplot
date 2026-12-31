@@ -224,13 +224,14 @@ class CSVProcessor:
             origin_kind=origin_kind,
         )
 
-    def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
-        """Read a tidy CSV into raw records without metric resolution, or refuse it whole.
+    def parse_to_raw(
+        self, file_path: str, *, expected_checksum: str | None = None, inspect_only: bool = False
+    ) -> ParseResult:
+        """Read every cell of a tidy CSV. Inspection retains just the first reading.
 
         Returns:
-            Dict with 'success', 'raw_records' and 'metadata'. A refusal has 'success'
-            False, 'error', a stable 'error_code' naming the rule, and 'error_context';
-            where one cell is at fault the context names its row, column and text.
+            Raw records and metadata, or a refusal with an error code, message and
+            context naming the row, column and text for a faulty cell.
         """
         if not implements(self, self.interpretation):
             return unsupported_interpretation_result(self.interpretation)
@@ -251,7 +252,7 @@ class CSVProcessor:
                 keep_default_na=False,
                 encoding="utf-8-sig",
             )
-            return self._read_table(texts)
+            return self._read_table(texts, inspect_only)
         except CodedError as e:
             logger.info("CSV parse refused the file: %s", e)
             return _refusal(e.code, e, e.context)
@@ -271,7 +272,7 @@ class CSVProcessor:
             logger.error(f"CSV raw parsing failed: {e}", exc_info=True)
             return _refusal(CSV_PARSE_INVALID, e, None)
 
-    def _read_table(self, texts: pd.DataFrame) -> ParseResult:
+    def _read_table(self, texts: pd.DataFrame, inspect_only: bool) -> ParseResult:
         """Read every cell of the decoded table into raw records.
 
         Raises:
@@ -376,7 +377,8 @@ class CSVProcessor:
                             "timestamp_timezone": time_value.timezone,
                             "source_offset": time_value.source_offset,
                         }
-                        timestamp_records.append((record, time_value.utc))
+                        if not inspect_only or not timestamp_records:
+                            timestamp_records.append((record, time_value.utc))
                         continue
 
                     record["time_hours"] = time_value
@@ -384,7 +386,8 @@ class CSVProcessor:
                         record["ts_utc"] = project_instant(time_value, relative_origin)
                         record["time_source"] = "projected"
                         record["raw_metadata"] = {"time_source": "projected"}
-                    raw_records.append(record)
+                    if not inspect_only or not raw_records:
+                        raw_records.append(record)
                     _update_time_range(summary, time_value)
 
         origin = elapsed_origin(

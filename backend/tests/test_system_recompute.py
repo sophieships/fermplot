@@ -258,9 +258,7 @@ def test_relevant_catalogue_change_waits_for_plan_activation_then_recomputes(ret
     study = retained_study
     publish_next_response(study)
     with Session(study.engine) as db, db.begin():
-        db.get_one(
-            MeasurementType, study.catalogue["metric_id"]
-        ).description = "Revised description"
+        db.get_one(MeasurementType, study.catalogue["metric_id"]).basis = "Revised basis"
     _check(study)
     blocked = _status(study.client)
     assert (blocked["status"], blocked["blocked_reason"], blocked["pending_cells"]) == (

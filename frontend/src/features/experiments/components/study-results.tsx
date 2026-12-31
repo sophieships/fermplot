@@ -33,6 +33,7 @@ import {
 } from '../hooks/use-study-results';
 import { DesignUnavailable } from './design-controls';
 import { MatrixFilterReport } from './matrix-filter-report';
+import { MetricApprovalLink } from './metric-approval-link';
 import type { ResponseHistoryTarget } from './response-history';
 import { ResponseJobsPanel } from './response-jobs';
 import { ResultsExport } from './results-export';
@@ -67,6 +68,7 @@ function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJo
         <Alert variant="error">
           <AlertDescription>
             <p>{command.error}</p>
+            {command.metricCode && <MetricApprovalLink code={command.metricCode} />}
             {command.diagnostics.length > 0 && (
               <ul className="mt-2 list-disc space-y-1 pl-5">
                 {command.diagnostics.map((message, index) => (
@@ -201,21 +203,25 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
                 ? 'A refresh failed or was canceled. The last successful results remain visible.'
                 : refresh.command.error}
             </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2"
-              disabled={refresh.command.busy}
-              onClick={() =>
-                void (refresh.command.pendingRetry
-                  ? refresh.command.retryPending()
-                  : refresh.resubmit())
-              }
-            >
-              {refresh.command.pendingRetry
-                ? 'Retry the saved refresh request'
-                : 'Resubmit refresh with current access'}
-            </Button>
+            {refresh.command.metricCode ? (
+              <MetricApprovalLink code={refresh.command.metricCode} />
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                disabled={refresh.command.busy}
+                onClick={() =>
+                  void (refresh.command.pendingRetry
+                    ? refresh.command.retryPending()
+                    : refresh.resubmit())
+                }
+              >
+                {refresh.command.pendingRetry
+                  ? 'Retry the saved refresh request'
+                  : 'Resubmit refresh with current access'}
+              </Button>
+            )}
             {refresh.command.conflict && (
               <Button
                 variant="outline"

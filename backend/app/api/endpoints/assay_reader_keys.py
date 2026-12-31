@@ -92,7 +92,7 @@ def list_assay_reader_keys(
     not in the reader's format is a 422 with the reader's refusal.
     """
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
-    admit_size(row, "delimited")
+    admit_size(row, "delimited", limit=5 * 1024 * 1024)
     try:
         data = (upload_storage.resolve_upload_storage_dir() / row.file_path).read_bytes()
     except FileNotFoundError as exc:
