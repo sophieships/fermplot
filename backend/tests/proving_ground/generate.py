@@ -1,0 +1,304 @@
+"""Simulate first, then apply file-specific faults without changing the process."""
+
+import csv
+import json
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from openpyxl import Workbook
+from openpyxl.utils import get_column_letter
+
+from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.core import reporting_grid_rows
+from scripts.synth_data.organisms.registry import get_simulator
+from scripts.synth_data.run_table import split_unit
+from tests.proving_ground.manifest import Lab, Model, Omission, Source, Target, load
+
+START = datetime(2025, 3, 17, 8, tzinfo=UTC)
+CEDEX = {"GLC3B": "Glucose", "LAC2B": "Lactate"}
+type Row = dict[str, float]
+
+
+@dataclass
+class Run:
+    trajectory: list[Row]
+    samples: list[Row]
+    events: list[tuple[float, str]]
+
+
+class Point(Model, frozen=True):
+    row: int
+    column: int
+    vessel: str
+    metric: str
+    unit: str | None
+    value: float | None
+    time: float | str | None
+    sample: str | None = None
+
+
+class Answer(Target):
+    vessel: str
+    value: float
+
+
+class Truth(Model):
+    answers: list[Answer]
+    left_out: list[Omission]
+    readings: dict[str, list[Point]]
+
+
+def simulate(lab: Lab, offset: int) -> Run:
+    recipe = RunRecipe(
+        model_key=lab.model,
+        seed=lab.seed + offset,
+        scale_l=lab.scale_l,
+        duration_h=lab.duration_h,
+        dt_h=0.25,
+        operation_mode="batch" if lab.feed_start_h is None else "fed_batch",
+        feed_start_h=lab.feed_start_h or lab.duration_h + 24,
+    )
+    result = get_simulator(lab.model)(recipe)
+    by_hour = {row["Time (h)"]: row for row in result.rows}
+    trajectory = reporting_grid_rows(result.rows, recipe.dt_h)
+    if trajectory[-1] != result.rows[-1]:
+        trajectory.append(result.rows[-1])
+    samples = [by_hour[h] for h in result.sample_times_h]
+    events = [(event.time_hours, event.description) for event in result.events]
+    return Run(trajectory, samples, events)
+
+
+def _workbook(path, rows, percent, merged):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Results"
+    for row in rows:
+        sheet.append(row)
+    if merged:
+        sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=sheet.max_column)
+    for row, col in percent:
+        cell = sheet.cell(row, col)
+        cell.value /= 100
+        cell.number_format = "0.000%"
+    for col in sheet.columns:
+        sheet.column_dimensions[get_column_letter(col[0].column)].width = 26
+
+    # Excel package timestamps otherwise change on every save, including the XML inside.
+    buffer = BytesIO()
+    book.properties.created = START.replace(tzinfo=None)
+    book.save(buffer)
+    with ZipFile(buffer) as raw, ZipFile(path, "w") as output:
+        for name in sorted(raw.namelist()):
+            data = raw.read(name)
+            if name == "docProps/core.xml":
+                data = re.sub(
+                    b"(<dcterms:modified[^>]*>)[^<]*", rb"\g<1>2025-03-17T08:00:00Z", data
+                )
+            output.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+
+
+def _table(path: Path, source: Source, runs: dict[str, Run], omitted: list[Omission]):
+    faults = source.faults
+    elapsed = "elapsed_hours" in faults
+    flipped = "transposed" in faults
+    workbook = source.kind == "offline"
+    sampled = source.kind != "controller"
+    columns = ["Time (h)" if elapsed else "Timestamp"]
+    if "several_vessels" in faults:
+        columns.append("Vessel")
+    if sampled:
+        columns.append("Sample ID")
+    first = len(columns) + 1
+    columns.extend(source.columns)
+    header = list(columns)
+    rows = []
+    if "merged_header" in faults:
+        rows.append(["Fermentation group — sample results"])
+    if "units_row" in faults:
+        header = [split_unit(c)[0] for c in columns]
+    rows.append(header)
+    if "units_row" in faults:
+        rows.append([split_unit(c)[1] for c in columns])
+    points = []
+    percent = []
+    sheet = "Results!" if workbook else ""
+
+    def position(row, col):
+        return (col, row) if flipped else (row, col)
+
+    def skip(reason, col=None):
+        row = len(rows) + 1
+        at = get_column_letter(row) if flipped else str(row)
+        if col is not None:
+            r, c = position(row, col)
+            at = f"{get_column_letter(c)}{r}"
+        omitted.append(Omission(file=path.name, at=sheet + at, reason=reason))
+
+    for vessel, run in runs.items():
+        for index, reading in enumerate(run.samples if sampled else run.trajectory):
+            if vessel == "V01" and index == 8 and "repeated_header" in faults:
+                skip("repeated header")
+                rows.append(header)
+            hour = reading["Time (h)"]
+            when = START + timedelta(hours=hour)
+            stamp = (
+                when.strftime("%d/%m/%Y %H:%M:%S") if "day_first" in faults else when.isoformat()
+            )
+            missing = vessel == "V01" and index == 3 and "missing_time" in faults
+            cells = [hour if elapsed else stamp]
+            if missing:
+                skip("missing time")
+                cells[0] = None
+            if "several_vessels" in faults:
+                cells.append(vessel)
+            code = f"{vessel}-S{index + 1:02}" if sampled else None
+            if sampled:
+                cells.append(code)
+            for col, name in enumerate(source.columns, first):
+                metric, unit = split_unit(name)
+                value = round(reading[name], 3)
+                r, c = position(len(rows) + 1, col)
+                if vessel == "V01" and index == 1 and col == first and "comment" in faults:
+                    skip("comment", col)
+                    cells.append(f"{value} ? rerun")
+                    continue
+                if "percent_cells" in faults and unit == "%":
+                    percent.append((r, c))
+                cells.append(value)
+                if not missing:
+                    points.append(
+                        Point(
+                            row=r,
+                            column=c,
+                            vessel=vessel,
+                            metric=metric,
+                            unit=unit,
+                            value=value,
+                            time=hour if elapsed else when.isoformat(),
+                            sample=code,
+                        )
+                    )
+            if "decimal_comma" in faults:
+                cells = [str(v).replace(".", ",") if isinstance(v, float) else v for v in cells]
+            rows.append(cells)
+            if vessel == "V01" and index == 2 and "duplicate_sample" in faults:
+                skip("duplicate sample")
+                rows.append(cells)
+    if workbook:
+        _workbook(
+            path, zip(*rows, strict=True) if flipped else rows, percent, "merged_header" in faults
+        )
+    else:
+        with path.open("w", newline="") as handle:
+            delimiter = ";" if "decimal_comma" in faults or source.kind == "controller" else ","
+            csv.writer(handle, delimiter=delimiter).writerows(rows)
+    return points
+
+
+def _cedex(path: Path, run: Run) -> list[Point]:
+    points = []
+    end = START + timedelta(hours=run.samples[-1]["Time (h)"], minutes=25)
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle, delimiter="\t")
+        writer.writerow(
+            [
+                "0",
+                end.isoformat(),
+                "#ARC-FILE#",
+                "1.1a",
+                START.date(),
+                end.date(),
+                "CEDEX BIO HT",
+                "C2",
+                "7.0.0.2410 (2410)",
+                "Operator",
+            ]
+        )
+        for i, row in enumerate(run.samples, 1):
+            code = f"V01-S{i:02}"
+            measured = START + timedelta(hours=row["Time (h)"], minutes=25)
+            for key, metric in CEDEX.items():
+                value = round(row[f"{metric} (g/L)"], 3)
+                writer.writerow(
+                    [
+                        "40",
+                        measured.isoformat(),
+                        code,
+                        "V01",
+                        "SAM",
+                        "",
+                        key,
+                        "1/1",
+                        "g/L",
+                        "",
+                        value,
+                        "0",
+                        "R",
+                    ]
+                )
+                points.append(
+                    Point(
+                        row=len(points) + 2,
+                        column=11,
+                        vessel="V01",
+                        sample=code,
+                        metric=metric,
+                        unit="g/L",
+                        time=measured.isoformat(),
+                        value=value,
+                    )
+                )
+    return points
+
+
+def generate(folder: Path, destination: Path) -> Truth:
+    lab = load(folder)
+    runs = {f"V{i + 1:02}": simulate(lab, i) for i in range(lab.vessels)}
+    files = destination / "files"
+    files.mkdir(parents=True, exist_ok=True)
+    answers = [
+        Answer(**target.model_dump(), vessel=vessel, value=run.trajectory[-1][target.column])
+        for vessel, run in runs.items()
+        for target in lab.answers
+    ]
+    omitted = []
+    readings = {}
+    for name, source in lab.files.items():
+        path = files / name
+        if source.kind == "notes":
+            path.write_text(
+                "".join(
+                    f"{vessel} +{hour:g} h  {event}\n"
+                    for vessel, run in runs.items()
+                    for hour, event in run.events
+                )
+            )
+        elif source.kind == "cedex":
+            readings[name] = _cedex(path, runs["V01"])
+        else:
+            readings[name] = _table(path, source, runs, omitted)
+    for answer in answers:
+        if not any(
+            point.metric == answer.metric
+            and point.vessel == answer.vessel
+            and point.unit == answer.unit
+            and point.value == round(answer.value, 3)
+            for points in readings.values()
+            for point in points
+        ):
+            raise ValueError(f"No reading for {answer.vessel} {answer.metric} at harvest")
+        if abs(round(answer.value, 3) - answer.value) > answer.tolerance:
+            raise ValueError(f"Tolerance below instrument precision for {answer.metric}")
+    if set(omitted) != set(lab.left_out) or len(omitted) != len(lab.left_out):
+        raise ValueError(f"Check left_out against the generated omissions: {omitted}")
+    truth = Truth(answers=answers, left_out=omitted, readings=readings)
+    (destination / "lab.toml").write_bytes((folder / "lab.toml").read_bytes())
+    (destination / "truth.json").write_text(truth.model_dump_json(indent=2))
+    (destination / "process.json").write_text(
+        json.dumps({v: vars(run) for v, run in runs.items()}, allow_nan=False, sort_keys=True)
+    )
+    return truth
