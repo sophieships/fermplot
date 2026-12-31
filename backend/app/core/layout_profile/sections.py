@@ -17,6 +17,7 @@ from app.core.layout_profile.refusal import (
     echo,
     repeated_header,
 )
+from app.core.layout_profile.units import without_measured_unit
 from app.core.numeric_cells import CellReading, read_cell
 
 TIMEISH = re.compile(
@@ -32,10 +33,13 @@ def looks_valued(text: str) -> bool:
     return TIMEISH.fullmatch(token) is not None or any(number_formats(token))
 
 
+# "Day 3" is one time point and "g/L/hour" is a rate, so neither names a clock.
 TIME_NAME = re.compile(
-    r"(?<![a-z])(?:time|elapsed|duration|age|hours?|days?|día|días|jour|jours|tage?|dag|dage|"
-    r"timepoint|tiempo|kulturzeit|fermentationszeit|temps|durée|zeit|prozesszeit|laufzeit|versuchszeit|dauer|stunden?|tid|"
-    r"procestid|forløbet)(?![a-z])",
+    r"(?<![a-z])(?:time|elapsed|duration|age|timepoint|tiempo|kulturzeit|"
+    r"fermentationszeit|temps|durée|zeit|prozesszeit|laufzeit|"
+    r"versuchszeit|dauer|tid|procestid|forløbet)(?![a-z])|"
+    r"(?<![a-z/^·*])(?<!per )(?:hours?|days?|días?|jours?|tage?|dage?|stunden?)"
+    r"(?![a-z]| *[/^·*]| *-?\d)",
     re.IGNORECASE,
 )
 STAMP_NAME = re.compile(
@@ -48,10 +52,13 @@ def title_key(label: str) -> str:
     return re.sub(r"[\s_#-]", "", label).casefold()
 
 
+def names_clock(header: str) -> bool:
+    name = without_measured_unit(header)
+    return bool(TIME_NAME.search(name) or STAMP_NAME.search(name))
+
+
 def named_header(cells: Sequence[str]) -> bool:
-    return sum(bool(c.strip()) for c in cells) >= 2 and any(
-        TIME_NAME.search(c) or STAMP_NAME.search(c) for c in cells
-    )
+    return sum(bool(c.strip()) for c in cells) >= 2 and any(names_clock(c) for c in cells)
 
 
 @dataclass(frozen=True)
@@ -101,9 +108,7 @@ def sections(
         above = cells(row)
         if named_header(above):
             earlier = row
-            positions = [
-                p for p, c in enumerate(above) if TIME_NAME.search(c) or STAMP_NAME.search(c)
-            ]
+            positions = [p for p, c in enumerate(above) if names_clock(c)]
         elif earlier is not None and any(
             p < len(above) and looks_valued(above[p]) for p in positions
         ):

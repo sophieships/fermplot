@@ -27,7 +27,7 @@ from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
 from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME, TIMEISH
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
+from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit, without_measured_unit
 
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
@@ -299,8 +299,9 @@ def type_time(
     matched = sum(_HMS.fullmatch(t) is not None for _, t in cells)
     if matched == len(cells):
         return _hms(header, cells, shown)
+    title = without_measured_unit(header)
     named = (
-        TIME_NAME.search(header) is not None
+        TIME_NAME.search(title) is not None
         or (
             header_unit(header) is not None
             and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
@@ -311,7 +312,7 @@ def type_time(
             and header.casefold().endswith(("time", "zeit", "tid"))
         )
     )
-    stamped = STAMP_NAME.search(header) is not None
+    stamped = STAMP_NAME.search(title) is not None
     numbers = sum(is_number(text, decimal) for _, text in cells)
     if header.casefold() == "tag" and not numbers:
         return None
