@@ -175,3 +175,20 @@ def test_unrelated_numeric_program_status_does_not_mark_the_entire_row():
     (role,) = draft.questions
     result = execute(data, answer(draft, {role.id: "identifier"}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [7, 5]
+
+
+def test_declared_missing_code_keeps_the_gap_and_names_the_exact_cell():
+    data = b"Time (h),pH,DO (%)\n0,7,40\n1,6,-9999\n2,5,45"
+    layout = answer(propose(data), {})
+    layout = layout.model_copy(
+        update={"number": layout.number.model_copy(update={"missing": ("-9999",)})}
+    )
+    result = execute(data, layout, timezone=None)
+    assert [
+        (r["column_name"], r["value_numeric"])
+        for r in result["raw_records"]
+        if r["time_hours"] == 1
+    ] == [("pH", 6), ("DO (%)", None)]
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert group["reason"] == "declared missing code"
+    assert group["items"][0]["cell"] == "R3C3"
