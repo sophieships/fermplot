@@ -244,9 +244,7 @@ describe('Confirm and reprocess', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry reprocess' }));
     await giveReason();
-    expect(
-      await screen.findByText(/This data source already has ingestion work in progress\./)
-    ).toHaveRole('alert');
+    expect(await screen.findByText(/This file is already being processed\./)).toHaveRole('alert');
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry reprocess' }));
     await giveReason();

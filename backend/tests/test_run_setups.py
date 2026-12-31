@@ -3,10 +3,11 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import create_engine, select, text
 
 from app.db.database import SessionLocal
 from app.models.domain import Run, Workspace
+from tests.migration_fixtures import _alembic, prepared_target
 from tests.planning_fixtures import _binding_command, _design_edit, _design_seed, _execution_rows
 from tests.planning_fixtures import planning as planning
 from tests.unit_resolution_support import create_run, ingest_session, keyed, manual_sample
@@ -183,3 +184,29 @@ def test_design_preview_excludes_recorded_factors_and_execution(planning):
     new = client.post("/api/runs", headers=keyed({}), json=body).json()["result"]["id"]
     assert client.get(f"/api/runs/{new}").json()["experiment_id"] is None
     assert client.get(f"/api/runs/{new}/events").json()["events"] == []
+
+
+def test_reference_audit_history_survives_template_migration_in_both_directions(guarded_database):
+    revision = "run_templates_20261231"
+    target = prepared_target(guarded_database, "template_audit", revision)
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "INSERT INTO audit_logs (actor, action, target_type) "
+                    "VALUES ('Scientist', 'create', 'reference_set')"
+                )
+            )
+        for command, destination in (("downgrade", "-1"), ("upgrade", revision)):
+            moved = _alembic(target, command, destination)
+            assert moved.returncode == 0, moved.stderr
+            with engine.connect() as db:
+                assert (
+                    db.scalar(
+                        text("SELECT count(*) FROM audit_logs WHERE target_type = 'reference_set'")
+                    )
+                    == 1
+                )
+    finally:
+        engine.dispose()

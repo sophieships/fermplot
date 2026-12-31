@@ -5,19 +5,12 @@ import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
-import { GAS_METRICS } from '@/lib/run-gas';
 import { comparisonRunLimit } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
@@ -25,6 +18,7 @@ import { CohortSummaryTable } from './components/cohort-summary-table';
 import { CompareAxisNote } from './components/compare-axis-note';
 import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
+import { CompareGasPicker } from './components/compare-gas-picker';
 import { CompareHeader } from './components/compare-header';
 import { CompareSaveSelection } from './components/compare-save-selection';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
@@ -75,6 +69,10 @@ const TreatmentSummaryTable = dynamic(
   { loading: () => <></> }
 );
 
+const ComparePca = dynamic(() => import('./components/compare-pca'), {
+  loading: () => <Skeleton className="h-72 w-full" />,
+});
+
 export default function CompareView() {
   const params = useComparisonParams();
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
@@ -95,6 +93,7 @@ export default function CompareView() {
   } = params;
 
   const [addRunsOpen, setAddRunsOpen] = useState<boolean | null>(null);
+  const [pca, setPca] = useState(false);
   const [gasMetric, setGasMetric] = useState('none');
   const [showMembers, setShowMembers] = useState(false);
   const overlayChoice = useState<readonly string[] | null>(null);
@@ -270,9 +269,13 @@ export default function CompareView() {
     if (last && selectedRunIds.length === 0 && !params.snapshot) restore(last);
   }, [isWorkspaceReady, scopeKey, selectedRunIds, params.snapshot, restore]);
 
-  const header = (
+  if (pca) {
+    return <ComparePca key={scopeKey} initialRuns={selectedRunIds} onClose={() => setPca(false)} />;
+  }
+
+  const seriesHeader = (
     <CompareHeader
-      runCount={selectedRunIds.length}
+      runs={cohort}
       plottedMetricCount={plottedCodes.length}
       availableMetricCount={metrics.length}
       xDomain={xDomain}
@@ -303,6 +306,15 @@ export default function CompareView() {
         />
       }
     />
+  );
+
+  const header = (
+    <>
+      {seriesHeader}
+      <Button className="mb-3" variant="secondary" onClick={() => setPca(true)}>
+        Run similarity (PCA)
+      </Button>
+    </>
   );
 
   const retryFailed = () => {
@@ -408,25 +420,7 @@ export default function CompareView() {
 
       {group === 'run' && (
         <div className="mt-3">
-          <Select value={gasMetric} onValueChange={setGasMetric}>
-            <SelectTrigger size="compact" aria-label="Off-gas series">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Off-gas series</SelectItem>
-              <SelectItem value="vessel_our">OUR (whole vessel)</SelectItem>
-              <SelectItem value="vessel_cer">CER (whole vessel)</SelectItem>
-              <SelectItem value="our">OUR (volume-normalized)</SelectItem>
-              <SelectItem value="cer">CER (volume-normalized)</SelectItem>
-              <SelectItem value="rq">RQ</SelectItem>
-              <SelectItem value="o2_uptake_total">Cumulative O₂ uptake</SelectItem>
-              <SelectItem value="co2_release_total">Cumulative CO₂ release</SelectItem>
-              <SelectItem value="oxygen_transfer_capacity">
-                {GAS_METRICS.oxygen_transfer_capacity}
-              </SelectItem>
-              <SelectItem value="kla">{GAS_METRICS.kla}</SelectItem>
-            </SelectContent>
-          </Select>
+          <CompareGasPicker value={gasMetric} onChange={setGasMetric} />
         </div>
       )}
       {group === 'run' && gasMetric !== 'none' && (

@@ -25,6 +25,7 @@ import { ruleControls } from './layout-review-rules';
 import { LayoutReviewTable } from './layout-review-table';
 import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
 
+const LibraryReview = lazy(() => import('./library-review'));
 const LayoutReviewSplit = lazy(() =>
   import('./layout-review-split').then((module) => ({ default: module.LayoutReviewSplit }))
 );
@@ -122,6 +123,21 @@ export function LayoutReview({
   const table = (
     <LayoutReviewTable review={review} inspection={inspection.data} requireSheet={requireSheet} />
   );
+  if (review.library?.length) {
+    return (
+      <Suspense fallback={<Skeleton className="h-40" />}>
+        <LibraryReview
+          items={review.library}
+          stagedId={stagedId}
+          timezone={timezone}
+          busy={busy}
+          blockedReason={blockedReason}
+          onUpload={onUpload}
+          onReview={() => review.route('new')}
+        />
+      </Suspense>
+    );
+  }
   if (extending) {
     const { match, extend } = opened;
     const next = match?.next_revision;

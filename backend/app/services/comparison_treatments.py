@@ -1,7 +1,7 @@
 """Resolve and compute comparison lines for the treatments of one experiment."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple
@@ -47,18 +47,18 @@ from app.services.treatment_summaries import treatment_summary
 MAX_TREATMENT_READINGS = 4_320_000
 
 
-def _check_reading_limit(db: Session, request: RunComparisonRequest, workspace_id: UUID) -> None:
-    at_metrics = {column.metric_code for column in request.at_times}
+def check_reading_limit(
+    db: Session, run_ids: list[str], workspace_id: UUID, request: RunComparisonRequest | None = None
+) -> None:
+    at_metrics = {column.metric_code for column in request.at_times} if request else set()
     metrics = (
         None
-        if request.metrics is None
+        if request is None or request.metrics is None
         else {code for code in request.metrics if "\x00" not in code}
     )
     channel_metrics = None if metrics is None else sorted(metrics | at_metrics)
     channels = (
-        stored_channel_statement(
-            workspace_id, run_ids=request.run_ids, metric_codes=channel_metrics
-        )
+        stored_channel_statement(workspace_id, run_ids=run_ids, metric_codes=channel_metrics)
         .with_only_columns(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
         .order_by(None)
         .scalar_subquery()
@@ -68,7 +68,7 @@ def _check_reading_limit(db: Session, request: RunComparisonRequest, workspace_i
         .select_from(AssayResult)
         .join(MeasurementType, MeasurementType.id == AssayResult.measurement_type_id)
         .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
-        .where(AssayResult.run_id.in_(request.run_ids), ~assay_projection())
+        .where(AssayResult.run_id.in_(run_ids), ~assay_projection())
     )
     main = assays if metrics is None else assays.where(MeasurementType.code.in_(metrics))
     at_time = (
@@ -78,6 +78,13 @@ def _check_reading_limit(db: Session, request: RunComparisonRequest, workspace_i
         db.execute(select(channels + main.scalar_subquery() + at_time)).scalar_one()
         > MAX_TREATMENT_READINGS
     ):
+        if request is None:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "reference_readings",
+                message=f"Reference comparisons allow {MAX_TREATMENT_READINGS:,} readings. "
+                "Choose fewer runs.",
+            )
         raise Refusal(
             RefusalKind.INVALID,
             "comparison_treatment_readings",
@@ -124,7 +131,7 @@ def compare_treatments(
     )
     if len(treatments) > MAX_TREATMENTS:
         raise treatment_cap_refusal()
-    _check_reading_limit(db, request, workspace_id)
+    check_reading_limit(db, request.run_ids, workspace_id, request)
     revision = db.execute(
         select(Experiment.context_revision).where(
             Experiment.workspace_id == workspace_id, Experiment.id == experiment_id
@@ -156,26 +163,12 @@ class RunContribution(NamedTuple):
     summary: SeriesSummary | None
 
 
-class ComparisonTreatments:
-    """Collect full-resolution native series before reducing any plots.
+class ComparisonTraces:
+    """Collect matching full-resolution series before plot reduction."""
 
-    Attributes:
-        treatments: The groups the runs belong to.
-        design: The experiment and the revision of its design that set the groups.
-        contributions: Contributing runs by panel ID, available after ``results``.
-    """
-
-    def __init__(
-        self,
-        treatments: list[TreatmentRead],
-        design: tuple[str, int],
-        request: RunComparisonRequest,
-    ) -> None:
-        self.treatments = treatments
-        self.design = design
-        self.include_members = request.include_members
-        self.contributions: dict[str, dict[UUID, RunContribution]] = {}
-        self._metrics = None if request.metrics is None else set(request.metrics)
+    def __init__(self, request: RunComparisonRequest | None = None) -> None:
+        self.include_members = request.include_members if request else False
+        self._metrics = set(request.metrics) if request and request.metrics is not None else None
         self._anchors: frozenset[str] | None = None
         self._panels: dict[TreatmentPanel, dict[UUID, dict[UUID, _Readings]]] = defaultdict(
             lambda: defaultdict(dict)
@@ -271,16 +264,50 @@ class ComparisonTreatments:
             usable = trace, RunContribution(acquisition_id, readings.summary)
         return usable if usable is not None else "no_readings"
 
-    def results(self, budget: int, time_counts: set[int]) -> TreatmentLines:
-        """Return lines and summaries per panel and quantiles for all treatment cells."""
-        grids, lines = [], []
-        summaries: list[TreatmentSummary] = []
-        counts = set(time_counts)
+    def panels(
+        self,
+    ) -> Iterator[
+        tuple[
+            TreatmentPanel,
+            dict[UUID, tuple[BracketedArray, RunContribution] | TreatmentExclusionReason],
+        ]
+    ]:
+        """Resolve one eligible trace per run and panel, or the reason it was withheld."""
         for panel, runs in self._panels.items():
             assay = panel.source_kind == "assay"
             traces = {
                 run_id: self._trace(run_id, series, assay=assay) for run_id, series in runs.items()
             }
+            yield panel, traces
+
+
+class ComparisonTreatments(ComparisonTraces):
+    """Collect full-resolution native series before reducing any plots.
+
+    Attributes:
+        treatments: The groups the runs belong to.
+        design: The experiment and the revision of its design that set the groups.
+        contributions: Contributing runs by panel ID, available after ``results``.
+    """
+
+    def __init__(
+        self,
+        treatments: list[TreatmentRead],
+        design: tuple[str, int],
+        request: RunComparisonRequest,
+    ) -> None:
+        self.treatments = treatments
+        self.design = design
+        super().__init__(request)
+        self.contributions: dict[str, dict[UUID, RunContribution]] = {}
+
+    def results(self, budget: int, time_counts: set[int]) -> TreatmentLines:
+        """Return lines and summaries per panel and quantiles for all treatment cells."""
+        grids, lines = [], []
+        summaries: list[TreatmentSummary] = []
+        counts = set(time_counts)
+        for panel, traces in self.panels():
+            assay = panel.source_kind == "assay"
             times = treatment_grid(
                 [trace[0] for trace in traces.values() if isinstance(trace, tuple)],
                 budget,

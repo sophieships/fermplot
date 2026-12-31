@@ -24,11 +24,7 @@ import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const PAGE_SIZE = 100;
-const refusal = uploadRefusal('applyChannelRules', {
-  ingestion_already_active: 'This data source already has ingestion work in progress.',
-  channel_rules_ignore_every_channel: 'These rules would leave the source with no readings.',
-  channel_rules_revision_not_newer: 'This source already uses these rules or a newer revision.',
-});
+const refusal = uploadRefusal('applyChannelRules');
 
 export default function RepairSources({
   profileId,

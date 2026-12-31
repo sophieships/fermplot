@@ -78,7 +78,6 @@ from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import (
-    SourceKind,
     current_interpretation,
 )
 from app.core.timezone import validate_iana_timezone
@@ -90,7 +89,7 @@ from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadRespons
 from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.services import upload_storage
 from app.services.audit import resolve_audit_actor_name
-from app.services.file_kind_inference import infer_file_kind
+from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES, FileKindInference, infer_upload
 from app.services.specified_schema import SCHEMA_EXTENSIONS, parse_schema, verify_schema
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
@@ -171,15 +170,6 @@ def get_upload_limits(
     )
 
 
-FILE_KIND_SAMPLE_BYTES = 64 * 1024
-
-
-class FileKindInference(BaseModel):
-    """The file kind a CSV header identifies, or None when the person has to choose."""
-
-    file_kind: SourceKind | None
-
-
 @router.post("/upload/file-kind", response_model=FileKindInference)
 @limiter.limit(DATA_LIMIT)
 def infer_upload_file_kind(
@@ -189,8 +179,8 @@ def infer_upload_file_kind(
 ) -> FileKindInference:
     """Report which parser the start of a CSV fits, so the form can preselect it."""
     # The form sends only the first bytes; a character cut at the end never reaches the header.
-    text = file.file.read(FILE_KIND_SAMPLE_BYTES).decode("utf-8-sig", errors="replace")
-    return FileKindInference(file_kind=infer_file_kind(text))
+    data = file.file.read(FILE_KIND_SAMPLE_BYTES)
+    return infer_upload(data)
 
 
 def _parse_upload_destination(destination: str | None = Form(None)) -> UploadDestination | None:

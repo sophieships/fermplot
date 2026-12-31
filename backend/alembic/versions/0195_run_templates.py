@@ -1,7 +1,7 @@
 """Workspace run templates and draft provenance. Alpha needs no corpus reload.
 
 Revision ID: run_templates_20261231
-Revises: treatment_comparison_20261230
+Revises: reference_sets_20261231
 """
 
 import sqlalchemy as sa
@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from alembic import op
 
 revision = "run_templates_20261231"
-down_revision = "treatment_comparison_20261230"
+down_revision = "reference_sets_20261231"
 branch_labels = None
 depends_on = None
 
@@ -23,7 +23,7 @@ _PREVIOUS_TARGETS = (
     "'retained_storage', 'run', 'run_event', 'run_calibration', 'run_solution', "
     "'run_solution_addition', 'run_volume_source', 'sample', 'scientific_rate_unit', "
     "'source_profile', 'species', 'system_command', 'system_setting', 'unit', 'upload', 'user', "
-    "'run_gas_source', 'vessel', 'workspace'"
+    "'run_gas_source', 'vessel', 'workspace', 'reference_set'"
 )
 
 
