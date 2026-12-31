@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Collection
 from itertools import batched
-from typing import Any, TypedDict
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -11,13 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
 from app.core.digests import ARTIFACT_V1, canonical_digest, decimal_identity
-from app.kernel.refusals import Refusal, RefusalKind
-from app.kernel.wire import NO_STORE
 from app.models.domain import (
-    AcquisitionSourceSegment,
     ArtifactEdgeKind,
     ArtifactManifestKind,
-    DataSource,
     ExperimentDesignUnit,
     Run,
     Unit,
@@ -26,39 +22,25 @@ from app.schemas.artifacts import (
     RunConditionEvidence,
     SeriesEvidence,
     SeriesPayload,
-    SourceEvidence,
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedCondition
 from app.schemas.scientific_queries import SERIES_RUN_LIMIT, CompareCapture
+from app.schemas.series import SourceEvidence
 from app.services.artifact_input_pins import CatalogueUnits
 from app.services.artifact_preparation import ArtifactEvidence
 from app.services.artifact_response_evidence import ArtifactManifestFields
+from app.services.artifact_series_pins import pin_acquisitions, pin_catalogue
 from app.services.prepared_study import read_unit_conditions
-from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_queries import build_series_result
 from app.services.series_queries import PreparedSeriesRead
 
 
-class _SourceEvidenceFields(TypedDict):
-    data_source_id: UUID
-    sha256: str
-
-
 def _series_edges(
     db: Session, workspace_id: UUID, prepared: PreparedSeriesRead
-) -> tuple[list[dict[str, Any]], list[_SourceEvidenceFields], CatalogueUnits]:
-    """Pin every consumed run, its acquisitions and the sources those acquisitions parse.
-
-    A pinned source always carries its retained checksum: a source-backed series whose
-    source was never digested cannot be published as verified evidence, so preparation
-    refuses it rather than saving an unverifiable pin. Manually entered observations pin
-    no source and carry their own entry identity in the payload instead.
-
-    Raises:
-        Refusal: A consumed source has no retained checksum.
-    """
+) -> tuple[list[dict[str, Any]], list[SourceEvidence], CatalogueUnits]:
+    """Pin every consumed run, its acquisitions and the sources those acquisitions parse."""
     metric_units: dict[UUID, set[UUID]] = defaultdict(set)
     metrics_by_run: dict[UUID, set[UUID]] = defaultdict(set)
     for series in prepared.series:
@@ -68,72 +50,25 @@ def _series_edges(
         units.update(series.source_unit_ids)
         if series.descriptor.unit_id is not None:
             units.add(series.descriptor.unit_id)
-    scopes = {}
-    if metric_units:
-        catalogue = ResponseCatalogue.load(db)
-        for metric_id, units in metric_units.items():
-            digest = catalogue.metric_scope(metric_id, units)
-            assert digest is not None
-            scopes[metric_id] = digest
-    catalogue_units = {
-        str(metric_id): sorted(map(str, units)) for metric_id, units in metric_units.items()
-    }
+    catalogue = pin_catalogue(db, metric_units)
     edges: list[dict[str, Any]] = [
         {
             "edge_kind": ArtifactEdgeKind.RUN.value,
             "run_id": revision.run_id,
             "data_revision": revision.data_revision,
-            "catalogue_scopes": {
-                str(metric_id): scopes[metric_id] for metric_id in metrics_by_run[revision.run_id]
-            },
+            "catalogue_scopes": catalogue.scopes(metrics_by_run[revision.run_id]),
         }
         for revision in prepared.input_revisions
     ]
-    acquisitions = sorted(
-        {
+    pins = pin_acquisitions(
+        db,
+        workspace_id,
+        (
             (series.descriptor.acquisition.id, series.descriptor.acquisition.run_id)
             for series in prepared.series
-        },
-        key=lambda pair: str(pair[0]),
+        ),
     )
-    edges.extend(
-        {
-            "edge_kind": ArtifactEdgeKind.ACQUISITION.value,
-            "run_id": run_id,
-            "acquisition_id": acquisition_id,
-        }
-        for acquisition_id, run_id in acquisitions
-    )
-    if not acquisitions:
-        return edges, [], catalogue_units
-    sources = db.execute(
-        select(DataSource.id, DataSource.checksum)
-        .join(
-            AcquisitionSourceSegment,
-            AcquisitionSourceSegment.data_source_id == DataSource.id,
-        )
-        .where(
-            AcquisitionSourceSegment.acquisition_id.in_(
-                [acquisition_id for acquisition_id, _ in acquisitions]
-            ),
-            AcquisitionSourceSegment.workspace_id == workspace_id,
-        )
-        .distinct()
-        .order_by(DataSource.id)
-    ).all()
-    source_evidence: list[_SourceEvidenceFields] = []
-    for source_id, checksum in sources:
-        if checksum is None:
-            raise Refusal(RefusalKind.INVALID, "artifact_source_unverified", headers=NO_STORE)
-        edges.append(
-            {
-                "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
-                "data_source_id": source_id,
-                "source_sha256": checksum,
-            }
-        )
-        source_evidence.append({"data_source_id": source_id, "sha256": checksum})
-    return edges, source_evidence, catalogue_units
+    return edges + pins.edges, pins.sources, catalogue.units
 
 
 def _run_condition(
@@ -240,7 +175,7 @@ def prepare_timeseries(
     conditions = read_series_conditions(db, workspace_id, plotted_runs)
     payload = SeriesPayload(
         kind="timeseries:v1",
-        sources=[SourceEvidence(**source) for source in sources],
+        sources=sources,
         series_representation=result.series_representation,
         catalog_fingerprint=prepared.catalog_rows_fingerprint,
         catalogue_epoch=result.catalogue_epoch,

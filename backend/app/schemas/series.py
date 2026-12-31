@@ -161,6 +161,18 @@ ObservationOrigin = Annotated[
 ]
 
 
+class SourceEvidence(Closed):
+    """One retained source the saved series was parsed from, with its frozen digest.
+
+    Only source-backed observations pin a source. A manually entered point carries its
+    own ``manual_entry`` origin and its entry identity instead, which is the whole of
+    what a manual observation can be verified against.
+    """
+
+    data_source_id: UUID
+    sha256: Digest
+
+
 class AcquisitionRead(ResponseModel):
     """Recorded acquisition evidence; identity does not assert unit eligibility."""
 
