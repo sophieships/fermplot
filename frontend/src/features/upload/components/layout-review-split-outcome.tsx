@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
 import type { LayoutSplit } from '../hooks/use-layout-split';
 
@@ -83,7 +84,9 @@ export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
               </TableCell>
               <TableCell className="space-y-1">
                 {one.omitted_readings ? (
-                  <span className="text-warning">{one.omitted_readings} readings left out</span>
+                  <span className="text-warning">
+                    {countLabel(one.omitted_readings, 'reading')} left out
+                  </span>
                 ) : (
                   <IngestionStatus status={one.status} />
                 )}

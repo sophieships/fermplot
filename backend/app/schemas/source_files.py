@@ -239,7 +239,7 @@ class SourceFilePreviewRequest(Closed):
     """The layout profile and channel rules to read a staged file under, and its zone."""
 
     layout_profile: dict[str, Any]
-    omission_offset: int = Field(default=0, ge=0)
+    omission_offset: int = Field(default=0, ge=0, strict=True)
     channels: ChannelRules = Field(default_factory=dict)
     timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
 
@@ -404,7 +404,7 @@ class SourceFileSeriesRead(Closed):
 class SpecifiedSchemaRequest(Closed):
     """A worksheet choice and explicit, per-header acceptances for this file."""
 
-    omission_offset: int = Field(default=0, ge=0)
+    omission_offset: int = Field(default=0, ge=0, strict=True)
 
     timezone: str = Field(min_length=1, max_length=TIMEZONE_CHARS)
     sheet: str | None = Field(default=None, min_length=1, max_length=31)

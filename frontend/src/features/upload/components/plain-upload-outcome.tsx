@@ -5,6 +5,7 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
+import { countLabel } from '@/lib/count-label';
 import {
   type QueuedUpload,
   type UploadCompletion,
@@ -86,7 +87,7 @@ export function UploadCompleteAlert({
     <Alert variant={response.omitted_readings ? 'warning' : 'success'} size="lg" className="mt-4">
       <AlertTitle className="mb-2">
         {response.omitted_readings
-          ? `Imported with ${response.omitted_readings} readings left out`
+          ? `Imported with ${countLabel(response.omitted_readings, 'reading')} left out`
           : response.is_duplicate
             ? 'Duplicate upload recognized'
             : 'Ingestion complete'}

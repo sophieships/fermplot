@@ -221,14 +221,22 @@ def test_the_skeleton_keeps_the_header_at_its_source_row(source, row):
     assert ("header", "Time (h)") in skeleton.report.kept
 
 
+def test_the_skeleton_keeps_the_omitted_error_at_its_source_cell():
+    source = _workbook(_rows(ph=Cell("#DIV/0!", error=True)))
+    skeleton = skeletonize_workbook(source, sheet=SHEET, seed=0)
+    for data in (source, skeleton.data):
+        result = execute(data, _profile(), timezone="UTC")
+        (group,) = result["metadata"]["accounting"]["omissions"]
+        assert (group["code"], group["items"][0]["cell"]) == ("layout_cell_error", "'Vessel 1'!C9")
+
+
 @pytest.mark.parametrize(
     ("rows", "profile"),
     [
         (_rows(), _profile(value())),
-        (_rows(ph=Cell("#DIV/0!", error=True)), _profile()),
         (_rows(sample=Cell(None, formula="C7*2")), _profile()),
     ],
-    ids=["scaled-number", "error-reading", "uncached-formula"],
+    ids=["scaled-number", "uncached-formula"],
 )
 def test_a_profile_refuses_the_skeleton_where_it_refuses_the_source(rows, profile):
     source = _workbook(rows)

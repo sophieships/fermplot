@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
+import { countLabel } from '@/lib/count-label';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
@@ -464,7 +465,7 @@ export default function FileUpload({
             <div className="mt-2 space-y-1">
               {jobDetail.result.omitted_readings ? (
                 <p className="text-warning">
-                  {jobDetail.result.omitted_readings} readings left out
+                  {countLabel(jobDetail.result.omitted_readings, 'reading')} left out
                 </p>
               ) : null}
               <div className="flex justify-between">
