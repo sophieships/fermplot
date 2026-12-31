@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
 import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
@@ -11,6 +10,7 @@ import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
+import { toast } from '@/lib/toast';
 import { comparisonRunLimit } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
@@ -20,6 +20,7 @@ import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
 import { CompareGasPicker } from './components/compare-gas-picker';
 import { CompareHeader } from './components/compare-header';
+import { CompareQuantities } from './components/compare-run-controls';
 import { CompareSaveSelection } from './components/compare-save-selection';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
@@ -425,6 +426,12 @@ export default function CompareView() {
         <div className="mt-3">
           <CompareGasPicker value={gasMetric} onChange={setGasMetric} />
         </div>
+      )}
+      {group === 'run' && comparison && !params.snapshot && (
+        <CompareQuantities
+          runs={selectedRunIds.flatMap((id) => runsById.get(id) ?? [])}
+          catalog={comparison.catalog_fingerprint}
+        />
       )}
       {group === 'run' && gasMetric !== 'none' && (
         <CompareGasSeries

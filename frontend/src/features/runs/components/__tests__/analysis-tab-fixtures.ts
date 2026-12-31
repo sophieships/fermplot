@@ -1,6 +1,6 @@
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import type { components } from '@/lib/api/generated/openapi';
-import { SUGGESTION_RUN_ID as runId } from './growth-suggestion-fixtures';
+export const runId = '123e4567-e89b-42d3-a456-426614174000';
 
 export function analysisRun(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunListItem {
   return {

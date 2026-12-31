@@ -274,6 +274,10 @@ export function CohortPanelGrid({
                       cursorHours={
                         hovered?.coordinateKey === panel.coordinateKey ? cursorHours : null
                       }
+                      onInspect={(anchor) => {
+                        setHoveredCode(panel.code);
+                        setPointer(anchor);
+                      }}
                       onCursorChange={setCursorHours}
                       figureIndex={index}
                       figure={

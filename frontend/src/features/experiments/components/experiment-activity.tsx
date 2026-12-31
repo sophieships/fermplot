@@ -16,6 +16,7 @@ const operationLabels: Record<string, string> = {
   'experiment.factors.edit': 'Edited factors',
   'experiment.units.edit': 'Edited planned units',
   'experiment.conditions.edit': 'Edited conditions',
+  'run.start': 'Created and assigned drafts',
   'experiment.runs.bind': 'Assigned runs',
   'experiment.runs.unassign': 'Unassigned run',
   'experiment.runs.move': 'Moved runs',
