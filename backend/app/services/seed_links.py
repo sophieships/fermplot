@@ -53,13 +53,17 @@ def _new_transfers(
     for row, link in enumerate(links, 1):
         key = _identity(link)
         if key in seen:
-            problems.append(f"Row {row} repeats row {seen[key]}. Remove the repeat.")
+            problems.append(
+                f"Row {row} has the same runs and time as row {seen[key]}. "
+                "Add a time to each transfer, or remove the row if it is a repeat."
+            )
         elif key not in existing:
             new[row] = link
-        elif existing[key].volume_ml != link.volume_ml:
-            problems.append(f"Row {row} has a different volume. Check the recorded transfer.")
-        elif not skip_existing:
-            problems.append(f"Row {row} is already linked. Check the transfer time.")
+        elif existing[key].volume_ml != link.volume_ml or not skip_existing:
+            problems.append(
+                f"Row {row} has the same runs and time as a recorded transfer. "
+                "Add a time to each transfer, or remove the row if it is a repeat."
+            )
         seen.setdefault(key, row)
     if problems:
         raise Refusal(RefusalKind.CONFLICT, SEED_CONFLICT, message=" ".join(problems))

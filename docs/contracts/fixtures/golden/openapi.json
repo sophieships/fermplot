@@ -40023,7 +40023,7 @@
         "type": "object"
       },
       "RunFacetField": {
-        "description": "Bounded facet buckets plus a separate count for absent values.",
+        "description": "Facet buckets and a separate count for runs without a value.",
         "properties": {
           "buckets": {
             "items": {
@@ -87233,7 +87233,7 @@
     },
     "/api/runs/facets": {
       "get": {
-        "description": "Return bounded workspace-local facets for the current run filters.",
+        "description": "Return all matching seed sources and up to 50 values per other workspace facet.",
         "operationId": "list_run_facets_api_runs_facets_get",
         "parameters": [
           {

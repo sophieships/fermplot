@@ -67,11 +67,18 @@ export function FilterChipBar({
   const allSources = useQuery({
     queryKey: runKeys.allStatusFacets(scopeKey),
     queryFn: () => runsAPI.facets({ status: STATUS_OPTIONS }),
-    enabled: Boolean(filters.seedSource && facets && !currentLabel),
+    enabled: Boolean(filters.seedSource && !currentLabel),
   });
+  const sourceName = currentLabel ?? sourceLabel(allSources.data?.facets);
+  const lookupFailed = filters.seedSource && !sourceName && allSources.isError;
+  const missingLabel = lookupFailed
+    ? 'Source unavailable'
+    : allSources.isSuccess && allSources.fetchStatus === 'idle'
+      ? 'Unknown source'
+      : undefined;
   const chips = filterChips(filters, {
     experimentName,
-    seedSourceLabel: currentLabel ?? sourceLabel(allSources.data?.facets) ?? undefined,
+    seedSourceLabel: sourceName ?? missingLabel,
   });
 
   // Only at the experiment step: the list is one request, and a "+ Filter" that never
@@ -140,6 +147,9 @@ export function FilterChipBar({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-testid="runs-filter-chips">
+      {lookupFailed && (
+        <LoadError error={allSources.error} onRetry={() => void allSources.refetch()} />
+      )}
       {chips.map((chip, index) => {
         const ChipIcon = chip.icon;
         return (

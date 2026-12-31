@@ -282,7 +282,7 @@ def list_run_facets(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> RunFacetsResponse:
-    """Return bounded workspace-local facets for the current run filters."""
+    """Return all matching seed sources and up to 50 values per other workspace facet."""
     filtered_query = apply_run_discovery_filters(
         scope_workspace_query(
             db.query(

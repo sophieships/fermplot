@@ -76,6 +76,21 @@ it('identifies an ambiguous paste row and sends the corrected transfers together
   });
 });
 
+it('identifies all skipped rows when the entire log was already linked', async () => {
+  const user = userEvent.setup();
+  const api = serveRunPage();
+  api.on('get', '/api/seed-links', { runs, links: [] });
+  api.on('post', edit, { ...commandReceipt('run.seed_links.edit', 'run', 'run-1'), added: 0 });
+  await renderPage('/runs/run-1', { auth: { role: 'scientist' } });
+  await user.click(await screen.findByRole('button', { name: 'Seed train' }));
+  await user.click(await screen.findByRole('button', { name: 'Paste links' }));
+  await user.click(screen.getByRole('textbox', { name: /Add times when the same two runs/ }));
+  await user.paste('Flask\tRun A\nRun A\tProduction');
+  await user.click(screen.getByRole('radio', { name: 'Correction' }));
+  await user.click(screen.getByRole('button', { name: 'Save links' }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Rows 1–2 already linked, 0 new'));
+});
+
 async function editTrain() {
   const user = userEvent.setup();
   const api = serveRunPage();

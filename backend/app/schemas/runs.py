@@ -277,7 +277,7 @@ class RunFacetBucket(BaseModel):
 
 
 class RunFacetField(BaseModel):
-    """Bounded facet buckets plus a separate count for absent values."""
+    """Facet buckets and a separate count for runs without a value."""
 
     buckets: list[RunFacetBucket]
     missing_count: int = Field(ge=0)

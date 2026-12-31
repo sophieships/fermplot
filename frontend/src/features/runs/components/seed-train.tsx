@@ -266,9 +266,11 @@ function TransferForm({
       toast.success(
         removing
           ? 'Seed link removed.'
-          : mode === 'paste'
-            ? add.length - receipt.added + ' already linked, ' + receipt.added + ' new'
-            : 'Seed link saved.'
+          : mode !== 'paste'
+            ? 'Seed link saved.'
+            : receipt.added === 0
+              ? (add.length === 1 ? 'Row 1' : 'Rows 1–' + add.length) + ' already linked, 0 new'
+              : add.length - receipt.added + ' already linked, ' + receipt.added + ' new'
       );
       onClose();
     }
@@ -289,7 +291,8 @@ function TransferForm({
         ) : mode === 'paste' ? (
           <label className="block">
             Paste up to 200 rows without headers. Use tab-separated source and recipient run names
-            or IDs, then optional mL and time with UTC offset.
+            or IDs, then optional mL and time with UTC offset. Add times when the same two runs have
+            more than one transfer.
             <textarea
               autoFocus
               className={textareaClass}

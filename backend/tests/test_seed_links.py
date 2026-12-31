@@ -147,7 +147,7 @@ def test_repeated_paste_skips_identical_rows_and_reports_conflicts(responses):
     assert _edit(client, source, add=[row]).json()["added"] == 1
     duplicate = _edit(client, source, add=[row])
     assert duplicate.status_code == 409
-    assert "already linked" in duplicate.json()["detail"]["message"]
+    assert "same runs and time as a recorded transfer" in duplicate.json()["detail"]["message"]
     pasted = _edit(
         client,
         source,
@@ -166,8 +166,26 @@ def test_repeated_paste_skips_identical_rows_and_reports_conflicts(responses):
     )
     assert conflict.status_code == 409
     message = conflict.json()["detail"]["message"]
-    assert "Row 2 has a different volume" in message
-    assert "Row 3 repeats row 1" in message
+    assert "Row 2 has the same runs and time as a recorded transfer" in message
+    assert "Row 3 has the same runs and time as row 1" in message
+
+
+def test_untimed_transfers_with_different_volumes_ask_for_times(responses):
+    client, engine, *_ = responses
+    _, (source, target), _ = _experiment_with_runs(client, engine)
+    pair = {"source_run_id": str(source), "run_id": str(target)}
+    refused = _edit(
+        client,
+        source,
+        skip_existing=True,
+        add=[{**pair, "volume_ml": 10}, {**pair, "volume_ml": 20}],
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["message"] == (
+        "Row 2 has the same runs and time as row 1. "
+        "Add a time to each transfer, or remove the row if it is a repeat."
+    )
+    assert client.get("/api/seed-links").json()["links"] == []
 
 
 def test_opposing_concurrent_seed_transfers_cannot_both_commit(responses):
