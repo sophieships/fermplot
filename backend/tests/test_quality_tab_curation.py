@@ -9,12 +9,24 @@ from app.db.database import SessionLocal
 from app.models.domain import CurationAction, MeasurementType
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
+    choose_mapping_and_reprocess,
     create_run,
     ingest,
     keyed,
     mapping_for,
     prepare_ingest_env,
 )
+
+
+def _confirm_ph_with_unknown_unit(client, auth, run_id, detail):
+    choose_mapping_and_reprocess(
+        client,
+        auth,
+        run_id,
+        "pH (furlongs)",
+        detail["data_source_id"],
+        {"measurement_type_code": "ph"},
+    )
 
 
 def _point(row: dict) -> dict:
@@ -72,13 +84,14 @@ def test_quality_tab_rows_are_curation_targets_and_then_show_the_curated_value_a
     auth = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"Authorization": auth}
     run_id = create_run("Quality tab curation targets")
-    ingest(
+    detail = ingest(
         client,
         auth,
         "quality-tab-targets.csv",
         "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
         run_id,
     )
+    _confirm_ph_with_unknown_unit(client, auth, run_id, detail)
 
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
     assert listing.status_code == 200, listing.text
@@ -342,7 +355,7 @@ def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
     auth = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"Authorization": auth}
     run_id = create_run("Quality tab scoped reads")
-    ingest(
+    detail = ingest(
         client,
         auth,
         "quality-tab-scoped.csv",
@@ -350,6 +363,7 @@ def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
         "0.5,11.0,0.1,1\n1.0,12.0,0.2,2\n2.0,13.0,0.3,3\n",
         run_id,
     )
+    _confirm_ph_with_unknown_unit(client, auth, run_id, detail)
 
     metrics = client.get(f"/api/runs/{run_id}/curation-metrics", headers=headers)
     assert metrics.status_code == 200, metrics.text
