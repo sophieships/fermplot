@@ -254,3 +254,119 @@ def test_unrepresentable_hours_are_reported_before_an_origin_is_declared(logbook
         headers=keyed(headers),
     )
     assert result.status_code == 200, result.text
+
+
+def test_corrected_label_cannot_duplicate_a_hand_classified_event(logbook):
+    client, headers, path = logbook
+    file = _csv("0,Inoc")
+    revision = _apply(logbook, file, _preview(logbook, file))
+    event = client.get(f"{path}/events", headers=headers).json()["events"][0]
+    edit = client.patch(
+        f"{path}/events/{event['id']}",
+        headers={**keyed(headers), "If-Match": f'"run:{path.split("/")[-1]}:{revision}"'},
+        json={"event_kind": "inoculation", "change_reason": "correction"},
+    )
+    assert edit.status_code == 200, edit.text
+    corrected = _csv("0,Inoculation")
+    review = _preview(logbook, corrected)
+    assert review["changes"][0]["keep"] == "Kept manual edit"
+    _apply(logbook, corrected, review)
+    events = client.get(f"{path}/events", headers=headers).json()["events"]
+    assert [(row["event_type"], row["event_kind"]) for row in events] == [("Inoc", "inoculation")]
+
+
+def test_corrected_label_cannot_duplicate_a_row_kept_after_a_bad_time(logbook):
+    client, headers, path = logbook
+    original = _csv("0,inoculation")
+    _apply(logbook, original, _preview(logbook, original))
+    changed = _csv("0,Inoculation\nbad,Harvest")
+    review = _preview(logbook, changed)
+    assert review["changes"][0]["keep"] == "Kept because some rows were skipped"
+    _apply(logbook, changed, review)
+    assert client.get(f"{path}/events", headers=headers).json()["total"] == 1
+
+
+def test_unassigned_events_at_the_same_instant_are_distinct_by_label(logbook):
+    client, headers, path = logbook
+    instant = "2026-01-02T00:00:00Z"
+    manual = client.post(
+        f"{path}/events",
+        headers=keyed(headers),
+        json={"event_type": "Foaming", "event_ts_utc": instant},
+    )
+    assert manual.status_code == 201
+    file = _csv(f"{instant},Foaming\n{instant},Added vitamins")
+    file["columns"]["clock"] = {"kind": "timestamp", "format": "iso8601"}
+    _apply(logbook, file, _preview(logbook, file))
+    events = client.get(f"{path}/events", headers=headers).json()["events"]
+    assert sorted(e["event_type"] for e in events) == ["Added vitamins", "Foaming"]
+
+
+def test_fewer_repeated_labels_do_not_take_the_linked_occurrence(logbook):
+    client, headers, path = logbook
+    file = _csv("2,Feed\n4,Feed\n6,Feed")
+    _apply(logbook, file, _preview(logbook, file))
+    before = client.get(f"{path}/events", headers=headers).json()["events"]
+    phase = client.post(
+        f"{path}/phases",
+        headers=keyed(headers),
+        json={"phase_type": "feed", "start_event_id": before[0]["id"]},
+    )
+    assert phase.status_code == 201, phase.text
+    changed = _csv("4.5,Feed\n6,Feed")
+    _apply(logbook, changed, _preview(logbook, changed))
+    after = client.get(f"{path}/events", headers=headers).json()["events"]
+    assert [e["source"]["hours"] for e in after] == [2, 4.5, 6]
+    assert [e["id"] for e in after] == [e["id"] for e in before]
+
+
+def test_new_inoculation_shows_other_log_and_time_without_changing_it(logbook):
+    client, headers, path = logbook
+    file = _csv("0,Inoculation")
+    _apply(logbook, file, _preview(logbook, file))
+    copy = {**_csv("0.5,Inoculation"), "filename": "log (1).csv"}
+    (change,) = _preview(logbook, copy)["changes"]
+    assert change["action"] == "new"
+    existing = change["existing_inoculation"]
+    assert existing["event_type"] == "Inoculation"
+    assert (existing["source"]["filename"], existing["source"]["hours"]) == ("log.csv", 0)
+    assert client.get(f"{path}/events", headers=headers).json()["total"] == 1
+
+
+@pytest.mark.parametrize(
+    ("order", "text"), [("day_first", "13/04/2026"), ("month_first", "04/13/2026")]
+)
+def test_refuse_excel_dates_mixed_with_local_text_dates(logbook, order, text):
+    client, headers, path = logbook
+    data = workbook(
+        {
+            "Log": Sheet(
+                [
+                    ["Date", "Event"],
+                    [datetime.fromisoformat("2026-03-04T00:00"), "Inoculation"],
+                    [text, "Harvest"],
+                ]
+            )
+        }
+    )
+    file = {
+        "filename": "log.xlsx",
+        "sheet": "Log",
+        "timezone": "UTC",
+        "content": b64encode(data).decode(),
+        "columns": {"time": 0, "label": 1, "clock": {"kind": "timestamp", "format": order}},
+    }
+    response = client.post(f"{path}/event-import/preview", headers=headers, json=file)
+    assert response.status_code == 422, response.text
+    message = response.json()["detail"]["message"]
+    assert "Row 2 has an Excel date and row 3 has a text date" in message
+    assert "use all Excel dates or all text dates" in message
+
+
+def test_ambiguous_run_name_explains_why_previous_events_stay(logbook):
+    file = _multi("0,Inoculation,V1")
+    _apply(logbook, file, _preview(logbook, file))
+    create_run("V1")
+    review = _preview(logbook, file)
+    assert "2 matches" in review["skipped"][0]["reason"]
+    assert review["changes"][0]["keep"] == "Kept because multiple active runs have this name"
