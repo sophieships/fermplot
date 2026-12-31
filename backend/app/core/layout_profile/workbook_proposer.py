@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from pydantic import ValidationError
 
+from app.core.layout_profile.across import grid_matrix
 from app.core.layout_profile.cells import trailing_unit
 from app.core.layout_profile.columns import ElapsedHms, TimeEncoding, Timestamp
 from app.core.layout_profile.grammar import WorkbookContainer
@@ -21,7 +22,7 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.sections import sections
-from app.core.layout_profile.sniff import Sheet, header_row_refusal
+from app.core.layout_profile.sniff import Sheet, across_sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
 from app.core.layout_profile.workbook_cells import raw_text, shown
 from app.core.layout_profile.workbook_survey import Candidate, SheetCells, SheetSurvey, Survey
@@ -191,7 +192,7 @@ def _drafted(
         if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
             where = f"sheet {chosen.name!r}"
             raise header_row_refusal(header_row, cells.height, where, sheet=chosen.name)
-        listed = (c for c in chosen.candidates if c.header_row == header_row - 1)
+        listed = (c for c in chosen.candidates if c.header_row == header_row - 1 and not c.across)
         candidate = next(listed, None) or cells.chosen(header_row - 1)
     elif chosen.primary is None:
         raise _not_tabular(
@@ -199,6 +200,11 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
+    if candidate.across:
+        source = grid_matrix(grid, candidate.header_row)
+        assert source is not None
+        container = WorkbookContainer(kind="workbook", sheet=chosen.name, header_rows=1)
+        return candidate, across_sheet(container, source), []
     repeats = ()
     if candidate.header_rows == 1:
 

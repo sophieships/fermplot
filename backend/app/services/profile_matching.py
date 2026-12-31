@@ -223,7 +223,11 @@ def surveyed_tables(survey: Survey) -> frozenset[TableLayout]:
                 kind="workbook", sheet=sheet.name, header_rows=candidate.header_rows
             )
             found = draft_signature(
-                container, candidate.header, candidate.unit_cells, candidate.groups
+                container,
+                candidate.header,
+                candidate.unit_cells,
+                candidate.groups,
+                across=candidate.across,
             )
             tables.add(TableLayout(sheet.name, fingerprint_layout(found)))
     return frozenset(tables)
@@ -289,7 +293,13 @@ def match_staged_file(
     drafted = None
     if draft is not None:
         drafted = fingerprint_layout(
-            draft_signature(draft.container, draft.header, draft.units, draft.groups)
+            draft_signature(
+                draft.container,
+                draft.header,
+                draft.units,
+                draft.groups,
+                across=draft.across is not None,
+            )
         )
     if survey is None and drafted is not None:
         tables.add(TableLayout(None, drafted))

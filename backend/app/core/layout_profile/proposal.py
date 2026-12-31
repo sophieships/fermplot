@@ -227,3 +227,11 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
             raise _invalid(f"Question {question.id} is not answered", question=question.id)
         fields.update(_applied(question, answers[question.id]))
     return parse_profile(canonical_bytes(_document(fields), UTF8_COMPACT))
+
+
+def across_question(draft: Proposal, top: int, sheet: str | None) -> Proposal:
+    fields = {"header.across": top}
+    option = Option("across", f"Time across row {top + 1}, measurements below", fields)
+    down = Option("down", "Time down the first column", {}, table=Table(sheet, top + 1))
+    question = Question("orientation", "shape", (), (option, down), ())
+    return Proposal({**draft.fields, **fields}, (question, *draft.questions), draft.evidence)

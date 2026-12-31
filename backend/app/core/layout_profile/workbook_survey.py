@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from threading import Event
 from typing import Literal
 
+from app.core.layout_profile.across import grid_matrix, time_row
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sections import looks_valued
 from app.core.layout_profile.sniff import (
@@ -84,6 +85,7 @@ class Candidate:
     header: tuple[str, ...]
     unit_cells: tuple[str, ...] | None
     groups: tuple[str, ...] | None
+    across: bool = False
 
     @property
     def data_start(self) -> int:
@@ -257,6 +259,30 @@ class SheetCells:
                 continue
             found.extend(block)
             row = max(candidate.last_row for candidate in block) + 1
+        if not found:
+            for top in range(min(HEADER_ROWS_SEARCHED, self.height)):
+                first = self.grid.rows[top]
+                left = time_row(first)
+                if left is None or not all(looks_valued(shown(v)) for v in first[left + 1 :]):
+                    continue
+                source = grid_matrix(self.grid, top)
+                if source:
+                    found.append(
+                        Candidate(
+                            top,
+                            1,
+                            False,
+                            source.left,
+                            self.width - 1,
+                            self.height - 1,
+                            True,
+                            source.header,
+                            None,
+                            None,
+                            True,
+                        )
+                    )
+                break
         return tuple(sorted(found, key=lambda candidate: candidate.header_row))
 
     def empty(self) -> bool:
@@ -312,7 +338,11 @@ class SheetSurvey:
     def signature(self) -> tuple[object, ...] | None:
         """Return what sheets of one layout share: the primary table's header and units."""
         table = self.primary
-        return None if table is None else (table.header_rows, table.header, table.unit_cells)
+        return (
+            None
+            if table is None
+            else (table.header_rows, table.header, table.unit_cells, table.across)
+        )
 
 
 def _unlikely(name: str, cells: SheetCells, candidates: tuple[Candidate, ...]) -> Unlikely | None:
@@ -352,10 +382,23 @@ class Survey:
         return sorted(found, key=lambda sheet: sheet.hidden)
 
     def default(self) -> SheetSurvey | None:
-        """Return the sheet to draft from: the first likely one with times, else with a table."""
+        """Return the sheet to draft from: prefer visible sheets with the most timed readings."""
         likely = self.likely()
         timed = [sheet for sheet in likely if sheet.primary and sheet.primary.timed]
         tabled = [sheet for sheet in self.sheets if sheet.primary]
+        if timed and any(s.primary and s.primary.across for s in timed):
+
+            def weight(sheet: SheetSurvey) -> tuple[bool, int]:
+                table = sheet.primary
+                assert table is not None
+                size = (
+                    table.right - table.left
+                    if table.across
+                    else table.last_row - table.data_start + 1
+                )
+                return not sheet.hidden, size
+
+            return max(timed, key=weight)
         return next(iter(timed or likely or tabled), None)
 
 

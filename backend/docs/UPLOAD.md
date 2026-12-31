@@ -126,6 +126,9 @@ The preview and confirmation routes are documented in OpenAPI under
   run when no titles or separate units rows intervene. A title in the first cell just
   above a header names that series. Untitled tables use their header row numbers.
   Check the proposed ranges, preview the first series, then assign series to runs.
+  If times run across the columns, confirm the time row above the named channels.
+  The selected readings show the original row and column of each cell. Each column
+  of times and measurements counts as one record row in the preview totals.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

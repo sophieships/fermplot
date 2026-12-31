@@ -57,6 +57,7 @@ class Header(GrammarModel):
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
 
+    across: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
     repeat: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @field_validator("find")
@@ -199,12 +200,7 @@ class TableLayout(GrammarModel):
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Return unread cells for the supplied series names.
-
-        With value labels, keep each requested value column and its time column readable,
-        including shared time columns. With a series key, still check the key, identifier,
-        and unread-row cells of other rows.
-        """
+        """Keep series keys, identifiers and unread-row labels readable outside the selection."""
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
             checked = {key, *self.positions("identifier")}
@@ -236,6 +232,16 @@ class LayoutProfile(TableLayout):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
+        if self.header.across is not None and (
+            self.header.repeat
+            or self.unread_rows
+            or self.blocks
+            or self.units == "row_below_header"
+            or self.target != "timeseries"
+            or self.positions("time") != [0]
+            or self.shape != "wide"
+        ):
+            raise ValueError("time across columns needs a single wide table starting with time")
         for where, cells in self._headers():
             if len(self.columns) != len(cells):
                 raise ValueError(

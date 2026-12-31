@@ -273,6 +273,11 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
       {table}
       <LayoutReviewCells
         sample={sample}
+        across={
+          typeof draft.fields['header.across'] === 'number'
+            ? draft.fields['header.across']
+            : undefined
+        }
         headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
         unreadRows={new Set(stale ? [] : current?.preview.accounting?.unread_row_numbers)}
@@ -293,7 +298,12 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
             question={question}
             header={header?.cells ?? []}
             answers={review.answers}
-            onAnswer={review.answer}
+            onAnswer={(key, id) => {
+              const target = question.options.find((option) => option.id === id)?.table;
+              if (target && id === 'down')
+                review.choose({ sheet: target.sheet ?? null, headerRow: target.header_row });
+              else review.answer(key, id);
+            }}
             spanOf={spanOf}
           />
         ))}

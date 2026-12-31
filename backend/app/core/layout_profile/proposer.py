@@ -11,7 +11,14 @@ from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.draft_rows import Filled
 from app.core.layout_profile.numbers import decimal_evidence, looks_measured
-from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
+from app.core.layout_profile.proposal import (
+    Cell,
+    Option,
+    Proposal,
+    Question,
+    QuestionKind,
+    across_question,
+)
 from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -418,21 +425,13 @@ class _Draft:
 
 
 def propose(data: bytes, header_row: int | None = None) -> Proposal:
-    """Return a draft grammar 1 profile for a delimited export, with what it leaves open.
-
-    Ask when more than one reading fits the decimal separator, time columns, shape,
-    constant columns or series key.
-
-    The one-based ``header_row``, when given, is the header in place of the row found.
-
-    Raises:
-        LayoutRefusal: ``layout_not_tabular`` when the bytes hold no table,
-            ``layout_header_row_out_of_range`` for a blank or missing ``header_row``, or
-            the executor's container refusal when they do not decode or tokenize.
-    """
+    """Draft the delimited table at the chosen one-based header row or the detected header."""
     return propose_sheet(read_sheet(data, header_row))
 
 
 def propose_sheet(sheet: Sheet) -> Proposal:
     """Return the draft ``propose`` gives for a table already read from a file's bytes."""
-    return _Draft(sheet).proposal()
+    draft = _Draft(sheet).proposal()
+    if sheet.across is not None:
+        return across_question(draft, sheet.across, getattr(sheet.container, "sheet", None))
+    return draft
