@@ -20,7 +20,7 @@ On a run’s **Events** tab, choose **Import events**. A scientist can select a 
 table or one Excel worksheet, choose the header row and select **Read columns**. After
 changing the sheet or header, read the columns again. Select a time column, an event label
 or notes column, and the time format. Use the run name column for a file covering several
-runs. Each name must match exactly one run in the active workspace. Otherwise, leave the
+runs. Each name must match one nonarchived run in the workspace. Otherwise, leave the
 run selector on **This run only**.
 
 The events layout profile uses the time column, the tag as the label and an optional
@@ -31,20 +31,25 @@ Select files up to 11 MiB with at most 5,000 nonblank rows. The API request limi
 16 MiB including Base64 encoding.
 
 - Timestamps with offsets keep their instant. Supply an IANA time zone for local clocks.
-  Ambiguous and nonexistent local times are skipped. Negative elapsed hours are allowed.
-  Elapsed events follow the run origin and can plot before the run has an absolute origin.
+  Choose day first or month first for local dates. A date that requires the opposite
+  order stops the entire import. Ambiguous and nonexistent local times are skipped.
+  Hour 0 is the start of the run. Negative hours are allowed. Elapsed events follow the
+  run origin and can plot before the run has an absolute origin.
 - Exact catalog names, codes and aliases are matched without regard to case or surrounding
   spaces. Edit the mapping in the preview. Unknown labels keep their text and start
-  unassigned. Inoculation, feed start, induction, production start and harvest changes
-  carry a calculation warning. Events at the same time keep file order.
+  unassigned. Every change carries a calculation warning because any event can anchor
+  a window. Events at the same time keep file order.
 - The filename and sheet identify a log within one run or, for a run name column, across
   the workspace. Give unrelated logs different filenames. Importing an unchanged log
   again adds no events. Revisions match repeated labels in order after matching exact
-  label and time pairs, then use row position for remaining corrections.
-- Check changes and removals before confirming. Manual events remain separate. Hand edits
-  and links to phases or samples are protected. Missing events are kept when rows were
-  skipped. Each imported event records the file hash, name, sheet and row. Keep the
-  original file because event imports do not store a copy of its bytes.
+  label and time pairs. Row position can match remaining corrections only for unprotected
+  events in files with no skipped rows.
+- Check changes and removals before confirming. Runs omitted from the file keep their
+  events. Hand edits and links to phases, samples and saved responses are protected.
+  A new row matching the kind and time of a manual event or another log keeps the
+  existing event. Invalid rows prevent removals. Empty notes alone do not.
+- Each imported event records the file hash, name, sheet and row. Keep the original file
+  because event imports do not store a copy of its bytes.
 
 The preview and confirmation routes are documented in OpenAPI under
 `/api/runs/{run_id}/event-import`. The event table API and the Events tab implement

@@ -172,7 +172,11 @@ describe('EventsTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Read columns' }));
     await userEvent.selectOptions(await screen.findByLabelText('Time column'), '0');
     await userEvent.selectOptions(screen.getByLabelText('Event label'), '1');
-    await userEvent.selectOptions(screen.getByLabelText('Time format'), '0');
+    const format = screen.getByLabelText('Time format');
+    await userEvent.selectOptions(format, 'Day first (DD/MM/YYYY or DD.MM.YYYY)');
+    expect(screen.getByLabelText('Time zone for local times')).toBeInTheDocument();
+    await userEvent.selectOptions(format, 'Elapsed hours');
+    expect(screen.getByText('Hour 0 is the start of the run.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Preview events' }));
     await userEvent.selectOptions(await screen.findByLabelText('Pump'), 'feed_start');
     expect(await screen.findByText('May affect calculations')).toBeInTheDocument();

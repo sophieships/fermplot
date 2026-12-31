@@ -45,9 +45,8 @@ const clocks: [string, Columns['clock']][] = [
   ['Elapsed days', { kind: 'elapsed', unit: 'd' }],
   ['Elapsed h:mm:ss', { kind: 'elapsed_hms' }],
   ['Excel or ISO date and time', { kind: 'timestamp', format: 'iso8601' }],
-  ['DD.MM.YYYY hh:mm:ss', { kind: 'timestamp', format: 'dd.mm.yyyy hh:mm:ss' }],
-  ['MM/DD/YYYY hh:mm', { kind: 'timestamp', format: 'mm/dd/yyyy hh:mm' }],
-  ['MM/DD/YYYY hh:mm:ss AM/PM', { kind: 'timestamp', format: 'mm/dd/yyyy hh:mm:ss am/pm' }],
+  ['Day first (DD/MM/YYYY or DD.MM.YYYY)', { kind: 'timestamp', format: 'day_first' }],
+  ['Month first (MM/DD/YYYY or MM.DD.YYYY)', { kind: 'timestamp', format: 'month_first' }],
 ];
 const selectClass = 'h-9 min-w-0 w-full rounded-md border border-input bg-background px-2 text-sm';
 
@@ -80,7 +79,7 @@ function ReviewTable({ changes }: { changes: Change[] }) {
       <TableBody className="max-sm:block">
         {changes.map((change) => (
           <TableRow
-            className="max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:py-2 max-sm:[&>td]:py-1"
+            className="max-sm:grid max-sm:grid-cols-[1fr_auto]"
             key={change.event_id ?? `new-${change.after?.source.row}`}
           >
             <TableCell className="break-all whitespace-normal">{change.run_name}</TableCell>
@@ -312,6 +311,11 @@ export default function EventImportDialog({
                       ))}
                     </select>
                   </Label>
+                  {(clock?.kind === 'elapsed' || clock?.kind === 'elapsed_hms') && (
+                    <div className="self-center text-sm text-muted-foreground sm:order-last">
+                      Hour 0 is the start of the run.
+                    </div>
+                  )}
                   {clock?.kind === 'timestamp' && (
                     <Label className="grid">
                       Time zone for local times
