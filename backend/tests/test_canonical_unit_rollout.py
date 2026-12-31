@@ -17,7 +17,6 @@ from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AssayResult,
     AuditLog,
-    DataSource,
     MeasurementChannel,
     MeasurementType,
     MetricRevision,
@@ -25,7 +24,6 @@ from app.models.domain import (
     Sample,
     TargetType,
     Unit,
-    UploadedFile,
 )
 from app.services.audit import stage_required_audit
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -390,47 +388,3 @@ def test_an_assay_whose_metric_has_no_species_refuses_the_plan(rollout_database)
     assert all(db.get_one(Run, row[0]).data_revision == 0 for row in ids)
     assert db.scalar(select(func.count()).select_from(MetricRevision)) == 0
     assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
-
-
-@pytest.mark.integration
-def test_legacy_corpus_unit_is_recovered_from_its_explicit_original_header(rollout_database):
-    db, plan, _metric_id, reported_id, canonical_id, ids = rollout_database
-    run_id, result_id, _sample_id, workspace_id = ids[0]
-    uploaded = UploadedFile(
-        id=uuid4(),
-        workspace_id=workspace_id,
-        filename="historical.csv",
-        file_size=100,
-        status="completed",
-    )
-    db.add(uploaded)
-    db.flush()
-    source = DataSource(
-        id=uuid4(),
-        workspace_id=workspace_id,
-        run_id=run_id,
-        uploaded_file_id=uploaded.id,
-        source_kind="timeseries",
-        source_type="csv_upload",
-        source_name="historical.csv",
-    )
-    db.add(source)
-    db.flush()
-    result = db.get_one(AssayResult, result_id)
-    result.unit_id = None
-    result.data_source_id = source.id
-    result.method = "synthetic_csv"
-    result.result_metadata = {"synthetic": True, "column_name": "Metric (rollout_mg/L)"}
-    db.commit()
-    report = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
-    db.commit()
-    db.refresh(result)
-    assert report["reported_units_recovered"] == 1
-    assert (result.unit_id, result.canonical_unit_id, result.canonical_value_numeric) == (
-        reported_id,
-        canonical_id,
-        1,
-    )
-    assert result.value_numeric == 1000
-    event = db.scalar(select(AuditLog).where(AuditLog.target_id == str(run_id)))
-    assert event.after_json["reported_units_recovered_from_headers"] == {"rollout_mg/L": 1}

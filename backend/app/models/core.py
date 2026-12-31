@@ -1211,7 +1211,7 @@ class Acquisition(Base):
         run_id: Owning run.
         source_kind: Native source pipeline (``timeseries`` or ``assay``).
         native_origin: Versioned description of the original coordinate frame.
-        identity_status: ``recorded`` or ``legacy_proven`` stream identity.
+        identity_status: How the stream identity is known: ``recorded``.
     """
 
     __tablename__ = "acquisitions"
@@ -1227,7 +1227,7 @@ class Acquisition(Base):
             "source_kind IN ('timeseries', 'assay')", name="chk_acquisitions_source_kind"
         ),
         CheckConstraint(
-            "identity_status IN ('recorded', 'legacy_proven')",
+            "identity_status = 'recorded'",
             name="chk_acquisitions_identity_status",
         ),
         CheckConstraint(

@@ -1701,14 +1701,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_audit_snapshots.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 43,
-        "endColumn": 49,
-        "lineCount": 1
-      }
-    ],
     "tests/test_auth_credential_failures.py": [
       {
         "rule": "missing-attribute",
@@ -4470,24 +4462,6 @@
       }
     ],
     "tests/test_queued_remap.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 22,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 33,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 22,
-        "endColumn": 39,
-        "lineCount": 1
-      },
       {
         "rule": "missing-attribute",
         "startColumn": 15,

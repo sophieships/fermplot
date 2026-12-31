@@ -499,17 +499,15 @@ export function ArtifactEvidence({
             />
           ))}
 
-      {choiceEvidence &&
-        (choiceEvidence.choices.length > 0 || choiceEvidence.choices_not_recorded > 0) && (
-          <ChoiceDetails
-            choices={choiceEvidence.choices.map(({ record, value_count }) => ({
-              ...record,
-              value_count,
-            }))}
-            register={register}
-            choicesNotRecorded={choiceEvidence.choices_not_recorded}
-          />
-        )}
+      {choiceEvidence && choiceEvidence.choices.length > 0 && (
+        <ChoiceDetails
+          choices={choiceEvidence.choices.map(({ record, value_count }) => ({
+            ...record,
+            value_count,
+          }))}
+          register={register}
+        />
+      )}
 
       {rendering.narrative ? (
         <section aria-label="Narrative" className="space-y-3 text-sm leading-relaxed">

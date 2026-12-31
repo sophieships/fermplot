@@ -359,7 +359,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
                     for choice in specification_choices(
                         spec,
                         authored,
-                        version_choices(db, previous) if previous is not None else (),
+                        version_choices(previous) if previous is not None else (),
                         metric_code=metric_code,
                     )
                 ],

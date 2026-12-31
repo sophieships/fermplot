@@ -16,7 +16,7 @@ from app.schemas.artifacts import (
     ResponseTableSpec,
     SeriesPayload,
     TimeseriesSpec,
-    read_stored_artifact_spec,
+    read_artifact_spec,
 )
 from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
 from app.services.artifact_markdown import inline_nodes
@@ -38,7 +38,7 @@ def supports_async_preparation(kind: str) -> bool:
 
 def definition_scope(spec: dict[str, object]) -> ArtifactScope:
     """Count what one stored definition names, for a listing to say what it covers."""
-    definition = read_stored_artifact_spec(spec)
+    definition = read_artifact_spec(spec)
     if isinstance(definition, MarkdownSpec):
         cited = {
             node.materialization_id

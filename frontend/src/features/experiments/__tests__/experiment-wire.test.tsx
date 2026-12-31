@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { ValidationError } from '@/lib/api/errors';
+import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
@@ -23,6 +24,7 @@ import {
   studyEtag,
   versioned,
 } from './api-fixtures';
+import { study } from './study-results-fixtures';
 
 const STUDY = '/api/experiments/{experiment_id}';
 const DUPLICATE = '/api/experiments/{experiment_id}/duplicate';
@@ -57,7 +59,14 @@ const snapshot: CompletionSnapshotDetail = {
   reason: 'Response definitions are not yet available.',
   digest: 'a'.repeat(64),
   created_at: experiment.created_at,
-  response_manifest: { schema_version: 1, availability: 'responses_unavailable', responses: [] },
+  response_manifest: {
+    schema_version: 3,
+    availability: 'prepared',
+    acknowledge_incomplete: true,
+    incomplete_reasons: ['no_response_definitions'],
+    matrix: PreparedStudySchema.parse(study({ responses: [], rows: [] })),
+    effects: [],
+  },
   effects_captures: [],
   scalar_pins: { pins: [], total: 0, limit: 50, offset: 0 },
   context: {

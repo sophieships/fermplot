@@ -59,10 +59,6 @@ class ExperimentAnalysisPlanRevision(Base):
             name="chk_analysis_plan_revision",
         ),
         CheckConstraint(
-            "(first_use_operation IS NOT DISTINCT FROM 'backfill') = (change_id IS NULL)",
-            name="chk_analysis_plan_change",
-        ),
-        CheckConstraint(
             "NOT correction OR (correction_evidence IS NOT NULL "
             "AND correction_evidence ~ '[^[:space:]]')",
             name="chk_analysis_plan_correction",
@@ -83,7 +79,7 @@ class ExperimentAnalysisPlanRevision(Base):
     convention_version_id: Mapped[UUID] = mapped_column(
         ForeignKey("analysis_convention_versions.id", ondelete="RESTRICT")
     )
-    has_control: Mapped[bool | None]
+    has_control: Mapped[bool]
     cause: Mapped[AnalysisPlanCause] = mapped_column(Text)
     first_use_operation: Mapped[str | None] = mapped_column(Text)
     after_results: Mapped[bool]
@@ -91,7 +87,7 @@ class ExperimentAnalysisPlanRevision(Base):
     correction: Mapped[bool]
     correction_evidence: Mapped[str | None] = mapped_column(Text)
     reason: Mapped[str | None] = mapped_column(Text)
-    change_id: Mapped[UUID | None]
+    change_id: Mapped[UUID]
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=text("CURRENT_TIMESTAMP")
     )

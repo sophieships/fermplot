@@ -50,6 +50,7 @@ function definition(overrides: Partial<ResponseDefinition> = {}): ResponseDefini
       id: 'ffffffff-1111-4222-8333-444444444444',
       version: 2,
       spec: spec(),
+      choices: [],
       spec_digest: 'a'.repeat(64),
       method: 'max:v1',
       metric_id: metric,
