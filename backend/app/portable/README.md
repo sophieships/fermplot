@@ -1,3 +1,8 @@
+# Send instrument files to the inbox
+
+[Watch an export folder](../../../docs/folder-watch.md) with Python alone or use `fp watch`
+with the base installation. This command sends files to the configured server.
+
 # Check an instrument export locally
 
 From the repository root, install the check extra with Python 3.12 or later.

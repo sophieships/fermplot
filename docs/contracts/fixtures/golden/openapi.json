@@ -6829,6 +6829,44 @@
             "format": "binary",
             "title": "File",
             "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "watch_path": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watch Path"
           }
         },
         "required": [
@@ -11328,7 +11366,8 @@
                 "artifacts:read",
                 "artifacts:draft",
                 "templates:read",
-                "export:read"
+                "export:read",
+                "files:stage"
               ],
               "type": "string"
             },
@@ -11485,7 +11524,8 @@
                 "artifacts:read",
                 "artifacts:draft",
                 "templates:read",
-                "export:read"
+                "export:read",
+                "files:stage"
               ],
               "type": "string"
             },
@@ -20700,6 +20740,138 @@
           "labels"
         ],
         "title": "ImportedSeriesRead",
+        "type": "object"
+      },
+      "ImportedVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "processing": {
+            "title": "Processing",
+            "type": "boolean"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "run_id",
+          "processing"
+        ],
+        "title": "ImportedVersion",
+        "type": "object"
+      },
+      "InboxReading": {
+        "additionalProperties": false,
+        "properties": {
+          "file_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "timeseries",
+                  "assay"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Kind"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout"
+          },
+          "path_id": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Path Id",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportedVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cedex_bio_ht",
+                  "vi_cell_xr",
+                  "nucleoview"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader"
+          },
+          "same_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestedSourceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cedex_bio_ht",
+                  "vi_cell_xr",
+                  "nucleoview"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folder",
+          "path_id",
+          "version",
+          "layout",
+          "file_kind",
+          "reader",
+          "suggestion"
+        ],
+        "title": "InboxReading",
         "type": "object"
       },
       "IngestedSourceRead": {
@@ -50154,6 +50326,16 @@
               }
             ]
           },
+          "inbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ingested_source": {
             "anyOf": [
               {
@@ -50612,6 +50794,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "inbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "layout_fingerprint": {
             "anyOf": [
@@ -111225,6 +111417,33 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "inbox",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Inbox",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "inbox_path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Inbox Path"
             }
           },
           {

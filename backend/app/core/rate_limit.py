@@ -63,7 +63,7 @@ def budget_identity(principal_id: UUID) -> str:
 
 
 def _request_budget_key(request: Request) -> str:
-    """Charge a request to its principal, so extra delegated credentials add no capacity."""
+    """Use the authenticated principal budget or the dedicated folder credential budget."""
     identity = getattr(request.state, "budget_identity", None)
     if identity is not None:
         return identity
