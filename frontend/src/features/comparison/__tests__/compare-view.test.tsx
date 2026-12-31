@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { makeQueryClient } from '@/lib/query-client';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
@@ -86,6 +87,14 @@ describe('CompareView', () => {
   it('offers a viewer no way to save the comparison as an artifact', async () => {
     await renderView(<CompareView />, undefined, 'viewer');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Save as artifact' })).not.toBeInTheDocument();
+  });
+
+  it('hides saving for a technician when the workspace only supports artifact reads', async () => {
+    api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+    const { queryClient } = await renderView(<CompareView />, undefined, 'technician');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(screen.queryByRole('button', { name: 'Save as artifact' })).not.toBeInTheDocument();
   });
 

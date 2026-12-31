@@ -5,6 +5,7 @@ import io
 from uuid import uuid4
 
 import pytest
+from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -162,7 +163,11 @@ def test_export_selection_paging_and_typed_formula_safe_csv(planning):
             client,
             source,
             "design-units",
-            {"units": [{"id": units[0]["id"], "label": "=SUM(A1:A2)"}]},
+            {
+                "units": [
+                    {"id": units[0]["id"], "label": "=SUM(A1:A2)", "whole_plot_label": "Batch 1"}
+                ]
+            },
         ).status_code
         == 200
     )
@@ -216,6 +221,18 @@ def test_export_selection_paging_and_typed_formula_safe_csv(planning):
     rows = list(csv.DictReader(io.StringIO(exported.text)))
     assert len(rows) == 2 and {row["condition_kind"] for row in rows} == {"planned", "recorded"}
     assert {row["value_numeric"] for row in rows} == {"-7.20", "-7.10"}
+    assert all(row["whole_plot_label"] == "Batch 1" for row in rows)
+    matrix_url = f"/api/experiments/{source}/export?representation=matrix"
+    matrix = client.get(matrix_url + "&format=csv")
+    assert list(csv.DictReader(io.StringIO(matrix.text)))[1]["whole_plot_label"] == "Batch 1"
+    workbook = client.get(matrix_url + "&format=xlsx")
+    assert workbook.status_code == 200, workbook.text
+    sheet = load_workbook(io.BytesIO(workbook.content))["Summary"]
+    headers, values = sheet.values
+    summary = dict(zip(headers, values, strict=True))
+    assert summary["Whole plot"] == "Batch 1"
+    assert summary["pH · planned"] == -7.2
+    assert summary["pH · recorded"] == -7.1
     assert all(row["unit_label"] == "'=SUM(A1:A2)" for row in rows)
     assert (
         next(row for row in rows if row["condition_kind"] == "recorded")["provenance"]
