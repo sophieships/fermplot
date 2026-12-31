@@ -2,6 +2,7 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { DatasetCitation } from '@/components/dataset-citation';
 import { LoadError } from '@/components/load-error';
+import { Notes } from '@/components/notes/notes';
 import { PageContainer } from '@/components/page-container';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
 import { RunDetailSkeleton, RunNotFound } from '@/features/runs/components/run-detail-states';
@@ -81,14 +82,16 @@ export default function RunDetailView() {
         <LoadError error={chartEvents.error} onRetry={() => void chartEvents.refetch()} />
       )}
 
-      <RunTabs
-        run={run}
-        activeTab={activeTab}
-        workspaceRole={workspaceRole}
-        onTabChange={selectTab}
-        events={chartEvents.data}
-        onRunDataChanged={refreshData}
-      />
+      <Notes subject="run" id={runId}>
+        <RunTabs
+          run={run}
+          activeTab={activeTab}
+          workspaceRole={workspaceRole}
+          onTabChange={selectTab}
+          events={chartEvents.data}
+          onRunDataChanged={refreshData}
+        />
+      </Notes>
     </PageContainer>
   );
 }
