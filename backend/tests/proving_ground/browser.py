@@ -1,131 +1,129 @@
-"""Run the production browser journey against empty, isolated lab workspaces."""
+"""Run each lab as the only member of an empty workspace."""
 
-import argparse
 import json
 import os
-import secrets
 import shutil
-import signal
-import socket
-import sys
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from app.db.test_database import apply_test_database_environment
+from sqlalchemy import select
+
 from app.db.test_processes import handle_shutdown, reap_detached_children
-from tests.proving_ground.manifest import LABS, OUTPUT, load
+from tests import browser_journey
+from tests.proving_ground.manifest import CEDEX, load
+from tests.proving_ground.score import report
 
 HERE = Path(__file__).resolve().parent
 
 
-def prepare(labs, password, scratch):
-    from app.db.bootstrap_admin import bootstrap_admin
+def brief(lab, folder):
+    catalog = lab.catalog()
+    return dict(
+        story=lab.story,
+        job=lab.job,
+        files=[str(folder / file) for file in lab.files],
+        analytes={key: catalog[label].label for key, label in CEDEX.items() if label in catalog},
+        requested=[
+            dict(
+                vessel=f"V{i + 1:02}",
+                metric=target.metric,
+                unit=target.unit,
+                label=catalog[target.metric].label,
+                code=catalog[target.metric].code,
+            )
+            for i in range(lab.vessels)
+            for target in lab.answers
+        ],
+    )
+
+
+def existing_workspace(slug):
     from app.db.database import SessionLocal
-    from app.db.seeds.runner import seed_metrics
+    from app.models.domain import Run, Workspace
 
     with SessionLocal() as db:
-        seed_metrics(db)
-    tasks = []
-    for index, name in enumerate(labs):
-        lab = load(OUTPUT / name)
-        slug = f"lab-{index + 1}"
-        email = f"{slug}@example.test"
-        with SessionLocal() as db:
-            bootstrap_admin(
-                db,
-                email=email,
-                password_provider=lambda: password,
-                workspace_slug=slug,
-                workspace_name=slug,
-                display_name=slug,
-                force_add=index > 0,
+        workspace = db.scalars(select(Workspace).where(Workspace.slug == slug)).one()
+        if db.scalar(select(Run.id).where(Run.workspace_id == workspace.id).limit(1)):
+            raise ValueError("Choose an empty workspace for a lab trial")
+        return str(workspace.id)
+
+
+def run(root, names, driver, agent):
+    external = bool(os.getenv("PROVING_URL") or os.getenv("PROVING_DATABASE_URL"))
+    if external:
+        if not all(
+            os.getenv(key)
+            for key in (
+                "PROVING_URL",
+                "PROVING_DATABASE_URL",
+                "PROVING_EMAIL",
+                "PROVING_PASSWORD",
+                "PROVING_WORKSPACE",
             )
-        folder = scratch / slug
-        folder.mkdir()
-        for file in lab.files:
-            shutil.copyfile(OUTPUT / name / "files" / file, folder / file)
-        tasks.append(
-            dict(
-                email=email,
-                output=str(OUTPUT / name),
-                brief=dict(
-                    story=lab.story, job=lab.job, files=[str(folder / file) for file in lab.files]
-                ),
+        ):
+            raise ValueError(
+                "Running installs need a URL, database URL, email, password and workspace"
             )
-        )
-    return tasks
-
-
-def run(shutdown, scratch, names, driver):
-    apply_test_database_environment()
-    if code := shutdown.run(["make", "--no-print-directory", "-C", "..", "test-db-migrate"]):
-        return code
-    password = secrets.token_urlsafe(32)
-    tasks = prepare(names, password, scratch)
-    with socket.socket() as frontend, socket.socket() as backend:
-        frontend.bind(("127.0.0.1", 0))
-        backend.bind(("127.0.0.1", 0))
-        web, api = str(frontend.getsockname()[1]), str(backend.getsockname()[1])
-    origin = f"http://127.0.0.1:{web}"
-    env = dict(
-        os.environ,
-        AUTH_MODE="jwt",
-        JWT_SECRET=secrets.token_urlsafe(48),
-        ENV="development",
-        ALLOWED_ORIGINS=origin,
-        DOCKER_ENV="false",
-        EMAIL_BACKEND="console",
-        UPLOAD_STORAGE_DIR=str(scratch / "uploads"),
-        BROWSER_JOURNEY_PASSWORD=password,
-        BROWSER_FRONTEND_PORT=web,
-        BROWSER_FRONTEND_ORIGIN=origin,
-        BROWSER_BACKEND_PORT=api,
-        BACKEND_URL=f"http://127.0.0.1:{api}",
-        LAB_TASKS=json.dumps(tasks),
-        LAB_DRIVER=driver.as_uri(),
-        LAB_SCRATCH=str(scratch),
-    )
-    with shutdown.background([sys.executable, "-m", "app.workers"], env=env):
-        code = shutdown.run(
-            [
-                "node",
-                "node_modules/@playwright/test/cli.js",
-                "test",
-                "--config",
-                str(HERE / "playwright.config.ts"),
-            ],
-            cwd=HERE.parents[2] / "frontend",
-            env=env,
-            grace=12,
-            interrupt=signal.SIGINT,
-            group_signals=(),
-        )
-    if code == 0:
-        from tests.proving_ground.score import report
-
-        report(OUTPUT, names)
-    return code
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    labs = [path.parent.name for path in sorted(LABS.glob("*/lab.toml"))]
-    parser.add_argument("--lab", choices=labs)
-    parser.add_argument("--driver", type=Path, default=HERE / "scripted.mjs")
-    args = parser.parse_args()
+        if len(names) != 1:
+            raise ValueError("Select one LAB for the empty workspace on the running install")
+        os.environ["DATABASE_URL"] = os.environ["PROVING_DATABASE_URL"]
+    elif not os.getenv("FERMPLOT_TEST_DATABASE_OWNER"):
+        raise RuntimeError("Run with make proving-ground")
     with (
         handle_shutdown() as shutdown,
-        TemporaryDirectory(prefix="fermplot-labs-") as scratch,
+        TemporaryDirectory(prefix="fermplot-labs-") as temp,
         reap_detached_children(),
     ):
-        code = run(
-            shutdown,
-            Path(scratch).resolve(),
-            [args.lab] if args.lab else labs,
-            args.driver.resolve(),
+        scratch = Path(temp).resolve()
+        tasks, units, workspaces = [], {}, {}
+        for index, name in enumerate(names):
+            output = root / name
+            if (output / "error.txt").exists():
+                continue
+            lab = load(output)
+            slug = os.environ["PROVING_WORKSPACE"] if external else f"lab-{index + 1}"
+            workspaces[name] = slug
+            folder = scratch / f"inputs-{index + 1}"
+            folder.mkdir()
+            for file in lab.files:
+                shutil.copyfile(output / "files" / file, folder / file)
+            units.update({m.code: m.unit for m in lab.catalog().values() if m.unit and m.code})
+            tasks.append(
+                dict(
+                    email=os.environ["PROVING_EMAIL"] if external else f"{slug}@example.test",
+                    workspace=existing_workspace(slug) if external else None,
+                    output=str(output),
+                    brief=brief(lab, folder),
+                )
+            )
+        config = HERE / "playwright.config.ts"
+        extra = dict(
+            LAB_TASKS=json.dumps(tasks), LAB_DRIVER=driver.as_uri(), LAB_SCRATCH=str(scratch)
         )
-    return shutdown.exit_status(code)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+        if agent:
+            extra.update(
+                LAB_AGENT=str(agent.resolve(strict=True)), LAB_DRIVER=(HERE / "agent.mjs").as_uri()
+            )
+        if not tasks:
+            code = 1
+        elif external:
+            env = dict(
+                os.environ,
+                **extra,
+                BACKEND_URL="",
+                BROWSER_FRONTEND_ORIGIN=os.environ["PROVING_URL"],
+                BROWSER_JOURNEY_PASSWORD=os.environ["PROVING_PASSWORD"],
+            )
+            code = browser_journey.playwright(shutdown, env, config)
+        else:
+            extra["RATE_LIMIT_LOGIN"] = f"{max(10, len(tasks))}/minute"
+            seed = partial(
+                browser_journey.seed_workspaces, workspaces=list(workspaces.values()), units=units
+            )
+            code = browser_journey.launch(shutdown, scratch, seed, config=config, extra=extra)
+        if shutdown.signum is None:
+            errors = report(root, names, workspaces)
+            if errors:
+                return 1
+        return shutdown.exit_status(code)

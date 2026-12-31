@@ -1,134 +1,258 @@
-"""Verify the browser's completed imports independently of the driver."""
+"""Compare completed generations with the lab, including what scientific reads withhold."""
 
+import re
 from collections import defaultdict
+from datetime import datetime
+from math import isclose
 
+from pydantic import Field
 from sqlalchemy import select
 
+from app.core import profiled_samples, profiled_table
+from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
+from app.core.layout_profile import MAX_RECORDS, execute, preview_samples
+from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     AssayResult,
     DataSource,
     IngestionJob,
-    MeasurementChannel,
     MeasurementType,
     MetricMapping,
+    Run,
     Sample,
     Unit,
     Workspace,
 )
 from app.models.source_file_splits import SourceFileSplitSeries
-from tests.proving_ground.generate import Point
-from tests.proving_ground.imports import Check, compare
-
-METRICS = {
-    "glucose": "Glucose",
-    "lactate_conc": "Lactate",
-    "acetate_conc": "Acetate",
-    "dry_cell_weight": "Dry Cell Weight",
-    "product_concentration": "Product Concentration",
-    "viability_percent": "Viability",
-    "viable_cell_density": "Viable Cell Density",
-    "ethanol_conc": "Ethanol",
-    "agitation": "Agitation",
-    "do": "DO",
-    "ph": "pH",
-    "feed_delivered": "Feed Delivered",
-    "vessel_volume": "Vessel Volume",
-    "o2_percent": "O2",
-    "co2_percent": "CO2",
-    "temperature": "Temperature",
-}
+from app.services.channel_fetch import EPOCH, NO_INSTANT, fetch_stored_channels
+from app.services.channel_series import point_reasons
+from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import run_assay_ineligibility_reason
+from scripts.synth_data.run_table import split_unit
+from tests.proving_ground.generate import START, Point, canonical
+from tests.proving_ground.imports import Check
+from tests.proving_ground.manifest import load
 
 
-def _channels(db, job_id, vessel):
-    query = (
-        select(MeasurementChannel, MeasurementType.code, Unit.symbol)
-        .outerjoin(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
-        .outerjoin(Unit, Unit.id == MeasurementChannel.source_unit_id)
-        .where(MeasurementChannel.ingestion_job_id == job_id)
-    )
-    for channel, code, unit in db.execute(query):
-        values = channel.source_value if channel.source_value is not None else channel.value
-        for i, row in enumerate(channel.row_index):
-            instant = channel.ts_utc[i] if channel.ts_utc else None
+class Stored(Check):
+    withheld: dict[str, int] = Field(default_factory=dict)
+    runs: dict[str, str] = Field(default_factory=dict)
+    problems: list[str] = Field(default_factory=list)
+    unread: list[str] = Field(default_factory=list)
+    lost_samples: list[str] = Field(default_factory=list)
+    harvest: list[Point] = Field(default_factory=list)
+
+
+def _channels(rows, vessel, labels, fingerprints, check, source, absolute):
+    # Plain CSV numbers data records. Profiled tables number the whole sheet.
+    offset = 2 if source.parser_version == CSVProcessor.parser_version else 1
+    for stored in rows:
+        channel = stored.channel
+        reasons = point_reasons(stored, fingerprints)
+        for i, row in enumerate(stored.row_index):
+            if reason := reasons[i]:
+                check.withheld[reason] = check.withheld.get(reason, 0) + 1
+            elif CHANNEL_QUALITY_CODES[stored.quality[i]] not in DEFAULT_QUALITY_FILTER:
+                check.withheld["quality"] = check.withheld.get("quality", 0) + 1
+            if absolute and (
+                channel.time_source == "projected" or stored.instants[i] == NO_INSTANT
+            ):
+                check.problems.append(f"Missing timestamp at row {row + offset}")
+            elif channel.time_source != "projected" and stored.instants[i] != NO_INSTANT:
+                micros = (START - EPOCH).total_seconds() * 1e6 + stored.time_hours[i] * 3.6e9
+                if abs(micros - stored.instants[i]) > 1:
+                    check.problems.append(f"Timestamp mismatch at row {row + offset}")
             yield Point(
-                row=row + 1,
+                row=int(row) + offset,
                 column=0,
                 vessel=vessel,
-                metric=METRICS.get(code, code or channel.column_name),
-                unit=unit or channel.unit_symbol,
-                value=values[i],
-                time=instant.isoformat() if instant else channel.time_hours[i],
+                metric=labels.get(stored.metric_code, stored.metric_code),
+                unit=stored.unit,
+                value=float(stored.value[i]),
+                time=float(stored.time_hours[i]),
             )
 
 
-def _assays(db, job_id, vessel):
+def _assays(db, job, vessel, labels, fingerprints, check, source, clocks):
+    reason = run_assay_ineligibility_reason(
+        AssayResult, MeasurementType, unit_fingerprints=fingerprints
+    )
     query = (
-        select(AssayResult, Sample, MeasurementType.code, Unit.symbol)
+        select(AssayResult, Sample, MeasurementType.code, Unit.symbol, reason)
         .join(Sample, Sample.id == AssayResult.sample_id)
         .join(MeasurementType, MeasurementType.id == AssayResult.measurement_type_id)
-        .outerjoin(Unit, Unit.id == AssayResult.unit_id)
-        .where(AssayResult.ingestion_job_id == job_id)
+        .outerjoin(Unit, Unit.id == AssayResult.canonical_unit_id)
+        .where(AssayResult.ingestion_job_id == job.id)
     )
-    for result, sample, code, unit in db.execute(query):
-        metadata = result.result_metadata
-        draw = (
-            sample.sample_ts_utc.isoformat() if sample.sample_ts_utc else sample.sample_time_hours
-        )
+    for result, sample, code, unit, excluded in db.execute(query):
+        if result.run_id != source.run_id or sample.run_id != source.run_id:
+            check.problems.append(f"Wrong run for {sample.sample_code}")
+        row = result.result_metadata["source_row_number"]
+        if row in clocks:
+            measured = result.result_metadata.get("measured_at")
+            instant = datetime.fromisoformat(measured) if measured else sample.sample_ts_utc
+            if instant != clocks[row]:
+                check.problems.append(f"Timestamp mismatch at row {row}")
+        if sample.sample_time_hours is None:
+            excluded = "missing_draw_time"
+        elif result.quality not in DEFAULT_QUALITY_FILTER:
+            excluded = "quality"
+        if excluded:
+            check.withheld[excluded] = check.withheld.get(excluded, 0) + 1
         yield Point(
-            row=metadata["source_row_number"],
+            row=row,
             column=0,
             vessel=vessel,
-            metric=METRICS.get(code, code),
+            metric=labels.get(code, code),
             sample=sample.sample_code,
             unit=unit,
-            time=metadata.get("measured_at", draw),
-            value=result.value_numeric,
+            time=sample.sample_time_hours,
+            value=result.canonical_value_numeric,
         )
+
+
+def _accounting(source, data):
+    if source.parser_version not in (
+        profiled_table.PARSER_VERSION,
+        profiled_samples.PARSER_VERSION,
+    ):
+        return [], None
+    profile = profiled_table.StoredTable.model_validate_json(source.interpretation_options)
+    if not profile.unread_rows:
+        return [], profile.series
+    zone = source.interpretation_timezone
+    read = (
+        preview_samples(data, profile, zone, limit=MAX_RECORDS)
+        if profile.target == "samples"
+        else execute(data, profile, timezone=zone)
+    )
+    accounting = read["metadata"]["accounting"]
+    sheet = accounting.get("sheet")
+    prefix = f"{sheet}!" if sheet else ""
+    return [prefix + str(row) for row in accounting["unread_row_numbers"]], profile.series
+
+
+def _expected(point, source, draws):
+    unit, value = canonical(point, source)
+    time = point.time
+    if source.kind == "cedex":
+        time = draws[point.sample]
+    elif isinstance(time, str):
+        time = (datetime.fromisoformat(time) - START).total_seconds() / 3600
+    return point.model_copy(update=dict(time=time, unit=unit, value=value, column=0))
+
+
+def _compare(check, expected, actual, unresolved, duration):
+    check.read = len(actual)
+    missing, unexpected = [], []
+    by_cell = defaultdict(list)
+    for point in actual:
+        by_cell[point.vessel, point.row, point.metric].append(point)
+        if point.time == duration:
+            check.harvest.append(point)
+    lost = {p.sample for p in expected if p.sample} - {p.sample for p in actual}
+    for want in expected:
+        candidates = by_cell[want.vessel, want.row, want.metric]
+        for got in candidates:
+            if (
+                got.unit == want.unit
+                and got.sample in (None, want.sample)
+                and (
+                    (got.time is None and "missing_draw_time" in check.withheld)
+                    or (
+                        got.time is not None
+                        and isclose(got.time, want.time, abs_tol=1e-10, rel_tol=0)
+                    )
+                )
+                and got.value is not None
+                and isclose(got.value, want.value, abs_tol=1e-12, rel_tol=1e-13)
+            ):
+                candidates.remove(got)
+                break
+        else:
+            missing.append(want)
+    for points in by_cell.values():
+        unexpected.extend(points)
+    check.lost_samples = sorted(lost)
+    check.missing, check.unexpected = len(missing), len(unexpected)
+    check.first_missing, check.first_unexpected = (
+        next(iter(missing), None),
+        next(iter(unexpected), None),
+    )
+    if check.problems or unexpected:
+        check.status = "silently wrong import"
+    elif missing and all((p.vessel, p.metric) in unresolved for p in missing):
+        check.status = "unresolved columns"
+        check.unread_columns = sorted({p.metric for p in missing})
+    elif missing:
+        check.status = "silently wrong import"
+    elif check.withheld:
+        check.status = "withheld"
+    elif lost:
+        check.status = "lost sample IDs"
 
 
 def stored(db, slug, folder, truth):
+    lab = load(folder)
+    labels = {m.code: label for label, m in lab.catalog().items() if m.code}
+    workspace = db.scalars(select(Workspace.id).where(Workspace.slug == slug)).one()
     query = (
-        select(DataSource, IngestionJob, SourceFileSplitSeries.series)
-        .join(Workspace, Workspace.id == DataSource.workspace_id)
+        select(DataSource, IngestionJob, SourceFileSplitSeries.series, Run.name)
+        .join(Run, Run.id == DataSource.run_id)
         .join(IngestionJob, IngestionJob.data_source_id == DataSource.id)
         .outerjoin(SourceFileSplitSeries, SourceFileSplitSeries.data_source_id == DataSource.id)
-        .where(Workspace.slug == slug, IngestionJob.status != "superseded")
+        .where(DataSource.workspace_id == workspace, IngestionJob.status != "superseded")
     )
-    sources = defaultdict(list)
-    for source, job, series in db.execute(query):
-        sources[source.checksum].append((source, job, series or "V01"))
-    results = {}
-    for file, expected in truth.readings.items():
-        entries = sources[sha256_hex((folder / "files" / file).read_bytes())]
-        statuses = {job.status for _, job, _ in entries}
+    sources, channels = defaultdict(list), defaultdict(list)
+    runs = set()
+    for source, job, series, name in db.execute(query):
+        sources[source.checksum].append((source, job, series, name))
+        runs.add(source.run_id)
+    fingerprints = unit_evidence_fingerprints(db)
+    for row in fetch_stored_channels(db, workspace, run_ids=list(runs), include_source_value=False):
+        channels[row.channel.ingestion_job_id].append(row)
+    results, by_vessel, by_run = {}, {}, {}
+    for file, points in truth.readings.items():
+        data = (folder / "files" / file).read_bytes()
+        entries = sources[sha256_hex(data)]
+        statuses = {job.status for _, job, _, _ in entries}
+        check = results[file] = Stored(status="read", expected=len(points))
         if statuses != {"completed"}:
-            results[file] = Check(
-                status=", ".join(sorted(statuses)) or "not imported", expected=len(expected)
-            )
+            check.status = ", ".join(sorted(statuses)) or "not imported"
             continue
-        actual = []
-        unresolved = set()
-        for source, job, vessel in entries:
+        clocks = {p.row: datetime.fromisoformat(p.time) for p in points if isinstance(p.time, str)}
+        actual, unresolved = [], set()
+        for source, job, series, name in entries:
+            unread, selected = _accounting(source, data)
+            check.unread.extend(unread)
+            vessel = series or (selected.select if selected else "V01")
+            run = str(source.run_id)
+            if (
+                by_vessel.setdefault(vessel, run) != run
+                or by_run.setdefault(run, vessel) != vessel
+                or (series and selected and series != selected.select)
+                or any(v != vessel for v in re.findall(r"\bV\d+\b", name))
+            ):
+                check.problems.append(f"Wrong run for {vessel} in {name}")
+            check.runs[vessel] = run
             if source.source_kind == "assay":
-                actual.extend(_assays(db, job.id, vessel))
+                actual.extend(_assays(db, job, vessel, labels, fingerprints, check, source, clocks))
             else:
-                actual.extend(_channels(db, job.id, vessel))
-                unresolved.update(
-                    db.scalars(
-                        select(MetricMapping.column_name).where(
-                            MetricMapping.data_source_id == source.id,
-                            MetricMapping.measurement_type_id.is_(None),
-                        )
+                rows = channels[job.id]
+                if any(r.channel.run_id != source.run_id for r in rows):
+                    check.problems.append(f"Channel in wrong run for {vessel}")
+                actual.extend(
+                    _channels(rows, vessel, labels, fingerprints, check, source, bool(clocks))
+                )
+                columns = db.scalars(
+                    select(MetricMapping.column_name).where(
+                        MetricMapping.data_source_id == source.id,
+                        MetricMapping.measurement_type_id.is_(None),
                     )
                 )
-        # Stored channels identify source rows and metrics, without a column ordinal.
-        updates = {"column": 0}
-        if entries[0][0].source_kind != "assay":
-            updates["sample"] = None
-        check = compare([p.model_copy(update=updates) for p in expected], actual)
-        if unresolved and check.missing and not check.unexpected:
-            check.status = "unresolved columns"
-            check.unread_columns = sorted(unresolved)
-        results[file] = check
+                unresolved.update((vessel, split_unit(c.split(" / ")[-1])[0]) for c in columns)
+        expected = [_expected(p, lab.files[file], truth.draws) for p in points]
+        _compare(check, expected, actual, unresolved, lab.duration_h)
     return results

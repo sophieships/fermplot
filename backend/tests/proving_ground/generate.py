@@ -11,15 +11,15 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
+from pydantic import Field
 
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.core import reporting_grid_rows
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.run_table import split_unit
-from tests.proving_ground.manifest import Lab, Model, Omission, Source, Target, load
+from tests.proving_ground.manifest import CEDEX, Lab, Model, Omission, Source, Target, load
 
 START = datetime(2025, 3, 17, 8, tzinfo=UTC)
-CEDEX = {"GLC3B": "Glucose", "LAC2B": "Lactate"}
 type Row = dict[str, float]
 
 
@@ -50,6 +50,7 @@ class Truth(Model):
     answers: list[Answer]
     left_out: list[Omission]
     readings: dict[str, list[Point]]
+    draws: dict[str, float] = Field(default_factory=dict)
 
 
 def simulate(lab: Lab, offset: int) -> Run:
@@ -113,7 +114,7 @@ def _table(path: Path, source: Source, runs: dict[str, Run], omitted: list[Omiss
     if sampled:
         columns.append("Sample ID")
     first = len(columns) + 1
-    columns.extend(source.columns)
+    columns.extend(source.reported)
     header = list(columns)
     rows = []
     if "merged_header" in faults:
@@ -159,8 +160,10 @@ def _table(path: Path, source: Source, runs: dict[str, Run], omitted: list[Omiss
             if sampled:
                 cells.append(code)
             for col, name in enumerate(source.columns, first):
-                metric, unit = split_unit(name)
+                metric, unit = split_unit(columns[col - 1])
                 value = round(reading[name], 3)
+                if name in source.report_mg_l:
+                    value = round(value * 1000)
                 r, c = position(len(rows) + 1, col)
                 if vessel == "V01" and index == 1 and col == first and "comment" in faults:
                     skip("comment", col)
@@ -255,6 +258,13 @@ def _cedex(path: Path, run: Run) -> list[Point]:
     return points
 
 
+def canonical(point: Point, source: Source):
+    if f"{point.metric} (g/L)" in source.report_mg_l:
+        assert point.value is not None
+        return "g/L", point.value / 1000
+    return point.unit, point.value
+
+
 def generate(folder: Path, destination: Path) -> Truth:
     lab = load(folder)
     runs = {f"V{i + 1:02}": simulate(lab, i) for i in range(lab.vessels)}
@@ -285,9 +295,8 @@ def generate(folder: Path, destination: Path) -> Truth:
         if not any(
             point.metric == answer.metric
             and point.vessel == answer.vessel
-            and point.unit == answer.unit
-            and point.value == round(answer.value, 3)
-            for points in readings.values()
+            and canonical(point, lab.files[file]) == (answer.unit, round(answer.value, 3))
+            for file, points in readings.items()
             for point in points
         ):
             raise ValueError(f"No reading for {answer.vessel} {answer.metric} at harvest")
@@ -295,7 +304,12 @@ def generate(folder: Path, destination: Path) -> Truth:
             raise ValueError(f"Tolerance below instrument precision for {answer.metric}")
     if set(omitted) != set(lab.left_out) or len(omitted) != len(lab.left_out):
         raise ValueError(f"Check left_out against the generated omissions: {omitted}")
-    truth = Truth(answers=answers, left_out=omitted, readings=readings)
+    draws = {
+        f"{vessel}-S{i:02}": row["Time (h)"]
+        for vessel, run in runs.items()
+        for i, row in enumerate(run.samples, 1)
+    }
+    truth = Truth(answers=answers, left_out=omitted, readings=readings, draws=draws)
     (destination / "lab.toml").write_bytes((folder / "lab.toml").read_bytes())
     (destination / "truth.json").write_text(truth.model_dump_json(indent=2))
     (destination / "process.json").write_text(

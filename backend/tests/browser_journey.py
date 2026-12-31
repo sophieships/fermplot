@@ -6,6 +6,7 @@ import secrets
 import signal
 import socket
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -23,16 +24,24 @@ def run() -> int:
         TemporaryDirectory(prefix="fermplot-browser-") as scratch,
         reap_detached_children(),
     ):
-        returncode = _run(shutdown, Path(scratch))
+        returncode = launch(shutdown, Path(scratch), _bootstrap)
     return shutdown.exit_status(returncode)
 
 
-def _run(shutdown: Shutdown, scratch: Path) -> int:
+def launch(
+    shutdown: Shutdown,
+    scratch: Path,
+    bootstrap: Callable[[str], None],
+    *,
+    config: Path | None = None,
+    extra: dict[str, str] | None = None,
+) -> int:
+    """Migrate a guarded checkout and supervise the worker and browser servers."""
     apply_test_database_environment()
     if returncode := shutdown.run(["make", "--no-print-directory", "-C", "..", "test-db-migrate"]):
         return returncode
     password = secrets.token_urlsafe(32)
-    _bootstrap(password)
+    bootstrap(password)
     if shutdown.signum is not None:
         return shutdown.exit_status(0)
 
@@ -61,27 +70,44 @@ def _run(shutdown: Shutdown, scratch: Path) -> int:
         BROWSER_BACKEND_PORT=backend_port,
         BACKEND_URL=f"http://127.0.0.1:{backend_port}",
     )
+    if extra:
+        env.update(extra)
     with shutdown.background([sys.executable, "-m", "app.workers"], env=env):
-        # Only SIGINT asks Playwright to tear down its detached web servers.
-        return shutdown.run(
-            ["node", "node_modules/@playwright/test/cli.js", "test"],
-            cwd=Path(__file__).resolve().parents[2] / "frontend",
-            env=env,
-            grace=12,
-            interrupt=signal.SIGINT,
-            group_signals=(),
-        )
+        return playwright(shutdown, env, config)
+
+
+def playwright(shutdown: Shutdown, env: dict[str, str], config: Path | None) -> int:
+    # Only SIGINT asks Playwright to tear down its detached web servers.
+    args = ["--config", str(config)] if config else []
+    return shutdown.run(
+        ["node", "node_modules/@playwright/test/cli.js", "test", *args],
+        cwd=Path(__file__).resolve().parents[2] / "frontend",
+        env=env,
+        grace=12,
+        interrupt=signal.SIGINT,
+        group_signals=(),
+    )
 
 
 def _bootstrap(password: str) -> None:
+    seed_workspaces(
+        password,
+        ("browser-journey", "browser-journey-other"),
+        {"product_concentration": "g/L", "temperature": "C"},
+    )
+
+
+def seed_workspaces(password: str, workspaces: Sequence[str], units: dict[str, str]) -> None:
     from app.db.database import SessionLocal
     from app.db.seeds.runner import seed_metrics
+    from app.models.domain import Unit
     from tests.unit_resolution_support import adopt_default_units
 
     with SessionLocal() as db:
         seed_metrics(db)
-    adopt_default_units({"product_concentration": "g/L", "temperature": "C"})
-    for index, workspace in enumerate(("browser-journey", "browser-journey-other")):
+        symbols = {u.symbol for u in db.query(Unit)}
+    adopt_default_units({code: unit for code, unit in units.items() if unit in symbols})
+    for index, workspace in enumerate(workspaces):
         with SessionLocal() as db:
             bootstrap_admin(
                 db,

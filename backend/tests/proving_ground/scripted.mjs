@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { readFile } from 'node:fs/promises';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
@@ -12,34 +12,52 @@ async function metric(page, label, name) {
     .click();
 }
 
-async function ingest(page) {
+async function ingest(page, runs) {
   const outcome = page
     .getByRole('status')
     .filter({ hasText: 'Ingestion complete' })
-    .or(page.getByRole('alert'));
-  await outcome.first().waitFor({ timeout: 45_000 });
-  const text = await outcome.first().innerText();
-  return text.startsWith('Ingestion complete') ? 'Ingestion complete' : text;
+    .or(page.getByRole('alert'))
+    .first();
+  await outcome.waitFor({ timeout: 45_000 });
+  if (!(await outcome.innerText()).startsWith('Ingestion complete')) return outcome.innerText();
+  runs.set(await outcome.getByRole('link', { name: 'View run' }).getAttribute('href'), 'V01');
+  return 'Ingestion complete';
 }
 
-async function collect(readings, vessel, job, answers) {
-  for (const row of await readings.locator('tbody tr').all()) {
-    const label = (await row.locator('td').first().innerText())
-      .split('\n')[0]
-      .split(' / ')
-      .pop()
-      .replace(/ \([^)]+\)$/, '');
-    const requested = label === 'Product Concentration' && /protein concentration/i.test(job);
-    if (!requested && !job.toLowerCase().includes(label.toLowerCase())) continue;
-    const last = await row.locator('td').last().locator('span').first().innerText();
-    const [number, unit] = last.split(' ');
-    if (unit && Number.isFinite(Number(number))) {
-      answers.push({ vessel, metric: label, value: Number(number), unit });
+async function readRun(page, href, vessel, requested, answers, capture) {
+  const targets = requested.filter((r) => r.vessel === vessel);
+  const url = new URL(href, page.url());
+  url.searchParams.set('tab', 'data');
+  url.searchParams.set('metrics', targets.map((r) => r.code).join(','));
+  await page.goto(url.href);
+  await page.getByRole('tab', { name: 'Data', exact: true }).click();
+  const plots = page.getByRole('button', { name: / panel menu$/ });
+  await plots
+    .or(page.getByTestId('run-data-empty-state'))
+    .or(page.getByTestId('no-metrics-empty-state'))
+    .or(page.getByRole('alert'))
+    .first()
+    .waitFor();
+  let found = false;
+  for (const { metric, label } of targets) {
+    const menu = button(page, label + ' panel menu');
+    if (!(await menu.isVisible())) continue;
+    await menu.click();
+    await page.getByRole('menuitem', { name: 'View as table' }).click();
+    const sheet = page.getByTestId('metric-table-sheet');
+    await sheet.locator('tbody tr').last().scrollIntoViewIfNeeded();
+    const reading = await capture(vessel + ' · ' + label);
+    if (reading) {
+      found = true;
+      answers.push({ vessel, metric, unit: reading.unit, value: reading.value });
     }
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'hidden' });
   }
+  if (!found) await capture(vessel + ' · Requested measurements unavailable');
 }
 
-async function review(page, questions, answers, job, capture) {
+async function review(page, questions, runs, friction, capture) {
   await page.getByLabel('Read file as').selectOption('layout');
   await button(page, 'Review layout').click();
   const review = page.getByRole('region', { name: 'Review the layout' });
@@ -69,6 +87,7 @@ async function review(page, questions, answers, job, capture) {
     const header = review.getByRole('spinbutton', { name: 'Header row' });
     await header.fill(String(Number(await header.inputValue()) + 1));
     await button(page, 'Apply').click();
+    friction.push('Moved the header to row ' + (await header.inputValue()));
     await review.getByRole('cell', { name: 'Preamble', exact: true }).waitFor();
     if (await vessels.count()) {
       questions.push('Series');
@@ -80,83 +99,65 @@ async function review(page, questions, answers, job, capture) {
   if (await alert.count()) return alert.first().innerText();
   const split = button(page, 'Split into runs');
   if (await split.isVisible()) {
-    let retryAfter;
-    page.on('response', (response) => {
-      if (response.status() === 429 && response.url().endsWith('/preview')) {
-        retryAfter = Number(response.headers()['retry-after']);
-      }
-    });
-    for (const radio of await vessels.all()) {
-      const vessel = (await radio.locator('..').innerText()).match(/Vessel = (V\d+)/)[1];
-      if (!(await radio.isChecked())) {
-        await Promise.all([
-          page.waitForResponse((response) => response.url().endsWith('/preview')),
-          radio.check(),
-        ]);
-        const retry = button(page, 'Retry');
-        await readings.or(retry).first().waitFor();
-        if (await retry.isVisible()) {
-          if (!retryAfter) return review.innerText();
-          await capture(vessel + ' — Too many requests. Try again shortly.');
-          await delay(retryAfter * 1000);
-          retryAfter = undefined;
-          await retry.click();
-          await readings.waitFor();
-        }
-      }
-      await collect(readings, vessel, job, answers);
-    }
-    await capture('Reviewed the final vessel');
     await split.click();
     await button(page, 'New run for each empty row').click();
     await page.getByRole('button', { name: /^Split into \d+ runs$/ }).click();
     const outcomes = page.getByRole('table', { name: 'Series outcomes' });
-    await outcomes.waitFor();
+    await outcomes.or(alert).first().waitFor();
+    if (!(await outcomes.isVisible())) return alert.first().innerText();
     await page.getByText(/series still ingesting/).waitFor({ state: 'hidden', timeout: 120_000 });
+    for (const row of await outcomes.locator('tbody tr').all()) {
+      if (await row.getByText('Completed', { exact: true }).count()) {
+        runs.set(
+          await row.getByRole('link').getAttribute('href'),
+          await row.locator('td').first().innerText()
+        );
+      }
+    }
     return (await outcomes.innerText()).includes('Failed') ? 'Failed series' : 'Split complete';
   }
-  await collect(readings, 'V01', job, answers);
   const approve = button(page, 'Approve');
   if (!(await approve.isEnabled())) return page.locator('#layout-review-reason').innerText();
   await capture('Reviewed ' + (await review.getByLabel('Profile name').inputValue()));
   await approve.click();
-  return ingest(page);
+  return ingest(page, runs);
 }
 
-export default async function drive({ files, job }, page, capture) {
-  page.setDefaultTimeout(12_000);
-  const answers = [],
+export default async function drive({ files, requested, analytes }, page, capture) {
+  page.setDefaultTimeout(15_000);
+  const runs = new Map(),
+    answers = [],
     questions = [],
-    stops = [];
+    stops = [],
+    friction = [];
   for (const path of files) {
     const file = basename(path);
-    if (/notes\.txt$/i.test(file)) continue;
+    const analyzer = file.endsWith('.txt') && (await readFile(path, 'utf8')).includes('#ARC-FILE#');
+    if (file.endsWith('.txt') && !analyzer) continue;
     await page.goto('/upload');
     await page.locator('#file-browse-input').setInputFiles(path);
     await page.getByLabel('Data timezone').selectOption('UTC');
     let message;
-    try {
-      if (/bio ht/i.test(file)) {
-        await page.getByLabel('Read file as').selectOption('cedex_bio_ht');
-        for (const [key, name] of [
-          ['GLC3B', 'Glucose concentration'],
-          ['LAC2B', 'Lactate concentration'],
-        ]) {
-          questions.push('Metric for ' + key);
-          await metric(page, key, name);
-        }
-        await button(page, 'Upload').click();
-        message = await ingest(page);
-      } else {
-        message = await review(page, questions, answers, job, capture);
+    if (analyzer) {
+      await page.getByLabel('Read file as').selectOption('cedex_bio_ht');
+      for (const [test, label] of Object.entries(analytes)) {
+        questions.push('Metric for ' + test);
+        await metric(page, test, label);
       }
-    } catch (error) {
-      if (error.name !== 'TimeoutError') throw error;
-      message = 'Script timeout: ' + error.message.split('\n')[0];
+      if (runs.size === 1) {
+        const [href] = runs.keys();
+        const run = new URL(href, page.url()).pathname.split('/').pop();
+        await page.getByLabel('Add to run').selectOption(run);
+      }
+      await button(page, 'Upload').click();
+      message = await ingest(page, runs);
+    } else {
+      message = await review(page, questions, runs, friction, capture);
     }
     await capture(file + ' — ' + message);
     if (!['Ingestion complete', 'Split complete'].includes(message))
       stops.push(file + ' — ' + message);
   }
-  return { answers, questions, left_out: [], stuck: stops.join('\n') || null };
+  for (const [href, vessel] of runs) await readRun(page, href, vessel, requested, answers, capture);
+  return { answers, questions, friction, stuck: stops.join('\n') || null };
 }

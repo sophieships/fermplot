@@ -1,11 +1,15 @@
 import tomllib
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveFloat, model_validator
 
+from scripts.synth_data.run_table import split_unit
+
 LABS = Path(__file__).with_name("labs")
 OUTPUT = LABS.parents[2] / "generated-data" / "proving-ground"
+CEDEX = {"GLC3B": "Glucose", "LAC2B": "Lactate"}
 Text = Annotated[str, Field(min_length=1)]
 Fault = Literal[
     "decimal_comma",
@@ -27,13 +31,25 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
 
 
+def trial_folder() -> Path:
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    return Path(mkdtemp(prefix="trial-", dir=OUTPUT))
+
+
 class Source(Model):
     kind: Literal["controller", "offline", "hplc", "cedex", "notes"]
     columns: list[Text] = []
     faults: set[Fault] = set()
+    report_mg_l: set[Text] = set()
+
+    @property
+    def reported(self) -> list[str]:
+        return [c.replace("(g/L)", "(mg/L)") if c in self.report_mg_l else c for c in self.columns]
 
     @model_validator(mode="after")
     def check_format(self) -> Self:
+        if any(c not in self.columns or not c.endswith(" (g/L)") for c in self.report_mg_l):
+            raise ValueError("report_mg_l requires a listed g/L column")
         if self.kind in {"notes", "cedex"}:
             if self.columns or self.faults:
                 raise ValueError("Notes and Cedex have fixed formats")
@@ -84,6 +100,39 @@ class Lab(Model):
     files: dict[Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]*$")], Source]
     answers: list[Target] = Field(min_length=1)
     left_out: list[Omission]
+    metrics: dict[Text, Text] = Field(default_factory=dict)
+
+    def catalog(self) -> dict[str, "Metric"]:
+        """Bind the recipe's source labels to catalog identities before any file is read."""
+        from app.db.seeds.metrics import get_metrics
+
+        seeds = {m["code"]: m for m in get_metrics()}
+        aliases = {}
+        for code, metric in seeds.items():
+            for alias in [metric["name"], code, *metric["alternative_names"]]:
+                aliases.setdefault(alias.casefold(), set()).add(code)
+        catalog = {}
+        for file in self.files.values():
+            columns = (
+                [f"{label} (g/L)" for label in CEDEX.values()]
+                if file.kind == "cedex"
+                else file.columns
+            )
+            for col in columns:
+                label, unit = split_unit(col)
+                code = self.metrics.get(label)
+                if not code:
+                    options = aliases.get(col.casefold()) or aliases.get(label.casefold(), set())
+                    if len(options) > 1:
+                        raise ValueError(f"Specify the catalog code for {label!r} in [metrics]")
+                    if not options:
+                        catalog[label] = Metric(code=None, label=label, unit=unit)
+                        continue
+                    code = next(iter(options))
+                catalog[label] = Metric(code=code, label=seeds[code]["name"], unit=unit or label)
+        if unknown := self.metrics.keys() - catalog.keys():
+            raise ValueError(f"Unknown metric labels {sorted(unknown)}")
+        return catalog
 
     @model_validator(mode="after")
     def check_sources(self) -> Self:
@@ -102,7 +151,7 @@ class Lab(Model):
                 raise ValueError(f"Check vessel count for {name}")
             available.update(source.columns)
             if source.kind == "cedex":
-                available.update(["Glucose (g/L)", "Lactate (g/L)"])
+                available.update([f"{label} (g/L)" for label in CEDEX.values()])
         if len({a.metric for a in self.answers}) != len(self.answers):
             raise ValueError("Use distinct answer metrics")
         for target in self.answers:
@@ -111,6 +160,12 @@ class Lab(Model):
         if any(item.file not in self.files for item in self.left_out):
             raise ValueError("Unknown source in left_out")
         return self
+
+
+class Metric(Model):
+    code: Text | None
+    label: Text
+    unit: Text | None
 
 
 def load(path: Path) -> Lab:
