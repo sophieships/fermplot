@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo } from 'react';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { createContext, useCallback, useEffect, useMemo } from 'react';
+import { type IngestionJobListItem, ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import {
   MAX_FAILED_STATUS_READS,
@@ -10,6 +10,7 @@ import {
 } from '@/lib/ingestion-polling';
 import { useCurrentUser } from '@/providers/auth-provider';
 
+export const RecentJobs = createContext<readonly IngestionJobListItem[]>([]);
 export const INGESTION_PAGE_SIZE = 25;
 
 interface UseIngestionJobsOptions {

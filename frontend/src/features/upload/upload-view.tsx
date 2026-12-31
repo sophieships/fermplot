@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import FileUpload from '@/features/upload/components/file-upload';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { formatFileSize } from '@/lib/format-number';
@@ -21,7 +22,8 @@ import { JobOutput } from './components/job-output';
 import { OpenUploads } from './components/open-uploads';
 import type { DestinationSelection } from './components/upload-destination-picker';
 import { readAsLabel } from './components/upload-read-options';
-import { useIngestionJobs } from './hooks/use-ingestion-jobs';
+import { RecentJobs, useIngestionJobs } from './hooks/use-ingestion-jobs';
+import type { ChosenRun } from './lib/layout-split';
 
 const uploadRoute = getRouteApi('/_dashboard/upload');
 
@@ -59,16 +61,13 @@ function AcceptedFormats(): React.ReactElement | null {
 }
 
 function RecentUploads({
-  refreshKey,
+  recent,
   suppressUnavailable,
 }: {
-  refreshKey: number;
+  recent: ReturnType<typeof useIngestionJobs>;
   suppressUnavailable: boolean;
 }): React.ReactElement {
-  const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({
-    limit: RECENT_UPLOAD_COUNT,
-    refreshKey,
-  });
+  const { data, isPending, isError, error, retry, isFetching } = recent;
   const warning =
     isError && !suppressUnavailable ? (
       <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
@@ -131,9 +130,21 @@ export default function UploadView() {
   const queryClient = useQueryClient();
   const capabilities = useSessionCapabilities();
   const search = uploadRoute.useSearch();
+  const navigate = uploadRoute.useNavigate();
+  const [picked, setPicked] = useState<{ scopeKey: string; run: ChosenRun } | null>(null);
+  const choice = picked?.scopeKey === scopeKey ? picked.run : null;
+  const runId = search.run_id ?? choice?.id;
+  const target = useQuery({
+    queryKey: ['upload-run', scopeKey, runId],
+    enabled: runId !== undefined,
+    staleTime: 0,
+    queryFn: ({ signal }) => runsAPI.get(UuidSchema.parse(runId), { signal }),
+    retry: false,
+  });
   const [initialDestination] = useState(() => initialDestinationFromUrl(search));
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
+  const recent = useIngestionJobs({ limit: RECENT_UPLOAD_COUNT, refreshKey: uploadChanges });
   const [statusUnavailable, setStatusUnavailable] = useState(false);
 
   function refreshRecentUploads(): void {
@@ -160,9 +171,22 @@ export default function UploadView() {
     [queryClient, scopeKey]
   );
 
+  if (search.run_id !== undefined && !target.data) {
+    if (target.isPending) return <Skeleton className="h-40" />;
+    if (target.isError)
+      return <LoadError error={target.error} onRetry={() => void target.refetch()} />;
+  }
+  const run = target.data ?? choice;
+  async function checkRun() {
+    const fresh = await target.refetch();
+    if (fresh.isError || !fresh.data) return 'Could not check this run. Retry the upload.';
+    if (fresh.data.has_curated_generation && !target.data?.has_curated_generation)
+      return 'Readings were added. Check the run, then choose Upload again to add this file.';
+    return null;
+  }
   return (
     <PageContainer className="space-y-6">
-      <PageHeader title="Upload">
+      <PageHeader title={search.run_id && run ? `Upload to ${run.name}` : 'Upload'}>
         <div className="mt-2">
           <AcceptedFormats />
         </div>
@@ -170,16 +194,35 @@ export default function UploadView() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4">
-          <FileUpload
-            scopeKey={scopeKey}
-            onUploadQueued={refreshRecentUploads}
-            onUploadComplete={refreshRecentUploads}
-            onStatusUnavailableChange={setStatusUnavailable}
-            destinationAccess={destinationAccess}
-            initialDestination={initialDestination}
-            onDestinationBound={destinationBound}
-            readOnlyReason={canUpload ? null : VIEWER_REASON}
-          />
+          {target.data?.has_curated_generation && (
+            <div role="status" className="text-sm font-medium">
+              Already has readings
+            </div>
+          )}
+          {choice && target.isError && !target.data && (
+            <LoadError error={target.error} onRetry={() => void target.refetch()} />
+          )}
+          <RecentJobs.Provider value={recent.data?.jobs ?? []}>
+            <FileUpload
+              target={{
+                run,
+                fixed: search.run_id !== undefined,
+                check: checkRun,
+                choose: (next) => {
+                  setPicked(next ? { scopeKey, run: next } : null);
+                  if (search.run_id) void navigate({ search: {}, replace: true });
+                },
+              }}
+              scopeKey={scopeKey}
+              onUploadQueued={refreshRecentUploads}
+              onUploadComplete={refreshRecentUploads}
+              onStatusUnavailableChange={setStatusUnavailable}
+              destinationAccess={destinationAccess}
+              initialDestination={run ? null : initialDestination}
+              onDestinationBound={destinationBound}
+              readOnlyReason={canUpload ? null : VIEWER_REASON}
+            />
+          </RecentJobs.Provider>
           <OpenUploads
             scopeKey={scopeKey}
             onUploadComplete={refreshRecentUploads}
@@ -192,7 +235,7 @@ export default function UploadView() {
             <CardTitle>Recent uploads</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <RecentUploads refreshKey={uploadChanges} suppressUnavailable={statusUnavailable} />
+            <RecentUploads recent={recent} suppressUnavailable={statusUnavailable} />
             <Button asChild variant="outline" size="sm">
               <Link to="/data-library">See all data sources</Link>
             </Button>
