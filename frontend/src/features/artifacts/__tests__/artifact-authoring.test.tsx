@@ -178,6 +178,25 @@ describe('artifact authoring', () => {
     ).toBeInTheDocument();
   });
 
+  it('names the size of evidence that is barely too large for one artifact', async () => {
+    api.on(
+      'post',
+      PREVIEW,
+      refusal(413, {
+        code: 'artifact_payload_too_large',
+        payload_bytes: 5242881,
+        max_payload_bytes: 5242880,
+      })
+    );
+    const user = userEvent.setup();
+    await editor();
+    await titleRun(user);
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(
+      await screen.findByText(/is 5,242,881 bytes; one artifact holds 5,242,880 bytes\./)
+    ).toBeInTheDocument();
+  });
+
   it('reports a preparation the scientific reads could not answer as saving nothing', async () => {
     api.on('post', PREVIEW, refusal(503, { code: 'scientific_read_unavailable' }));
     const user = userEvent.setup();

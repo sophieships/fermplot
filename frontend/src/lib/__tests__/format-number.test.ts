@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCount, formatFileSize } from '../format-number';
+import { distinctFileSizes, formatCount, formatFileSize } from '../format-number';
 
 describe('formatCount', () => {
   it.each([
@@ -36,5 +36,14 @@ describe('formatFileSize', () => {
     [1099511627776, '1,024 GiB'],
   ])('formats %p bytes as %s', (bytes, expected) => {
     expect(formatFileSize(bytes)).toBe(expected);
+  });
+});
+
+describe('distinctFileSizes', () => {
+  it.each([
+    [6291456, 5242880, ['6.0 MiB', '5.0 MiB']],
+    [5242881, 5242880, ['5,242,881 bytes', '5,242,880 bytes']],
+  ])('tells %p bytes from %p bytes', (left, right, expected) => {
+    expect(distinctFileSizes(left, right)).toEqual(expected);
   });
 });

@@ -304,12 +304,19 @@ def test_a_delegated_author_publishes_attributed_evidence_or_nothing(
 
     study = series_study
     spec = _timeseries_spec(study)
+    accepted = study.client.post("/api/artifacts/preview", json={"spec": spec})
+    assert accepted.status_code == 200, accepted.text
+    size = accepted.json()["payload_bytes"]
     with monkeypatch.context() as ceiling:
-        ceiling.setattr("app.services.artifact_preparation.PAYLOAD_BYTES", 512)
+        ceiling.setattr("app.services.artifact_preparation.PAYLOAD_BYTES", size - 1)
         preview = study.client.post("/api/artifacts/preview", json={"spec": spec})
         for refused in (preview, _create(study, spec)):
             assert refused.status_code == 413, refused.text
-            assert refused.json()["detail"]["code"] == "artifact_payload_too_large"
+            assert refused.json()["detail"] == {
+                "code": "artifact_payload_too_large",
+                "payload_bytes": size,
+                "max_payload_bytes": size - 1,
+            }
     assert _counts(study.engine) == (0, 0, 0, 0)
 
     artifact_id = _created_artifact(study, spec)

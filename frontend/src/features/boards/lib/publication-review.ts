@@ -6,7 +6,7 @@ import {
 import { pinsDisagree } from '@/features/boards/lib/board-document';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { BoardDetail } from '@/lib/api/endpoints/boards';
-import { formatCount, formatFileSize } from '@/lib/format-number';
+import { distinctFileSizes, formatCount } from '@/lib/format-number';
 import {
   type ArtifactPayload,
   ArtifactPayloadSchema,
@@ -103,11 +103,8 @@ export function sizeProblem(materials: readonly ArtifactMaterializationRead[]): 
   if (points > RETAINED_POINT_MAX)
     return `These items hold ${formatCount(points)} points; a published report holds ${formatCount(RETAINED_POINT_MAX)}. Remove an item before publishing.`;
   if (bytes > PAYLOAD_BYTES_MAX) {
-    const size =
-      formatFileSize(bytes) === formatFileSize(PAYLOAD_BYTES_MAX)
-        ? (value: number) => `${formatCount(value)} bytes`
-        : formatFileSize;
-    return `These items hold ${size(bytes)} of data; a published report holds ${size(PAYLOAD_BYTES_MAX)}. Remove an item before publishing.`;
+    const [size, allowed] = distinctFileSizes(bytes, PAYLOAD_BYTES_MAX);
+    return `These items hold ${size} of data; a published report holds ${allowed}. Remove an item before publishing.`;
   }
   return null;
 }
