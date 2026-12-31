@@ -513,6 +513,7 @@ def _manifest(
         },
         "components": components,
         **({"import_omissions": sources.reports} if sources.reports else {}),
+        **({"clock_reviews": sources.clocks} if sources.clocks else {}),
     }
     if "assays" in include:
         manifest["assay_projection_count"] = (

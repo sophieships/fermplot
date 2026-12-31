@@ -48,7 +48,7 @@ from app.schemas.source_files import (
     TableRead,
 )
 from app.services.assay_csv import AssayCSVError, header_has_assay_columns, parse_assay_csv
-from app.services.file_kind_inference import REACTOR_TERMS
+from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES, REACTOR_TERMS
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
@@ -352,7 +352,10 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
     limit = (3 if name.endswith(WORKBOOK_EXTENSIONS) else 5) * 1024 * 1024
     data = stream.read(limit + 1)
     if len(data) > limit:
-        return FileMatches(None, [], False)
+        if not name.endswith(DELIMITED_EXTENSIONS):
+            return FileMatches(None, [], False)
+        # Large CSVs can still match a header. The worker checks the complete table.
+        data = data[:FILE_KIND_SAMPLE_BYTES].rpartition(b"\n")[0]
     row.size_bytes = len(data)
     inspected = _Inspected(row)
     draft: Sheet | None = None
@@ -373,7 +376,12 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
 
 
 def series_listing(
-    row: StagedSourceFile, path: Path, profile: LayoutProfile, read: list[str] | None, stop: Event
+    row: StagedSourceFile,
+    path: Path,
+    profile: LayoutProfile,
+    read: list[str] | None,
+    stop: Event,
+    timezone: str | None = None,
 ) -> SourceFileSeriesRead:
     """Return a staged file's series in file order, or the refusal ingestion would record.
 
@@ -383,7 +391,14 @@ def series_listing(
     """
     try:
         admit_size(row, profile.container.kind)
-        found = list_series(path.read_bytes(), profile, read or (), stop=stop)
+        found = list_series(
+            path.read_bytes(),
+            profile,
+            read or (),
+            stop=stop,
+            uploaded_at=row.created_at if read is not None else None,
+            timezone=timezone,
+        )
     except LayoutRefusal as exc:
         if read is not None:
             raise

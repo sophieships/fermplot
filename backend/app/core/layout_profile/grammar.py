@@ -8,6 +8,7 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
+from app.core.layout_profile.clock_review import ClockChoice
 from app.core.layout_profile.columns import (
     UNREAD_TEXT_CHARS,
     AnalyteColumn,
@@ -125,6 +126,10 @@ class TableLayout(GrammarModel):
     shape: Literal["wide", "long"]
     series: Series | None = None
     # Omit when None so profiles without optional fields keep their canonical digest.
+    clock_review: ClockChoice | None = Field(default=None, exclude_if=lambda v: v is None)
+    row_choices: dict[
+        Annotated[str, Field(pattern="^[0-9a-f]{64}$")], Annotated[int, Field(ge=1)]
+    ] = Field(default_factory=dict, exclude_if=lambda answers: not answers)
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
 

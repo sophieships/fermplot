@@ -101,12 +101,12 @@ export type SavedLayout = z.infer<typeof SavedReview>;
 
 export const reviewSlot = (scope: string) => storage.signedInStorageKey(scope, 'layout-review');
 
-export function useSavedReview(file: File | null, readAs: ReadAs | null) {
+export function useSavedReview(file: File | null, readAs: ReadAs | null, initial?: SavedLayout) {
   const { scopeKey } = useCurrentUser();
   const slot = reviewSlot(scopeKey);
   const [saved, setSaved] = useState(() => ({
     slot,
-    review: SavedReview.or(Schema).safeParse(storage.readSessionJson(slot)).data,
+    review: initial ?? SavedReview.or(Schema).safeParse(storage.readSessionJson(slot)).data,
   }));
   const resume = saved.slot === slot ? saved.review : undefined;
   return {
