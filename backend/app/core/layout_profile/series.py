@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from app.core.layout_profile.cells import is_missing, moment, read_time
-from app.core.layout_profile.column_names import VESSEL_NAME
+from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.proposal import Cell, Option, Question
 
@@ -102,8 +102,17 @@ def series_question(
         for c in candidates
         if VESSEL_NAME.fullmatch(header[c].split(" / ")[-1]) and len(distinct[c]) > 1
     }
+    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c])}
     grouping = named.union(c for c in labels if 1 < len(distinct[c]) <= len(rows) // 2)
-    pool = [c for c in candidates if c in grouping or 1 < len(distinct[c]) <= len(breaks) + 1]
+    pool = [
+        c
+        for c in candidates
+        if (
+            bool(breaks) and "" not in distinct[c] and len(distinct[c]) > 1
+            if c in samples
+            else c in grouping or 1 < len(distinct[c]) <= len(breaks) + 1
+        )
+    ]
     pool.sort(key=lambda c: (c not in named, -_explains(breaks, rows, [c])))
     pool = pool[:MAX_CANDIDATES]
 

@@ -10,7 +10,8 @@ from app.core.layout_profile.cells import CellRejected, is_missing, read_time
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.grammar import UNREAD_TEXT_CHARS, UNREAD_TEXTS
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
-from app.core.layout_profile.sniff import Sheet, looks_valued
+from app.core.layout_profile.sections import looks_valued
+from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import is_number
 
 EVIDENCE_ROWS = 5

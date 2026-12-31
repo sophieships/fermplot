@@ -118,6 +118,7 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unreadable: string | null = null;
   let unknownQuestion = false;
   for (const question of proposal.questions) {
+    if (question.options[0]?.id === 'unplaced' && !fields.series) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;
       continue;
@@ -137,7 +138,13 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
             ? { [path]: option.sets[path] }
             : {};
       if (Object.keys(sets).length === 0) unreadable ??= option.label;
-      Object.assign(fields, sets);
+      for (const [path, value] of Object.entries(sets)) {
+        const role = asRecord(value);
+        fields[path] =
+          path.startsWith('columns.') && role?.series
+            ? { ...asRecord(fields[path]), ...role }
+            : value;
+      }
     }
   }
   const profile =

@@ -18,12 +18,32 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.numeric_cells import CellReading, read_cell
 
+TIMEISH = re.compile(
+    r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}(?:[ T]+\d{1,2}:\d{2}\S*(?: ?[AaPp][Mm])?)?"
+    r"|\d+:\d{2}(?::\d{2})?(?:\.\d+)?",
+    re.ASCII,
+)
+
+
+def looks_valued(text: str) -> bool:
+    """Return whether a cell reads as a number under either decimal, or looks like a time."""
+    token = text.strip()
+    if read_cell(token)[0] is CellReading.FINITE:
+        return True
+    if "," in token and "." not in token:
+        if read_cell(token.replace(",", "."))[0] is CellReading.FINITE:
+            return True
+    return TIMEISH.fullmatch(token) is not None
+
+
 TIME_NAME = re.compile(
     r"(?<![a-z])(?:time|(?:prozess|lauf|kultur|fermentations)?zeit|tid|temps|tiempo|"
     r"elapsed|duration|dauer|age|hours?|timepoint|stunden?)(?![a-z])",
     re.IGNORECASE,
 )
-STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
+STAMP_NAME = re.compile(
+    r"(?<![a-z])(?:timestamp|datetime|stamp|date|datum|clock|uhrzeit)(?![a-z])", re.IGNORECASE
+)
 
 
 def title_key(label: str) -> str:
@@ -78,11 +98,17 @@ def sections(
         raise repeated_header(headers)
     metadata = _metadata(headers, cells)
     earlier = None
+    positions: list[int] = []
     for row in range(metadata.get(headers[0], headers[0])):
         above = cells(row)
         if named_header(above):
             earlier = row
-        elif earlier is not None and any(read_cell(c)[0] is CellReading.FINITE for c in above):
+            positions = [
+                p for p, c in enumerate(above) if TIME_NAME.search(c) or STAMP_NAME.search(c)
+            ]
+        elif earlier is not None and any(
+            p < len(above) and looks_valued(above[p]) for p in positions
+        ):
             raise LayoutRefusal(
                 LAYOUT_NOT_TABULAR,
                 f"Row {earlier + 1} has different columns. Split the tables or align headers.",

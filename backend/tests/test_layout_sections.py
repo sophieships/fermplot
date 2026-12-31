@@ -93,3 +93,25 @@ def test_equivalent_titles_require_distinct_names():
     with pytest.raises(LayoutRefusal) as caught:
         propose(_tables(False, ("Vessel #1", "vessel1")))
     assert caught.value.context["rows"] == [1, 5]
+
+
+@pytest.mark.parametrize("event", ["Feed rate updated", "Time out"])
+def test_repeated_notes_do_not_replace_the_header(event):
+    data = (
+        "Time (h),pH,Operator,Note\n0,7,,\n1,6,,\n2,5,,\n3,4,,\n"
+        f",,AK,{event}\n4,3,,\n,,AK,{event}\n5,2,,"
+    ).encode()
+    draft = propose(data)
+    (question,) = draft.questions
+    result = execute(data, answer(draft, {question.id: "unread"}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6, 5, 4, 3, 2]
+
+
+def test_volume_below_start_time_metadata_is_not_an_earlier_table():
+    data = (
+        b"Start time,2024-05-01 08:00,\nVolume (L),2,\nTime (h),pH,DO\n0,7,42\n1,6,43\n"
+        b"Time (h),pH,DO\n2,5,44\n3,4,45"
+    )
+    draft = propose(data)
+    result = execute(data, answer(draft, {draft.questions[0].id: "join"}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 42, 6, 43, 5, 44, 4, 45]
