@@ -141,7 +141,7 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
   const inspection = await sourceFilesAPI.inspect(
     id,
     { sheet: null, headerRow: null },
-    { retry: dropRetry }
+    { retry: dropRetry, headers: plain === 'timeseries' ? { Prefer: 'return=representation' } : {} }
   );
   const matched = inspection.matches.length || inspection.library?.length;
   const unmapped = plain && !acceptsCsv({ ...row, inspection }, plain);

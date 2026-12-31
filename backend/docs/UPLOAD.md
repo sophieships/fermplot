@@ -145,10 +145,31 @@ The preview and confirmation routes are documented in OpenAPI under
 curated values, and quality, filtered by `quality`, `measurement_type_id`, and inclusive
 `start_hours`/`end_hours`.
 
+## Review a staged file
+
+The unified worker inspects and previews staged files up to 50 MiB. The same parser
+limits apply as at ingestion, including 2,000,000 readings and the workbook expansion
+and cell limits. A preview counts every reading and retains the displayed samples and
+channel endpoints. For small CSV time series in a folder, the client requests an
+inline inspection with `Prefer: return=representation`. Only CSV files up to 512 KiB
+can use that path. The CSV reader validates every cell and keeps the first reading.
+
+For each reason that readings were left out, the preview shows up to 50 cells. Send
+the same preview or specified-schema request with `omission_offset` set to 50 for the
+second page, 100 for the third, and so on. The worker reads the file again for a page
+that is not in the recent results. Paging does not change the preview digest.
+
+Inspection, preview and specified-schema requests return the result directly when the
+worker finishes quickly. For a longer read, or with `Prefer: respond-async`, a `202`
+response supplies `job_id` and `state`. Read `GET /api/source-files/{source_file_id}/jobs/{job_id}`
+until it returns the original result or a refusal. A `DELETE` at the same path requests
+cancellation. These routes require technician access in the active workspace. Promotion,
+deletion and the expiry sweep remove the request and result with the file.
+
 ## Specified schema for scripted exports
 
 Use **Specified schema** for UTF-8 comma-separated CSV or XLSX exports from Python, Excel,
-or Google Sheets (review caps: 5 MiB CSV, 3 MiB XLSX, 300,000 readings). Put headers in
+or Google Sheets. Put headers in
 row 1 (column order may vary across exports):
 
 ```csv

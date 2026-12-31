@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 from typing import IO
 
 from sqlalchemy import select
@@ -26,6 +27,7 @@ from app.core.layout_profile import (
     WorkbookContainer,
     column_letters,
     echo,
+    list_series,
     profile_digest,
     propose_sheet,
     propose_workbook,
@@ -33,7 +35,6 @@ from app.core.layout_profile import (
     survey_workbook,
 )
 from app.core.source_interpretation import current_interpretation
-from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
     ChannelCandidatesRead,
@@ -52,11 +53,9 @@ from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
 from app.services.source_file_preview import (
-    PREVIEW_BYTES,
     admit_size,
     metric_ref,
     refusal_read,
-    staged_series,
     unit_ref,
 )
 
@@ -73,11 +72,11 @@ _REACTOR = re.compile(rf"(?:{'|'.join(REACTOR_TERMS)})(?:[ _-]?(?:id|name|no\.?)
 def _vessels(sheet: Sheet) -> list[str]:
     return list(
         dict.fromkeys(
-            value.strip()
+            value
             for position, header in enumerate(sheet.header)
             if _REACTOR.fullmatch(header) and len(header) > 1
-            for _, value in sheet.cells(position)
-            if value.strip()
+            for _, cells in sheet.all_rows()
+            if (value := cells[position].strip())
         )
     )
 
@@ -261,6 +260,7 @@ def inspect_staged_file(
     path: Path,
     sheet: str | None = None,
     header_row: int | None = None,
+    stop: Event | None = None,
 ) -> SourceFileInspection:
     """Return a staged file's table, its draft profile, its matches and metric suggestions.
 
@@ -284,7 +284,7 @@ def inspect_staged_file(
         if name.endswith(WORKBOOK_EXTENSIONS):
             admit_size(row, "workbook")
             data = path.read_bytes()
-            survey = survey_workbook(data, sheet)
+            survey = survey_workbook(data, sheet, stop=stop)
             inspected.sheets = [_sheet_read(found) for found in survey.sheets]
             inspected.groups = survey.groups()
             inspected.data, inspected.survey = data, survey
@@ -300,7 +300,7 @@ def inspect_staged_file(
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
         inspected.data = path.read_bytes()
-        table = read_sheet(inspected.data, header_row, draft=True)
+        table = read_sheet(inspected.data, header_row, draft=True, stop=stop)
         result = inspected.drafted(db, table, propose_sheet(table))
         if (
             name.endswith(".csv")
@@ -323,7 +323,7 @@ def inspect_staged_file(
             if result.has_resolved_metric is True:
                 parsed = CSVProcessor(
                     interpretation=current_interpretation("timeseries", "UTC")
-                ).parse_to_raw(str(path), expected_checksum=row.sha256)
+                ).parse_to_raw(str(path), expected_checksum=row.sha256, inspect_only=True)
                 if parsed["success"] and parsed["raw_records"]:
                     result.accepted_readers.append("timeseries")
         return result
@@ -336,26 +336,26 @@ def inspect_staged_file(
 def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> FileMatches:
     """Return what :func:`inspect_staged_file` finds a file to stage matches, and its tables.
 
-    ``row`` names the file and its workspace and is never written. At most the preview
-    bound's bytes are read from ``stream``, so a file past it, or of a name no profile
-    reads, has no fingerprint and no table.
+    Staging runs inside the upload transaction. Keep its eager matching bounded
+    independently of the complete inspection a worker performs.
     """
-    data = stream.read(max(PREVIEW_BYTES.values()) + 1)
+    name = row.original_name.lower()
+    limit = (3 if name.endswith(WORKBOOK_EXTENSIONS) else 5) * 1024 * 1024
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        return FileMatches(None, [], False)
     row.size_bytes = len(data)
     inspected = _Inspected(row)
-    name = row.original_name.lower()
     draft: Sheet | None = None
     try:
         if name.endswith(WORKBOOK_EXTENSIONS):
-            admit_size(row, "workbook")
             survey = survey_workbook(data, None)
             inspected.data, inspected.survey = data, survey
             draft = propose_workbook(data, survey, None, None).table
         elif name.endswith(DELIMITED_EXTENSIONS):
-            admit_size(row, "delimited")
             inspected.data = data
             draft = read_sheet(data, header_only=True)
-    except (LayoutRefusal, Refusal):
+    except LayoutRefusal:
         draft = None
     found = inspected.matched(db, draft, staging=True)
     if inspected.data is None or inspected.survey is None:
@@ -364,7 +364,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
 
 
 def series_listing(
-    row: StagedSourceFile, path: Path, profile: LayoutProfile
+    row: StagedSourceFile, path: Path, profile: LayoutProfile, read: list[str] | None, stop: Event
 ) -> SourceFileSeriesRead:
     """Return a staged file's series in file order, or the refusal ingestion would record.
 
@@ -373,9 +373,11 @@ def series_listing(
             for its container.
     """
     try:
-        with path.open("rb") as source:
-            found = staged_series(row.size_bytes, source, profile)
+        admit_size(row, profile.container.kind)
+        found = list_series(path.read_bytes(), profile, read or (), stop=stop)
     except LayoutRefusal as exc:
+        if read is not None:
+            raise
         listed: list[SeriesCountRead] = []
         refusal = refusal_read(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
     else:
