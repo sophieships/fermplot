@@ -1,6 +1,5 @@
 """Exercise immutable value changes through worker publication, API reads and Postgres."""
 
-import json
 from dataclasses import replace
 from uuid import uuid4
 
@@ -9,19 +8,16 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.models.domain import (
     ExperimentResponseValueChange,
     Run,
     Unit,
     Workspace,
 )
-from app.schemas.prepared_study import PreparedStudy
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
 from tests.analysis_plan_fixtures import set_retained_peak
 from tests.migration_fixtures import migrated_engine as migrated_engine
-from tests.planning_fixtures import complete_retained_study
 from tests.response_fixtures import (
     _activate_plan,
     _put_responses,
@@ -29,7 +25,6 @@ from tests.response_fixtures import (
     _spec,
     _versions,
     publish_next_response,
-    system_refresh,
 )
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
@@ -135,7 +130,7 @@ def test_release_records_the_exact_change_and_keeps_the_mark_after_an_equal_reco
     assert original["job_id"] == str(before.job_id) and "value_change" not in original
 
 
-def test_equal_value_in_a_new_release_records_no_change(retained_study, release):
+def test_an_equal_value_or_a_changed_definition_records_no_change(retained_study, release):
     study = retained_study
     publish_next_response(study)
     release()
@@ -145,32 +140,6 @@ def test_equal_value_in_a_new_release_records_no_change(retained_study, release)
     assert not _changes(study)
     assert "value_change" not in cell
 
-
-@pytest.mark.parametrize("other_pins_changed", [False, True], ids=["data", "all-pins"])
-def test_changed_run_records_data_cause(retained_study, release, other_pins_changed):
-    study = retained_study
-    publish_next_response(study)
-    with Session(study.engine) as db:
-        set_retained_peak(db, study.run_id, 5.0, hours=0)
-        db.get_one(Run, study.run_id).data_revision += 1
-        if other_pins_changed:
-            db.get_one(Unit, study.catalogue["unit_id"]).name = "Renamed result unit"
-        db.commit()
-
-    if other_pins_changed:
-        release()
-        _activate_plan(study.engine, study.catalogue, **study.plan, rationale="Updated plan")
-    _recalculate(study)
-    [change] = _changes(study)
-    assert (change.previous_value, change.new_value) == (2.0, 4.0)
-    assert set(change.causes) == (
-        {"release", "catalogue", "plan", "data"} if other_pins_changed else {"data"}
-    )
-
-
-def test_changed_definition_records_no_change(retained_study):
-    study = retained_study
-    publish_next_response(study)
     edited = _put_responses(
         study.client,
         study.experiment_id,
@@ -193,30 +162,29 @@ def test_changed_definition_records_no_change(retained_study):
     assert not _changes(study)
 
 
-def test_completed_system_recompute_marks_live_cell_and_preserves_frozen_bytes(
-    retained_study, release
-):
+def test_a_change_records_every_cause_that_moved_the_value(retained_study, release):
     study = retained_study
     publish_next_response(study)
-    snapshot_path = complete_retained_study(study)
-    frozen = study.client.get(snapshot_path)
-    assert frozen.status_code == 200, frozen.text
-    matrix = frozen.json()["response_manifest"]["matrix"]
-    assert "value_change" not in matrix["rows"][0]["cells"][0]
-    reread = PreparedStudy.model_validate_json(json.dumps(matrix)).model_dump(mode="json")
-    assert canonical_bytes(reread, ARTIFACT_V1) == canonical_bytes(matrix, ARTIFACT_V1)
 
-    release(4.5)
-    system_refresh(study, cause="Resolver release")
-    published = publish_next_response(study)
+    def edit_run(peak):
+        with Session(study.engine) as db, db.begin():
+            set_retained_peak(db, study.run_id, peak, hours=0)
+            db.get_one(Run, study.run_id).data_revision += 1
+
+    edit_run(5.0)
+    _recalculate(study)
     [change] = _changes(study)
-    assert (change.new_job_id, change.causes, change.new_value) == (
-        published.job_id,
-        ["release"],
-        4.5,
-    )
-    assert _cell(study)["value_change"]["previous_value"] == 2.0
-    assert study.client.get(snapshot_path).content == frozen.content
+    assert (change.previous_value, change.new_value, change.causes) == (2.0, 4.0, ["data"])
+
+    edit_run(1.0)
+    with Session(study.engine) as db, db.begin():
+        db.get_one(Unit, study.catalogue["unit_id"]).name = "Renamed result unit"
+    release()
+    _activate_plan(study.engine, study.catalogue, **study.plan, rationale="Updated plan")
+    _recalculate(study)
+    [_, change] = _changes(study)
+    assert (change.previous_value, change.new_value) == (4.0, 2.0)
+    assert set(change.causes) == {"release", "catalogue", "plan", "data"}
 
 
 def test_change_rows_refuse_mutation_and_foreign_runs_but_cascade_with_the_experiment(

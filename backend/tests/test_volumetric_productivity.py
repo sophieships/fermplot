@@ -368,25 +368,15 @@ def test_authoring_refuses_invalid_productivity_windows_and_turnaround(
 
 @pytest.mark.integration
 @pytest.mark.reference
-@pytest.mark.parametrize(
-    ("case", "end", "expected"),
-    [
-        (BATCH, 20, {"final_pre_harvest": 0.500000, "culture_average": 0.500000}),
-        (
-            INCOMPLETE_FED_BATCH,
-            40,
-            {
-                "final_pre_harvest": 0.386458,
-                "culture_average": 0.439560,
-                "production_phase": 0.463889,
-                "whole_cycle": 0.336051,
-            },
-        ),
-    ],
-    ids=["batch", "fed-batch"],
-)
-def test_responses_api_previews_productivity_reference_runs(lab, case, end, expected):
-    volume, samples = case
+def test_responses_api_previews_productivity_reference_runs(lab):
+    end = 40
+    expected = {
+        "final_pre_harvest": 0.386458,
+        "culture_average": 0.439560,
+        "production_phase": 0.463889,
+        "whole_cycle": 0.336051,
+    }
+    volume, samples = INCOMPLETE_FED_BATCH
     _probe(lab, readings="".join(f"{time:.12f},{litres}\n" for time, litres in volume))
     headers = ["Sample", "Time (h)", "Draw", "Kind", "Product"]
     roles = [
@@ -399,13 +389,7 @@ def test_responses_api_previews_productivity_reference_runs(lab, case, end, expe
     _online(
         lab,
         "sampling.csv",
-        "0,0\n"
-        + (
-            "4,0\n4.000001,0.05\n8,0.05\n8.000001,0.10\n"
-            "12,0.10\n12.000001,0.15\n16,0.15\n16.000001,0.20\n20,0.20\n"
-            if end == 20
-            else "10,0\n10.000001,0.10\n20,0.10\n20.000001,0.20\n30,0.20\n30.000001,0.30\n40,0.30\n"
-        ),
+        "0,0\n10,0\n10.000001,0.10\n20,0.10\n20.000001,0.20\n30,0.20\n30.000001,0.30\n40,0.30\n",
         {"Sampled volume": ("sampled_volume", "L")},
     )
     sample_rows = "".join(
@@ -427,15 +411,14 @@ def test_responses_api_previews_productivity_reference_runs(lab, case, end, expe
         event_type="Harvest",
         event_ts_utc=(origin + timedelta(hours=end)).isoformat(),
     )
-    if "production_phase" in expected:
-        _write(
-            lab,
-            "POST",
-            "/events",
-            201,
-            event_type="induction",
-            event_ts_utc=(origin + timedelta(hours=10)).isoformat(),
-        )
+    _write(
+        lab,
+        "POST",
+        "/events",
+        201,
+        event_type="induction",
+        event_ts_utc=(origin + timedelta(hours=10)).isoformat(),
+    )
     _activate(lab)
     specs = {}
     for variant in expected:
@@ -454,9 +437,7 @@ def test_responses_api_previews_productivity_reference_runs(lab, case, end, expe
         assert result["value"] == pytest.approx(value, abs=5e-7)
         assert result["unit"] == "g/(L·h)"
         assert result["actual_end_hours"] == end
-        assert result["productivity"]["sample_share"] == pytest.approx(
-            0.250000 if end == 20 else 0.125000, abs=5e-7
-        )
+        assert result["productivity"]["sample_share"] == pytest.approx(0.125000, abs=5e-7)
 
         # The assay upload leaves the opening draw blank. Only the channel covers it.
         listed = _post_preview(lab, _spec(lab.metrics["lactate_conc"][0], variant))

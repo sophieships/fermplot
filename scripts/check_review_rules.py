@@ -26,7 +26,6 @@ ALLOWLIST = "scripts/review-rules-allowlist.txt"
 TESTS = "backend/tests"
 TEST_FILE_SIZE_CAP = 50_000
 TEST_FILE_SIZE_CEILINGS: dict[str, int] = {
-    "backend/tests/test_artifacts_api.py": 56_000,
     "backend/tests/test_response_foundation.py": 79_000,
     "backend/tests/test_retained_execution.py": 72_000,
     "backend/tests/test_study_planning_commands.py": 65_000,

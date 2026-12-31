@@ -63,7 +63,7 @@ def test_an_exhausted_principal_allowance_is_a_429_without_a_preview(previewable
     assert _rows(previewable.engine, PreviewJob) == 2
 
 
-def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
+def test_a_caller_disconnect_cancels_the_preview_and_frees_its_slot(previewable, monkeypatch):
     _disconnect_when(monkeypatch)
     response = _post(previewable)
     assert response.status_code == 499, response.text
@@ -71,14 +71,9 @@ def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
     job = preview_job(previewable.engine)
     assert (job.state, job.attempt_count) == ("cancelled", 0)
     assert job.cancel_requested_at is not None
-
-
-def test_a_cancelled_unclaimed_preview_frees_its_admission_slot(previewable, monkeypatch):
-    _admit(previewable, 1)
-    _disconnect_when(monkeypatch)
-    assert _post(previewable).status_code == 499
-    response = _post(previewable)
-    assert response.status_code == 499, response.text
+    # Two slots per principal: a third disconnect is admitted only if each one gave its slot back.
+    for _ in range(2):
+        assert _post(previewable).status_code == 499
 
 
 def test_a_cancelled_claimed_preview_keeps_its_admission_for_the_consumer(previewable):
@@ -191,9 +186,14 @@ def _request_commits():
         event.remove(request_engine, "commit", count)
 
 
-def test_each_preview_transaction_commits_once(
+def test_a_preview_commits_each_transaction_once_and_writes_no_receipt_or_audit_row(
     previewable, monkeypatch, tmp_path, unanswered_budget
 ):
+    trace = (CommandReceipt, AuditLog)
+    before = [_rows(previewable.engine, model) for model in trace]
+    uncovered = _spec(previewable.catalogue)
+    uncovered["input"]["metric_id"] = str(uuid4())
+    assert _post(previewable, spec=uncovered).status_code == 409
     with _request_commits() as commits:
         assert _post(previewable).status_code == 503
     assert len(commits) == 2
@@ -202,18 +202,4 @@ def test_each_preview_transaction_commits_once(
     with _request_commits() as commits:
         assert _post(previewable).status_code == 200
     assert len(commits) == 2
-
-
-def test_no_preview_outcome_writes_a_receipt_or_audit_row(
-    previewable, monkeypatch, tmp_path, unanswered_budget
-):
-    trace = (CommandReceipt, AuditLog)
-    before = [_rows(previewable.engine, model) for model in trace]
-    uncovered = _spec(previewable.catalogue)
-    uncovered["input"]["metric_id"] = str(uuid4())
-    assert _post(previewable, spec=uncovered).status_code == 409
-    assert _post(previewable).status_code == 503
-    monkeypatch.setattr(service, "_POLICY", FAMILY_POLICIES["preview"])
-    _consume_on_first_poll(monkeypatch, previewable, tmp_path)
-    assert _post(previewable).status_code == 200
     assert [_rows(previewable.engine, model) for model in trace] == before

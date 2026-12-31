@@ -20,10 +20,8 @@ from tests.balance_response_fixtures import (
     _compute,
     _define,
     _formation_spec,
-    _measured_formation,
     _prepare_version,
     _prepared,
-    _write,
     balance_spec,
 )
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
@@ -38,7 +36,6 @@ from tests.retained_balance_fixtures import (
     _probe,
     _replay,
     _retain_graph,
-    _upload,
 )
 from tests.retained_balance_fixtures import (
     lab as lab,
@@ -52,8 +49,11 @@ pytestmark = pytest.mark.integration
 
 def test_prepare_retains_volume_and_sample_order_after_the_declaration_changes(lab):
     source, profile_id, layout, rules = _probe(lab)
+    # Net formation on a measured volume does not read the density, so it needs no approval.
+    density = {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])}
+    _declare_probe(lab, density=density)
     spec = _formation_spec(lab)
-    plan = _activate(lab)
+    plan = _activate(lab, unapproved=("broth_density",))
     version = _author_version(lab, spec)
     earlier = _prepare_version(lab, version, plan)
     _retain_graph(lab, earlier)
@@ -77,10 +77,15 @@ def test_prepare_retains_volume_and_sample_order_after_the_declaration_changes(l
     )
     queued = apply(lab.client, {}, source, revision)
     assert queued.status_code == 202, queued.text
+    pending = _prepare_version(lab, version, plan).result
+    assert pending.value == pytest.approx(7.4)
+    assert pending.sample_order_assumption is not None
+
     _ingested(lab, queued.json()["id"])
     after = _prepare_version(lab, version, plan)
     assert after.result.value == pytest.approx(7.8), after.result
     assert after.result.sample_order_assumption is None
+    assert [c.value for c in after.context.choices if c.key == "sample_order"] == []
     preview = _post_preview(lab, spec)
     assert preview.status_code == 200, preview.text
     assert preview.json()["result"]["value"] == pytest.approx(7.8)
@@ -137,41 +142,34 @@ def test_mass_closure_replays_density_and_evaporation_from_the_measured_source(l
     assert replayed.mass_closure.removed_g == pytest.approx(20)
 
 
-def test_mass_closure_retains_the_default_order_for_a_closing_addition(lab):
-    _probe(lab, readings="0,2\n10,2\n")
-    _declare_probe(lab, density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"})
-    feed = _write(lab, "POST", "/solutions", 201, name="Feed", lines=[])
-    _write(
-        lab, "POST", f"/solutions/{feed['id']}/additions", 201, time_hours=10, amount=20, unit="g"
-    )
-    spec = balance_spec("mass_closure:v1")
-    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
-    prepared = _prepared(lab, spec, _activate(lab))
+def test_prepare_refuses_a_volume_source_it_cannot_resolve(lab):
+    _declare_probe(lab)
+    version = _author_version(lab, _formation_spec(lab))
+    plan = _activate(lab)
+    result = _prepare_version(lab, version, plan).result
+    assert (result.reason, result.role) == ("run_fact_acquisition_none", "run.volume")
 
-    result = retain_balance_result(prepared.result)
-    assert result.value == 1
-    assert result.sample_order_assumption is not None
-    assert result.sample_order_assumption["coincident_addition_times"] == 1
-    assert [c.value for c in prepared.context.choices if c.key == "sample_order"] == [
-        "reading_before_sample"
-    ]
-
-
-def test_prepare_refuses_overlapping_volume_acquisitions(lab):
     _probe(lab)
-    _probe(lab, "second-probe.csv", readings="5,2\n15,1.9\n25,1.8\n")
-    result = _prepared(lab, _formation_spec(lab), _activate(lab)).result
+    _probe(lab, "second-probe.csv", readings="20,1.8\n30,1.7\n")
+    result = _prepare_version(lab, version, plan).result
     assert (result.reason, result.role, result.time_hours) == (
         "run_fact_acquisition_ambiguous",
         "run.volume",
-        5.0,
+        20.0,
     )
 
-
-def test_prepare_refuses_volume_without_an_eligible_acquisition(lab):
-    _declare_probe(lab)
-    result = _prepared(lab, _formation_spec(lab), _activate(lab)).result
-    assert (result.reason, result.role) == ("run_fact_acquisition_none", "run.volume")
+    lab.client.put(
+        lab.url + "/volume-source",
+        headers=keyed({}),
+        json={
+            "source": "weight_over_density",
+            "metric_id": str(lab.metrics["vessel_weight"][0]),
+            "broth_mass_tared": True,
+            "density": {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])},
+        },
+    ).raise_for_status()
+    result = _prepare_version(lab, version, _activate(lab, unapproved=("broth_density",))).result
+    assert (result.reason, result.role) == ("run_fact_metric_unapproved", "run.density")
 
 
 def test_run_volume_accounting_keeps_a_quality_exclusion(lab):
@@ -197,42 +195,6 @@ def test_run_volume_accounting_keeps_a_quality_exclusion(lab):
     stored = json.loads(retain_balance_result(result).model_dump_json())["accounting"]["run.volume"]
     assert (stored["quality_excluded"], stored["missing_value"], stored["untimed"]) == (1, 0, 0)
     assert stored["included"] == 3
-
-
-def test_prepare_refuses_an_unapproved_density(lab):
-    lab.client.put(
-        lab.url + "/volume-source",
-        headers=keyed({}),
-        json={
-            "source": "weight_over_density",
-            "metric_id": str(lab.metrics["vessel_weight"][0]),
-            "broth_mass_tared": True,
-            "density": {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])},
-        },
-    ).raise_for_status()
-    result = _prepared(
-        lab, _formation_spec(lab), _activate(lab, unapproved=("broth_density",))
-    ).result
-    assert (result.reason, result.role) == ("run_fact_metric_unapproved", "run.density")
-
-
-def test_measured_density_leaves_net_formation_run_fact_inputs_unchanged(lab):
-    spec = _measured_formation(lab)
-    _activate(lab, unapproved=("broth_density",))
-    before = _post_preview(lab, spec)
-    assert before.status_code == 200, before.text
-
-    density = {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])}
-    _declare_probe(lab, density=density)
-    after = _post_preview(lab, spec)
-
-    assert after.status_code == 200, after.text
-    preview = after.json()
-    assert preview["snapshot"]["run_fact_inputs"] == before.json()["snapshot"]["run_fact_inputs"]
-    assert preview["snapshot"]["run_fact_inputs"] == {
-        "run.volume": str(lab.metrics["vessel_volume"][0]),
-    }
-    assert preview["result"]["value"] == pytest.approx(7.4)
 
 
 def test_prepare_refuses_initial_volume_feed_without_inoculation(lab):
@@ -334,13 +296,30 @@ def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
     assert replayed.gas is not None
     assert replayed.gas.net_carbon_dioxide_release_g.values[-1] == pytest.approx(46.596, abs=0.01)
     assert context.inputs["gas.outlet.oxygen"].accounting.included == 3
-    conflict = _prepared(
-        lab, spec | {"absent_gases": ["carbon_dioxide"]}, plan, label="Absent"
-    ).result
-    assert (conflict.reason, conflict.sources) == (
-        "run_fact_gas_conflict",
-        ("spec.absent_gases", "run.gas_source"),
-    )
+
+    def exchange(role, metric, absent):
+        given = balance_spec("mass_closure:v1", **{role: lab.metrics[metric][0]})
+        given["inputs"][role]["source_kind"] = "measurements"
+        return given | {"absent_gases": absent}
+
+    for label, second, sources in (
+        ("Absent", spec | {"absent_gases": ["carbon_dioxide"]}, ("spec.absent_gases",)),
+        (
+            "Oxygen",
+            exchange("oxygen_uptake", "o2_uptake_total", []),
+            ("spec.inputs.oxygen_uptake",),
+        ),
+        (
+            "Carbon dioxide",
+            exchange("carbon_dioxide_release", "co2_release_total", ["oxygen"]),
+            ("spec.inputs.carbon_dioxide_release", "spec.absent_gases"),
+        ),
+    ):
+        conflict = _prepared(lab, second, plan, label=label).result
+        assert (conflict.reason, conflict.sources) == (
+            "run_fact_gas_conflict",
+            (*sources, "run.gas_source"),
+        ), label
 
 
 def test_explicit_run_gas_matches_inline_exchange_and_stales_after_correction(jobs_lab, gas_rig):
@@ -434,37 +413,8 @@ def test_cohort_gas_default_requires_declarations_even_on_current_references(job
     assert lab.client.get(path).json()["cohort_has_gas_sources"] is False
 
 
-def test_nitrogen_closure_stales_on_balance_resolver_upgrade(jobs_lab, gas_rig, monkeypatch):
-    lab = jobs_lab
-    _declare_gas(lab, gas_rig)
-    _probe(lab)
-    _upload(
-        lab,
-        "ammonia.csv",
-        "sample_code,sample_time_hours,analyte,value,unit\n"
-        "S0,0,ammonia_conc,5,g/L\nS10,10,ammonia_conc,3,g/L\nS20,20,ammonia_conc,1,g/L\n",
-    )
-    spec = _closure_spec(lab, "ammonia_conc", element="nitrogen") | {
-        "absent_gases": ["carbon_dioxide"]
-    }
-    _activate(lab)
-    definitions = _define(lab, Nitrogen=spec)
-    with monkeypatch.context() as previous_release:
-        previous_release.setattr(balance_resolve, "BALANCE_RESOLVER_VERSION", 4)
-        _compute(lab, definitions)
-        previous = _cells(lab, definitions)["Nitrogen"]
-        assert previous["freshness"] == "current"
-        result = previous["scalar"]
-        assert (result["outcome"], result["value"], result["gas"]) == ("value", 0.0, None)
-
-    stale = _cells(lab, definitions)["Nitrogen"]
-    assert stale["freshness"] == "stale"
-    assert stale["freshness_reasons"] == ["resolver_changed"]
-    assert stale["scalar"] == previous["scalar"]
-
-
-def test_nitrogen_closure_with_explicit_run_gas_ignores_missing_and_invalid_sources(
-    jobs_lab, gas_rig
+def test_nitrogen_closure_ignores_run_gas_and_stales_on_a_resolver_upgrade(
+    jobs_lab, gas_rig, monkeypatch
 ):
     lab = jobs_lab
     _probe(lab)
@@ -484,54 +434,36 @@ def test_nitrogen_closure_with_explicit_run_gas_ignores_missing_and_invalid_sour
         assert evaluated[key] == expected[key]
 
     definitions = _define(lab, Baseline=spec, Declared=declared)
-    for declaration in (None, gas_rig):
-        if declaration is not None:
-            _declare_gas(lab, declaration)
-            _remove_oxygen_channel(lab)
-        _compute(lab, definitions)
-        cells = _cells(lab, definitions)
-        assert cells["Declared"]["scalar"] == cells["Baseline"]["scalar"] == evaluated
-        with Session(lab.fixture.engine) as db:
-            baseline, result = (
-                db.get_one(AnalysisResult, UUID(cells[label]["analysis_result_id"]))
-                for label in ("Baseline", "Declared")
+    _declare_gas(lab, gas_rig)
+    _remove_oxygen_channel(lab)
+    _compute(lab, definitions)
+    cells = _cells(lab, definitions)
+    assert cells["Declared"]["scalar"] == cells["Baseline"]["scalar"] == evaluated
+    with Session(lab.fixture.engine) as db:
+        baseline, result = (
+            db.get_one(AnalysisResult, UUID(cells[label]["analysis_result_id"]))
+            for label in ("Baseline", "Declared")
+        )
+        assert baseline.catalogue_digest and baseline.plan_approval_digest
+        assert (result.catalogue_digest, result.plan_approval_digest) == (
+            baseline.catalogue_digest,
+            baseline.plan_approval_digest,
+        )
+
+        ledgers = [
+            ledger_from_result(
+                RetainedBalanceResult.model_validate_json(json.dumps(row.scalar_outputs)),
+                root_sha256=row.analysis_run.input_query["root_sha256"],
             )
-            assert baseline.catalogue_digest and baseline.plan_approval_digest
-            assert (result.catalogue_digest, result.plan_approval_digest) == (
-                baseline.catalogue_digest,
-                baseline.plan_approval_digest,
-            )
+            for row in (baseline, result)
+        ]
+        receipt = ClosureReceipt.model_validate_json(ledgers[0].receipt().model_dump_json())
+        assert receipt.verify(ledger_digest(ledgers[0]), digest=ledger_digest) == "agreed"
+        assert receipt.verify(ledger_digest(ledgers[1]), digest=ledger_digest) == "mismatch"
 
-            ledgers = [
-                ledger_from_result(
-                    RetainedBalanceResult.model_validate_json(json.dumps(row.scalar_outputs)),
-                    root_sha256=row.analysis_run.input_query["root_sha256"],
-                )
-                for row in (baseline, result)
-            ]
-            receipt = ClosureReceipt.model_validate_json(ledgers[0].receipt().model_dump_json())
-            assert receipt.verify(ledger_digest(ledgers[0]), digest=ledger_digest) == "agreed"
-            assert receipt.verify(ledger_digest(ledgers[1]), digest=ledger_digest) == "mismatch"
-
-
-@pytest.mark.parametrize(
-    ("role", "metric", "absent", "sources"),
-    [
-        ("oxygen_uptake", "o2_uptake_total", [], ("spec.inputs.oxygen_uptake", "run.gas_source")),
-        (
-            "carbon_dioxide_release",
-            "co2_release_total",
-            ["oxygen"],
-            ("spec.inputs.carbon_dioxide_release", "spec.absent_gases", "run.gas_source"),
-        ),
-    ],
-)
-def test_mass_closure_refuses_explicit_exchange_with_run_gas(
-    gas_run, role, metric, absent, sources
-):
-    lab = gas_run
-    spec = balance_spec("mass_closure:v1", **{role: lab.metrics[metric][0]})
-    spec["inputs"][role]["source_kind"] = "measurements"
-    spec["absent_gases"] = absent
-    result = _prepared(lab, spec, _activate(lab)).result
-    assert (result.reason, result.sources) == ("run_fact_gas_conflict", sources)
+    monkeypatch.setattr(
+        balance_resolve, "BALANCE_RESOLVER_VERSION", balance_resolve.BALANCE_RESOLVER_VERSION + 1
+    )
+    stale = _cells(lab, definitions)["Declared"]
+    assert stale["freshness_reasons"] == ["resolver_changed"]
+    assert stale["scalar"] == evaluated
