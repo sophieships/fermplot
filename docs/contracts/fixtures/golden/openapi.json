@@ -43037,6 +43037,9 @@
           "campaign": {
             "$ref": "#/components/schemas/RunFacetField"
           },
+          "medium": {
+            "$ref": "#/components/schemas/RunFacetField"
+          },
           "model_key": {
             "$ref": "#/components/schemas/RunFacetField"
           },
@@ -43071,6 +43074,9 @@
           "site": {
             "$ref": "#/components/schemas/RunFacetField"
           },
+          "strain": {
+            "$ref": "#/components/schemas/RunFacetField"
+          },
           "tags": {
             "$ref": "#/components/schemas/RunFacetField"
           }
@@ -43080,6 +43086,8 @@
           "site",
           "scale_l",
           "organism",
+          "strain",
+          "medium",
           "product",
           "model_key",
           "operation_mode",
@@ -43316,7 +43324,6 @@
         "type": "object"
       },
       "RunListItem": {
-        "description": "A run-list row, which also names the run's experiment.",
         "properties": {
           "campaign": {
             "anyOf": [
@@ -43376,6 +43383,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medium"
           },
           "model_key": {
             "anyOf": [
@@ -43538,6 +43556,17 @@
             "title": "Status",
             "type": "string"
           },
+          "strain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strain"
+          },
           "tags": {
             "anyOf": [
               {
@@ -43588,7 +43617,9 @@
           "seed",
           "tags",
           "duration_hours",
-          "experiment_name"
+          "experiment_name",
+          "strain",
+          "medium"
         ],
         "title": "RunListItem",
         "type": "object"
@@ -92698,6 +92729,9 @@
             "schema": {
               "default": "created_at",
               "enum": [
+                "strain",
+                "medium",
+                "experiment_name",
                 "name",
                 "status",
                 "start_time",
@@ -92925,6 +92959,60 @@
                 }
               ],
               "title": "Organism"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "medium",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Medium"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain_medium_match",
+            "required": false,
+            "schema": {
+              "default": "and",
+              "enum": [
+                "and",
+                "or"
+              ],
+              "title": "Strain Medium Match",
+              "type": "string"
             }
           },
           {
@@ -94276,7 +94364,7 @@
     },
     "/api/runs/facets": {
       "get": {
-        "description": "Return all matching seed sources and up to 50 values per other workspace facet.",
+        "description": "Return all strains, media and seed sources and up to 50 values per other facet.",
         "operationId": "list_run_facets_api_runs_facets_get",
         "parameters": [
           {
@@ -94454,6 +94542,60 @@
                 }
               ],
               "title": "Organism"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "medium",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Medium"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strain_medium_match",
+            "required": false,
+            "schema": {
+              "default": "and",
+              "enum": [
+                "and",
+                "or"
+              ],
+              "title": "Strain Medium Match",
+              "type": "string"
             }
           },
           {
