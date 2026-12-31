@@ -60,6 +60,24 @@ async function renderPanel(
 }
 
 describe('DataSourcesPanel', () => {
+  it('shows the original cell and time in the source omission report', async () => {
+    await renderPanel([
+      source(elapsedId, 'vessel.xlsx', {
+        omissions: [
+          {
+            sheet: 'Vessel 1',
+            count: 1,
+            code: 'value_not_numeric',
+            reason: 'is not a number',
+            items: [{ cell: 'B3', row: 3, channel: 'pH', text: 'probe off', time_text: '2' }],
+          },
+        ],
+      }),
+    ]);
+    await userEvent.setup().click(await screen.findByText(/1 · Vessel 1 · is not a number/));
+    expect(screen.getByText('B3 · pH · “probe off” · Time 2')).toBeVisible();
+  });
+
   it('reports a failed sources read and reads again on retry', async () => {
     const { api } = await renderPanel(refusal(500, 'Sources are offline.'));
 

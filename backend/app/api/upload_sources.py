@@ -6,20 +6,19 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import HTTPException, status
-from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import parse_id_or_not_found, workspace_not_found
 from app.core.clock import utc_now
-from app.core.ingestion_status import INGESTION_FAILED
-from app.core.run_status import RunStatus
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext
 from app.services.command_transactions import is_command_busy_error
+from app.services.run_drafts import create_draft
+from app.services.staged_source_files import active_source
 
 logger = logging.getLogger(__name__)
 
@@ -56,18 +55,13 @@ def refuse_reinterpreted_source(
     """
     if checksum is None:
         return
-    has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
-    has_live_job = exists().where(
-        IngestionJob.data_source_id == DataSource.id,
-        ~INGESTION_FAILED.sql(IngestionJob.status),
-    )
     reinterpreted = (
         db.query(DataSource)
         .filter(
             DataSource.run_id == run_id,
             DataSource.checksum == checksum,
             DataSource.interpretation_fingerprint != interpretation_fingerprint,
-            or_(~has_job, has_live_job),
+            active_source(),
         )
         .order_by(DataSource.created_at, DataSource.id)
         .first()
@@ -138,6 +132,7 @@ def create_run_and_datasource(
     source_kind: str,
     source_profile_revision_id: uuid.UUID | None,
     run_name: str,
+    drop_created: bool = False,
     source_id: uuid.UUID | None = None,
 ) -> tuple[Run, DataSource]:
     """Create a new run and attached data source for an uploaded file.
@@ -145,15 +140,13 @@ def create_run_and_datasource(
     The source takes the uploaded file's id unless the caller names another, as a split
     does for each of its series.
     """
-    db_run = Run(
+    db_run = create_draft(
+        db,
         workspace_id=workspace_id,
         name=run_name,
-        status=RunStatus.DRAFT,
         timezone=interpretation.timezone,
-        run_metadata={"source_file": safe_name},
+        run_metadata={"source_file": safe_name, **({"drop_created": True} if drop_created else {})},
     )
-    db.add(db_run)
-    db.flush()
 
     db_data_source = _new_source(
         source_id=uploaded_file.id if source_id is None else source_id,

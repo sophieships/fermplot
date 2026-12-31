@@ -31,13 +31,19 @@ export function AcceptInviteForm(): React.ReactElement {
       invalidActions={
         <>
           <Button asChild className="w-full">
-            <Link to="/forgot-password">Email me a new sign-in link</Link>
+            <Link reloadDocument to="/forgot-password">
+              Email me a new sign-in link
+            </Link>
           </Button>
           <Button asChild variant="outline" className="w-full">
-            <Link to="/request-access">Request access again</Link>
+            <Link reloadDocument to="/request-access">
+              Request access again
+            </Link>
           </Button>
           <Button asChild variant="ghost" className="w-full">
-            <Link to="/login">Back to sign in</Link>
+            <Link reloadDocument to="/login">
+              Back to sign in
+            </Link>
           </Button>
         </>
       }

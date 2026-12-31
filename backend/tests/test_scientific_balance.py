@@ -360,6 +360,28 @@ def test_yield_from_ten_grams_of_substrate_with_a_residual(censoring, residual, 
     assert (assay.assay_origin, assay.reporting_limit_g_per_l) == ("residual", residual)
 
 
+@pytest.mark.reference
+def test_yield_does_not_drop_a_censored_product_at_the_start():
+    result = _evaluate(
+        YIELD,
+        {
+            "volume": [(0, 1), (12, 1), (24, 1)],
+            "formed_concentration": [
+                Observation("start", ACQUISITION, "good", 0.1, 0, censoring="left"),
+                (12, 2),
+                (24, 4),
+            ],
+            "consumed_concentration": [(0, 10), (12, 7), (24, 4)],
+        },
+        gap=12,
+    )
+    assert (result.value, result.reason, result.role) == (
+        None,
+        "result_censored",
+        "formed_concentration",
+    )
+
+
 def test_yield_keeps_its_scalar_when_a_censored_interior_assay_has_no_effect():
     result = _evaluate(
         YIELD,

@@ -356,7 +356,7 @@ def publish_retained_execution(
                 scalar_context.partner_approval,
             ),
         )
-        scalar = scalar_context.result
+        scalar = scalar_context.result.for_matrix()
         acquisition_id = scalar_context.acquisition.id if scalar_context.acquisition else None
         metric_id = scalar_context.spec.input.metric_id
         warnings = resolver_exclusion_warnings(scalar_context.resolver_exclusions)

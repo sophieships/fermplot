@@ -84,7 +84,6 @@ function renderGrid(
       // A real colour per slot: an invalid value is dropped from the style attribute.
       slotColor={(slot) => `rgb(${slot}, 0, 0)`}
       seriesSlots={seriesSlots}
-      onExportPanel={vi.fn()}
     />
   );
 }
@@ -164,14 +163,14 @@ describe('MetricPanelGrid partial failure', () => {
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(2);
   });
 
-  it('states what the reader can do, and keeps the exception on the title', async () => {
+  it('offers a recovery step without exposing the chart exception', async () => {
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer')]);
 
     const cause = await screen.findByText(
       'The chart could not be drawn. Retry, or reload the page.'
     );
-    expect(cause).toHaveAttribute('title', 'Chart engine failed');
+    expect(cause).toBeVisible();
     expect(screen.queryByText('Chart engine failed')).not.toBeInTheDocument();
   });
 

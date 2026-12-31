@@ -6,7 +6,7 @@ A formula copies its named definitions and evaluates them together at the curren
 run revision. Recompute reads corrections. Editing or deleting a source declaration
 does not edit a copy. Each operand uses its own approved acquisition, quality and
 window. Only observations admitted by the selected summary contribute. Exclusions
-stay in the input manifest. The displayed evidence lists up to 4,096 readings per
+stay in the input manifest. The displayed evidence lists up to 512 readings per
 operand and states how many additional rows the manifest holds.
 
 For two summaries in the **same catalog unit**, `sum:v1` is x + y,
@@ -33,6 +33,8 @@ are listed and excluded. A zero divisor refuses the summary. There is no time
 tolerance. The chosen summary operates on calculated points only.
 
 The calculated series is evidence of a declaration, never a measurement channel.
-It retains at most 4,096 rows per input and refuses longer series. A correction
+All selected observations contribute before limiting the displayed evidence to
+the first and last 256 rows per table. The manifest retains the source records.
+A window above 100,000 rows per input refuses to bound working memory. A correction
 marks the old result stale. Recompute rebuilds the series from the new snapshot.
 These operations have no effect on previously reported values.

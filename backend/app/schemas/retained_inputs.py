@@ -62,6 +62,7 @@ ResolverReason = Literal[
     "unit_evidence_unreviewed",
     "gas_flow_unchecked",
     "source_unit_not_approved",
+    "import_gap",
     "log_unit_incompatible",
     "canonical_unit_mismatch",
     "retained_source_unavailable",
@@ -291,7 +292,8 @@ class RetainedRateFit(RetainedRateFitV1):
         FiniteFloat | None, NotAChoice("Reports the computed residual autocorrelation.")
     ] = Field(ge=-1, le=1)
     standard_error_reason: Annotated[
-        Literal["autocorrelated_residuals", "fit_unavailable"] | None,
+        Literal["autocorrelated_residuals", "insufficient_distinct_times", "fit_unavailable"]
+        | None,
         NotAChoice("Explains a withheld standard error."),
     ]
 
@@ -352,7 +354,9 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     time_hours: FiniteFloat | None = None
     event_time_hours: FiniteFloat | None = None
     distance_hours: FiniteFloat | None = None
-    evaluator_version: Literal[1, 2, 3, 4]
+    censoring: Censoring | None = Field(default=None, exclude_if=lambda v: v is None)
+    reporting_limit: FiniteFloat | None = Field(default=None, exclude_if=lambda v: v is None)
+    evaluator_version: Literal[1, 2, 3, 4, 5, 6]
     calculated: CalculationEvidence | None = Field(default=None, exclude_if=lambda v: v is None)
     titer_basis: TiterBasis | None = Field(default=None, exclude_if=lambda value: value is None)
     titer_partners: tuple[TiterPartner, ...] | None = Field(
@@ -378,6 +382,22 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
             ):
                 raise ValueError("Only an unavailable fit withholds as fit_unavailable")
         return self
+
+    def for_matrix(self) -> Self:
+        """Keep calculation rows in the input manifest, outside the matrix byte budget."""
+        evidence = self.calculated
+        if evidence is None:
+            return self
+        summary = CalculationEvidence(
+            formula=evidence.formula,
+            left=[],
+            right=[],
+            omitted=evidence.omitted
+            + len(evidence.left)
+            + len(evidence.right)
+            + len(evidence.series or []),
+        )
+        return self.model_copy(update={"calculated": summary})
 
     @classmethod
     def from_result(cls, result: ScalarResult) -> RetainedScalarResult:

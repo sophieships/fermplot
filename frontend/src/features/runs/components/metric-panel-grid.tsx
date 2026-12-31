@@ -1,6 +1,8 @@
+import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { RunEventMarker } from '@/components/charts/event-label-placement';
+import { excludedNotes, FigureGrid, type PanelContext } from '@/components/charts/figure-menu';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -23,12 +25,13 @@ import {
 import { eventLabelsAt } from '@/components/charts/run-event-markers';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
-import type { SeriesDescriptor } from '@/lib/series-identity';
+import { type SeriesDescriptor, seriesCanUseRunAnnotations } from '@/lib/series-identity';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 export interface MetricPanelPlot {
+  observationOrigins?: ObservationOrigin[];
   descriptors?: SeriesDescriptor[];
   pointNotes?: (string | null)[];
   cursorStops?: readonly number[];
@@ -58,6 +61,7 @@ export interface MetricPanelSpec extends MetricPanelPlot {
 }
 
 interface MetricPanelGridProps {
+  inspect?: (instance: EChartsInstance, slot: number) => React.ReactNode;
   panels: readonly MetricPanelPlot[];
   groupId: string;
   originLabel?: string;
@@ -69,7 +73,7 @@ interface MetricPanelGridProps {
   slotColor: (slot: number) => string;
   /** Colour slot by panel `code`, from `seriesColorSlots`. */
   seriesSlots: ReadonlyMap<string, number>;
-  onExportPanel?: (slot: number) => void;
+  figure?: PanelContext;
   onViewAsTable?: (slot: number) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
   logMetrics?: ReadonlySet<string>;
@@ -83,6 +87,7 @@ export const PANEL_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1
 
 export function MetricPanelGrid({
   panels,
+  inspect,
   groupId,
   originLabel,
   xDomain,
@@ -92,7 +97,7 @@ export function MetricPanelGrid({
   productionBand,
   slotColor,
   seriesSlots,
-  onExportPanel,
+  figure,
   onViewAsTable,
   onZoomChange,
   logMetrics,
@@ -196,66 +201,95 @@ export function MetricPanelGrid({
         });
 
   return (
-    <div className="@container">
-      <div
-        className="relative"
-        onMouseMove={trackPointer}
-        onMouseLeave={clear}
-        data-testid="metric-panel-grid"
-      >
-        <PanelFailureBanner
-          failedCount={failedCount}
-          panelCount={panels.length}
-          onRetry={retryFailed}
-        />
-        <div className={PANEL_GRID_CLASS}>
-          {panels.map((panel, slot) => (
-            <MetricPanelBoundary
-              key={boundaryKey(panel.code)}
-              metricName={panel.name}
-              slotColor={slotColor(slotOf(panel, slot))}
-              unit={panel.unit}
-              onErrorChange={(error) => markFailed(panel.code, error !== null)}
-            >
-              <MetricPanel
-                groupId={groupId}
-                footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
-                chart={charts[slot]}
-                gutterPx={gutterPx}
-                titleDetail={
-                  (panel.descriptors?.length ?? 0) > 1
-                    ? `Acquisitions ${panel.descriptors?.map((entry) => entry.acquisition.id).join(', ')}`
-                    : panel.descriptors?.[0] && `Acquisition ${panel.descriptors[0].acquisition.id}`
-                }
-                plotLabel={
-                  panel.pointNotes &&
-                  `${panel.name}${panel.unit ? ` (${panel.unit})` : ''} against elapsed hours`
-                }
-                cursorHours={cursorHours}
-                cursorStops={panel.cursorStops}
-                onCursorChange={setCursorHours}
-                onZoomChange={onZoomChange}
-                onExportPng={onExportPanel && (() => onExportPanel(slot))}
-                onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
-                onYScaleChange={
-                  onMetricScaleChange && ((scale) => onMetricScaleChange([panel.metricCode], scale))
-                }
-              />
-            </MetricPanelBoundary>
-          ))}
-        </div>
-        {cursorHours !== null && pointer && rows.length > 0 && (
-          <MetricHoverCard
-            hours={cursorHours}
-            clockOriginMs={clockOriginMs}
-            events={eventLabelsAt(events, cursorHours)}
-            rows={rows}
-            slotColor={slotColor}
-            anchor={pointer}
+    <FigureGrid count={panels.length} name={`${figure?.name ?? 'run'}-panels`}>
+      <div className="@container">
+        <div
+          className="relative"
+          onMouseMove={trackPointer}
+          onMouseLeave={clear}
+          data-testid="metric-panel-grid"
+        >
+          <PanelFailureBanner
+            failedCount={failedCount}
+            panelCount={panels.length}
+            onRetry={retryFailed}
           />
-        )}
+          <div className={PANEL_GRID_CLASS}>
+            {panels.map((panel, slot) => (
+              <MetricPanelBoundary
+                key={boundaryKey(panel.code)}
+                metricName={panel.name}
+                slotColor={slotColor(slotOf(panel, slot))}
+                unit={panel.unit}
+                onErrorChange={(error) => markFailed(panel.code, error !== null)}
+              >
+                <MetricPanel
+                  inspect={inspect && ((instance) => inspect(instance, slot))}
+                  groupId={groupId}
+                  footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
+                  chart={charts[slot]}
+                  pins={
+                    panel.observationOrigins && {
+                      origins: panel.observationOrigins,
+                      runClock: panel.descriptors?.every(seriesCanUseRunAnnotations),
+                    }
+                  }
+                  gutterPx={gutterPx}
+                  titleDetail={
+                    (panel.descriptors?.length ?? 0) > 1
+                      ? `Acquisitions ${panel.descriptors?.map((entry) => entry.acquisition.id).join(', ')}`
+                      : panel.descriptors?.[0] &&
+                        `Acquisition ${panel.descriptors[0].acquisition.id}`
+                  }
+                  plotLabel={
+                    panel.pointNotes &&
+                    `${panel.name}${panel.unit ? ` (${panel.unit})` : ''} against elapsed hours`
+                  }
+                  cursorHours={cursorHours}
+                  cursorStops={panel.cursorStops}
+                  onInspect={setPointer}
+                  onCursorChange={setCursorHours}
+                  onZoomChange={onZoomChange}
+                  figureIndex={slot}
+                  figure={
+                    figure && {
+                      name: figure.name,
+                      notes: [
+                        ...excludedNotes(
+                          figure.exclusions,
+                          panel.metricCode,
+                          panel.descriptors ?? [],
+                          figure.name
+                        ),
+                      ],
+                      provenance: figure.provenance && {
+                        ...figure.provenance,
+                        series_descriptors: panel.descriptors,
+                      },
+                    }
+                  }
+                  onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
+                  onYScaleChange={
+                    onMetricScaleChange &&
+                    ((scale) => onMetricScaleChange([panel.metricCode], scale))
+                  }
+                />
+              </MetricPanelBoundary>
+            ))}
+          </div>
+          {cursorHours !== null && pointer && rows.length > 0 && (
+            <MetricHoverCard
+              hours={cursorHours}
+              clockOriginMs={clockOriginMs}
+              events={eventLabelsAt(events, cursorHours)}
+              rows={rows}
+              slotColor={slotColor}
+              anchor={pointer}
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </FigureGrid>
   );
 }
 

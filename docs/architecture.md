@@ -46,6 +46,68 @@ flowchart LR
   `docs/contracts/workspace-route-permissions.json` and
   `docs/contracts/workspace-read-scopes/`.
 
+See the [seed train decision](seed-train.md) for inoculation links between runs.
+
+## Run and experiment notes
+
+Workspace viewers can read discussions. Technicians and higher roles can post notes and
+reply. Authors and workspace admins can edit or delete them. An edit must include the
+loaded `edited_at` value, initially null. A stale edit returns `409 note_changed` so the
+writer can compare their draft with the current text. Deletion clears the text and
+pin while retaining the thread identity for replies. Audit entries identify the note and
+its subject without copying the text.
+
+Experiment pins also appear on the selected run. Time pins move when the origin changes
+only if a measurement channel has timestamps. Without an origin, a single source-relative
+clock can carry time pins. With several independent clocks, the picker offers reading
+pins instead. Reading pins follow the source cell at its current hour and
+disappear from the plot when it is absent. Removing the source clears the source ID and
+keeps the note, column and row. Notes leave quality flags and data revisions unchanged.
+Run and experiment searches match the discussions on their respective pages. Run bundles
+include notes in `run.json` with metadata. Full workspace bundles include `notes.jsonl`
+when notes exist.
+Delegated credentials cannot access or search discussions.
+
+## Reusing a run setup
+
+The upload handler and `POST /api/runs` start the same draft. A setup preview projects only
+named planning fields, the organism and strain, equipment, operation mode, time zone, metric
+and unit labels, planned design factors, and recipes. Drafts have fresh recipe identities,
+including for nested stocks. Declared volume and gas sources, calibrations, opening amounts,
+solution lots and bottle changes stay with the original run. Drafts start without readings,
+recorded additions, events, samples, notes, files, results or dates. Feed plans and metric
+labels are for planning only and supply no measurement or unit evidence.
+
+Scientists can save, edit and delete named workspace templates. A preview digest covers the
+source revision and settings. Starting up to 24 drafts checks that digest and writes the batch
+in one command. Default names continue after the highest numbered run with that prefix in the
+workspace. A name conflict rejects the whole batch. The receipt identifies the first draft
+and lists the new run IDs in order.
+Each run keeps its own settings and the originating template ID, name and revision. Editing or
+deleting a template leaves those copies intact. Uploading from a draft attaches the file to
+that run.
+
+A follow-up batch selects one experiment revision and a source setup, vessel and planned
+unit per draft. Empty settings are available when starting from a design. The command locks
+the experiment and checks every source digest before binding drafts to free units or creating
+treatment copies. A copy keeps the block and note. It gets a new label, position and reviewed
+planned values. Changing any planned value clears the replicate group, replicate kind and
+design role. A validation role never transfers to a copy. Placement, execution history and
+prediction commitments stay on the original unit. The first assignment starts a planned
+experiment. A refusal rolls back drafts, assignments, planned values and activation together.
+Ordinary drafts start unassigned.
+
+The planner shows copied and planned values together. It uses the plan for matching
+temperature (Celsius), agitation (rpm), pH, strain, medium and feed settings. When a temperature
+or agitation unit matches but the name is unfamiliar, the scientist chooses whether to
+apply that factor to the setpoint. A changed medium leaves out the source medium recipe
+and mixtures that use it. The planner identifies the recipe by the source medium name,
+that name followed by “medium”, or “Medium”. Vessel changes do not scale settings.
+Assigned experiment factors govern analysis. Sampling times are free text for the vessel
+sheet and do not create observations. Browser printing reads the run, its
+current assignment, planned factors and direct seed links. The QR code encodes the same
+address printed on the sheet.
+
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed
@@ -183,7 +245,7 @@ stateDiagram-v2
 ```
 
 Background work (ingestion, response evaluation, response previews, async artifact
-materialization, and source-profile matching) runs in the worker process from the shared
+materialization, staged file review, and source-profile matching) runs in the worker process from the shared
 `jobs` table (`docs/ops/stuck-states.md` covers recovery):
 
 - **Slots and backends:** per-workspace concurrency slot pools bound parallelism without

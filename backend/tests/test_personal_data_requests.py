@@ -177,6 +177,10 @@ def test_export_and_delete_one_person(owner_db, api_client, admin, mail, monkeyp
     )
 
     db = owner_db
+    db.execute(
+        "INSERT INTO oidc_identities (user_id, issuer, subject) VALUES (%s, %s, %s)",
+        (user_id, "https://issuer.example", "member"),
+    )
     # A fixed-run grant normally reads only. A retained receipt exercises the run cleanup
     # independently of the foreign key cascade that deletes grants for unused credentials.
     db.execute(
@@ -227,6 +231,9 @@ def test_export_and_delete_one_person(owner_db, api_client, admin, mail, monkeyp
     assert exported["workspaces"] == [
         {"id": workspace_id, "name": WORKSPACE_NAME, "slug": WORKSPACE_SLUG}
     ]
+    assert exported["oidc_identities"] == [
+        {"user_id": user_id, "issuer": "https://issuer.example", "subject": "member"}
+    ]
     assert [item["user_id"] for item in exported["user_roles"]] == [user_id]
     assert {item["id"] for item in exported["delegated_credentials"]} == {
         unused_id,
@@ -262,6 +269,7 @@ def test_export_and_delete_one_person(owner_db, api_client, admin, mail, monkeyp
     credentials = [unused_id, used_id, fixed_id]
     for table, key, ids in (
         ("user_roles", "user_id", [user_id]),
+        ("oidc_identities", "user_id", [user_id]),
         ("user_sessions", "user_id", [user_id]),
         ("workspace_memberships", "user_id", [user_id]),
         ("delegated_credential_scopes", "credential_id", credentials),

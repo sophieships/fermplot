@@ -1,12 +1,31 @@
 # fermPlot scientific methods
 
-Published equations, conventions, and literature references behind fermPlot's scalar,
-reactor-balance, off-gas, and bioreactor-scale calculations. Statistical modeling and
-design-of-experiments methods live in [`docs/statistical-methods.md`](statistical-methods.md).
-Authoritative input schemas, refusal codes, and edge-case rules live in the backend
-services and their `@pytest.mark.reference` tests.
+See also [statistical methods and experimental design](statistical-methods.md).
+Backend services and their `reference` tests define input and refusal rules.
+
+## Incomplete time-series imports
+
+Calculations withhold channels with missing readings identified during layout import.
+See [import methods](import-methods.md) for coverage, number formats, date order,
+elapsed time and how omissions affect reported results.
+
+## Calculation approvals
+
+An approval binds a metric to its canonical unit, permitted source units and missing-unit
+decision. New installations adopt a missing unit only for pH and OD600. A label that
+does not resolve is never a missing unit. Only the reviewed fit, input basis and output
+unit can produce a rate. See [installation and review](ops/scientific-readiness.md#first-install-and-upgrades).
+
+The active plan checks each input against the reviewed metric definition, conversion
+chains, ambiguous symbol claims, species and rate relationships. Balance target units
+and same-sample titer partners also need approval. New units, unambiguous spellings,
+descriptions and plausible ranges leave existing inputs approved. Older operator
+registrations keep their missing-unit choice across metric-only edits when the live
+default still matches. Review never rewrites older observations or repairs their evidence.
 
 ## Scalar methods
+
+[Run quantities](contracts/run-quantities.md) and experiment responses use the same evaluators.
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
 from one acquisition per run over a closed time window (`all`, finite interval, phase,
@@ -14,6 +33,11 @@ from one acquisition per run over a closed time window (`all`, finite interval, 
 acquisitions. Responses select `good` observations (optionally `suspect`, never `bad`),
 withhold censored assays from numeric aggregates (`result_censored`), and accumulate sums
 and moments in exact rationals before a single final binary64 rounding.
+
+A reviewed sensor quality column excludes bad readings before normalization and
+marks questionable readings as `suspect`. A missing-value code confirmed during
+layout review excludes only the selected measurement cells. Other channels at
+the same time retain their readings.
 
 | Method | Definition |
 | --- | --- |
@@ -26,7 +50,11 @@ and moments in exact rationals before a single final binary64 rounding.
 - **Rate uncertainty and autocorrelation gate (`rate:v1`):** `Sxx = Σ x² − (Σ x)² / n`,
   `Sxy = Σ xy − (Σ x)(Σ y) / n`, `Syy = Σ y² − (Σ y)² / n`, `slope = Sxy / Sxx`,
   `RSS = Syy − Sxy² / Sxx`, `SE = sqrt(RSS / (n − 2) / Sxx)`. Because OLS assumes
-  independent residuals, `SE` is withheld (`autocorrelated_residuals`) when lag-1 residual
+  independent residuals, fermPlot requires three distinct times for uncertainty,
+  even if repeated observations allow a slope at only two times. The slope stays
+  unchanged. With two distinct times the linear model has no
+  degrees of freedom to check [lack of fit](https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd446.htm).
+  The standard error is also withheld (`autocorrelated_residuals`) when lag-1 residual
   autocorrelation `r = Σ(e_i e_{i+1}) / Σ(e_i²) > 2 / sqrt(n)`. The 95% confidence
   interval `slope ± t(0.975, n − 2) · SE` is derived on read and covers fit scatter only.
 - **GF07 worked example (`sample_mean:v1`):** for readings `(0 h, 0 g/L)`, `(1 h, 10 g/L)`,
@@ -36,40 +64,23 @@ and moments in exact rationals before a single final binary64 rounding.
   against [`backend/tests/test_scientific_methods.py`](../backend/tests/test_scientific_methods.py).
 - **Titer bases and harvest titer:** `concentration` (g/L broth), `cell_content`
   (`g/g × dry_cell_weight`), `mass_fraction` (`wt% × broth_density (kg/L) × 10`), and
-  `active_titer` (activity/volume, disjoint from mass units). `harvest_titer` uses
+  `active_titer` (activity/volume, disjoint from mass units). For mass fraction, a
+  same-sample broth density in g/L is divided by 1,000 to give kg/L before multiplication
+  ([BIPM SI prefixes][si-prefixes]). `harvest_titer` uses
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
-  refuse).
-- **Growth-window suggestion and run comparison:** exponential growth-window suggestion
+  refuse). A reported detection limit at the closest eligible time withholds the
+  result as `result_censored`. The saved evidence preserves its direction and limit.
+  A missing conversion partner withholds a selected limit. A genuinely absent
+  value can still leave an earlier reading within tolerance. Manual and imported
+  samples use the same run clock.
+- **Growth-window suggestion:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
-  the five-point minimum from [Hall et al. (2014)][hall-2014]. Comparison interpolation and
-  summary statistics follow [NIST DLMF 3.3.E14][dlmf-3-3-14] and
-  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]). Treatment lines interpolate between
-  bracketing readings; requested-time cells take the nearest reading (within 1 h for channels,
-  4 h for assays) and never interpolate. Both leave out a series that has no numeric reading
-  at the selected quality or that has a reading the alignment cannot place, and both withhold
-  a run with more than one usable series (`multiple_series`; per panel for lines, per metric
-  for cells). Bad readings count towards that check only when selected, and never supply a
-  cell value. `COMPARISON_CALCULATION_VERSION`
-  (`backend/app/services/comparison_collectors.py`) enters each comparison fingerprint and
-  export, so a link saved under another calculation asks for a refresh.
-- **Saved treatment comparison (`treatment_comparison:v1`):** a grouped comparison is saved
-  with the numbers Compare displayed, from the same calculation, never resampled. A
-  comparison that has changed since it was reviewed, or that is over a size limit, is
-  refused.
-  - *Saved results:* each panel's exact time grid and lines (`n`, mean, sample SD, minimum
-    and maximum), the summary and requested-time statistics, and the t quantile for each
-    sample size.
-  - *Saved inputs:* the run summary behind each summary statistic, one cell per run for each
-    requested time (its nearest reading, or the reason it has none), and the source or manual
-    entry of every contributing acquisition.
-  - *Saved exclusions:* the reason each run is left out of a panel's line or a requested
-    time, and the number of readings withheld from each run by quality and by eligibility
-    reason. Individual withheld readings are not listed.
-  - *What the payload verifies alone:* the summary and requested-time tables, recomputed from
-    their saved inputs, and the drawn intervals, from the saved `n`, mean, SD and t quantile.
-    It holds no interpolated line per run, so recomputing the grid statistics themselves
-    needs the original readings.
+  the five-point minimum from [Hall et al. (2014)][hall-2014].
+- **Run comparison:** [comparison methods](contracts/run-comparison.md) describe
+  how treatment lines, requested times and saved results use readings. Interpolation
+  follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
+  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
 
 ### Calculations on declared quantities
 
@@ -110,8 +121,11 @@ consumed, and ratios of concentration differences are not yields.
   using prior harvest concentration at `final_harvest` and pre-harvest working volume
   `V_final`: `final_pre_harvest` (`/ (V_final · Δt)`), `culture_average` (adding back
   samples and partial harvests, `/ ∫ V(t) dt`), `production_phase` (from a chosen start
-  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
-  perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
+  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). The
+  `final_pre_harvest`, `production_phase` and `whole_cycle` variants add back product
+  removed in partial harvests during the calculation interval and exclude product
+  removed in analytical samples. Continuous and perfusion runs refuse.
+  `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
   `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all
   four variants, volumes after the last of these before `final_harvest` exclude the final
@@ -152,6 +166,18 @@ consumed, and ratios of concentration differences are not yields.
   above a declared acceptance limit refuses (`repeats_disagree`) per
   [FDA OOS Guidance (May 2022), §§IV.C.1, V.B.2][fda-oos], and without a limit emits an
   advisory above 10%.
+- **Product limits and sample records:** the first timed final harvest bounds
+  the run. A product reporting limit that determines either endpoint withholds
+  formation, yield, a specific formation rate or productivity. If production
+  starts between readings, neither side of its interpolation may be a limit.
+  A measured value at induction takes precedence over neighboring limits.
+  Include measured harvests independently of the analytical sampling channel.
+  Check withdrawals between the actual readings, in the declared sample order.
+  An unplaced withdrawal may affect any interval. Incomplete harvests in the
+  interval withhold the result or leave a partial mass ledger. Mixed measured
+  and incomplete analytical withdrawals require the missing times and volumes
+  or a cumulative sampling channel. Where the method permits omitted sampling,
+  a wholly unrecorded stream remains labeled as excluded.
 - **Left-censored substrate assays (`< LLOQ`):** evaluated across exact `[0, LLOQ]`
   interval endpoints rather than substituting `0` or `LLOQ/2`, following
   [Helsel, *Statistics for Censored Environmental Data*][helsel-2012] and
@@ -184,7 +210,10 @@ consumed, and ratios of concentration differences are not yields.
   `calculated_end_mass = start_mass + solutions_delivered + net_O₂_uptake − net_CO₂_release − samples − partial_harvests − evaporation`,
   `mass_closure = calculated_end_mass / measured_end_mass`. A cumulative solution,
   sampling or evaporation total that decreases within the window refuses
-  (`decreasing_counter`); net gas exchange is signed and may decrease.
+  (`decreasing_counter`). Net gas exchange is signed and may decrease.
+  Undeclared evaporation leaves the ledger arithmetic unchanged but marks
+  coverage as partial. The ledger keeps the calculated ratio and withholds the
+  reported closure until an evaporation record or explicit zero is supplied.
 
 ## Off-gas exchange, oxygen transfer, and scale
 
@@ -226,19 +255,10 @@ consumed, and ratios of concentration differences are not yields.
 
 ## Reproducibility and version constants
 
-- Active analysis guarantees and defaults live in `backend/app/core/analysis_choices.py`
-  (`GET /api/analysis-choices`).
-- Scientific results pin SHA-256 digests of explicit version constants, catalog
-  definitions, and active pilot plan approvals. Changing a scientific regression baseline
-  requires bumping the matching constant (`make ci-scientific-versions`):
-  `EVALUATOR_VERSION` (`services/scientific_methods.py`), `RESOLVER_VERSION`
-  (`services/retained_execution.py`), `BALANCE_METHODS` versions
-  (`services/balance/evaluator/methods.py`), `BALANCE_RESOLVER_VERSION`
-  (`services/balance/retained/resolve.py`), or `INDEPENDENT_MODEL_VERSION` /
-  `STUDY_MODEL_VERSION` (`services/effects/fit/model.py`).
-- Numerical baselines and R cross-checks are pinned in `@pytest.mark.reference` tests
-  under `backend/tests/` and `backend/scripts/effects_reference/`.
+See [scientific versions](contracts/scientific-versions.md) for the rules that
+keep stored results tied to the calculation and input versions they used.
 
+[si-prefixes]: https://www.bipm.org/en/measurement-units/si-prefixes
 [hall-2014]: https://doi.org/10.1093/molbev/mst187
 [dlmf-3-3-14]: https://dlmf.nist.gov/3.3.E14
 [nist-eda352]: https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm

@@ -30,6 +30,7 @@ export function useWorkspaceRunFacets() {
 
   return useQuery({
     queryKey: ['dashboard', scopeKey, 'facets', 'all'],
+    staleTime: 0,
     queryFn: () => runsAPI.facets(),
   });
 }

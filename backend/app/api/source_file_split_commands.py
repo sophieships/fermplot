@@ -25,6 +25,7 @@ from app.api.upload_sources import (
     stage_upload_audits,
 )
 from app.auth import active_workspace, apply_receipt_headers, workspace_not_found
+from app.core.layout_profile import parse_profile
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.source_interpretation import SourceInterpretation
 from app.core.study_limits import PLANNING_LIMITS
@@ -57,8 +58,9 @@ from app.services.experiments import (
     experiment_state_refusal,
     visible_experiment,
 )
+from app.services.run_drafts import taken_names
 from app.services.source_profiles import check_upload_revision
-from app.services.staged_source_files import claim_staged_file, ingested_duplicate
+from app.services.staged_source_files import claim_staged_file, imported_series, ingested_duplicate
 
 SPLIT_OPERATION = "source_files.split"
 SPLIT_RESULT_KIND = "source_file_split"
@@ -180,13 +182,6 @@ def unit_problem(
     return None
 
 
-def taken_names(db: Session, workspace_id: uuid.UUID, names: set[str]) -> set[str]:
-    """Return which of ``names`` a run of the workspace already has."""
-    return set(
-        db.scalars(select(Run.name).where(Run.workspace_id == workspace_id, Run.name.in_(names)))
-    )
-
-
 def _problems(
     db: Session, workspace_id: uuid.UUID, plan: SplitPlan, locked: Locked
 ) -> list[dict[str, str]]:
@@ -296,17 +291,25 @@ def queue_split(
             )
             duplicate = ingested_duplicate(db, claimed)
             if duplicate is not None:
-                raise Refusal(
-                    RefusalKind.CONFLICT,
-                    SPLIT_DUPLICATE,
-                    ingested_source=duplicate.model_dump(mode="json"),
-                )
+                previous = imported_series(db, claimed)
+                base = parse_profile(staged.interpretation.options or "")
+                if (
+                    previous is None
+                    or previous.layout != base.model_dump(mode="json")
+                    or any(row.series in previous.labels for row in plan.rows)
+                ):
+                    raise Refusal(
+                        RefusalKind.CONFLICT,
+                        SPLIT_DUPLICATE,
+                        ingested_source=duplicate.model_dump(mode="json"),
+                    )
         if staged.source_profile_revision_id is not None:
             check_upload_revision(
                 db,
                 workspace_id,
                 staged.source_profile_revision_id,
                 staged.checksum,
+                staged.path,
                 split_series={row.series for row in plan.rows},
             )
         locked = lock_places(db, workspace_id, plan.rows, plan.etags)
@@ -340,6 +343,7 @@ def queue_split(
                 name = row.new_run_name or f"{stem} {row.series}"
                 run, source = create_run_and_datasource(
                     db,
+                    drop_created=row.new_run_name is not None,
                     interpretation=interpretation,
                     run_name=name.strip()[:RUN_NAME_CHARS],
                     **fields,

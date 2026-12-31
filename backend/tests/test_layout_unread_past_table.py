@@ -31,7 +31,30 @@ FEED_QUESTION = (
     (1,),
     ["Leave out rows labelled BC12_Feed", "Read rows labelled BC12_Feed"],
 )
-STRAIN_QUESTION = ("identifier", (0,), ["Identifier", "Unread"])
+SAMPLE_QUESTION = (
+    "series",
+    (1,),
+    [
+        "Sample = BC12_1",
+        "Sample = BC12_2",
+        "Sample = BC12_3",
+        "Sample = BC12_4",
+        "Read these labels as one series",
+    ],
+)
+SIX_SAMPLES = (
+    "series",
+    (0,),
+    [
+        "Sample = S1",
+        "Sample = S2",
+        "Sample = S3",
+        "Sample = S4",
+        "Sample = S5",
+        "Sample = S6",
+        "Read these labels as one series",
+    ],
+)
 
 HEAD = ["Sample", "Time (h)", "pH", "Temperature (C)", "Comment", "Note", "Remark"]
 SIX = [[f"S{i + 1}", i, 7.1 + i / 10, 20.1 + i / 10] for i in range(6)]
@@ -51,7 +74,6 @@ RUNS = [
 ]
 SERIES = ("series", (1,), ["Vessel = Run1", "Vessel = Run2", "No column names the series"])
 FEED = ("unread_rows", (0,), ["Leave out rows labelled Feed", "Read rows labelled Feed"])
-OFFLINE = ("time_not_numeric", "C9")
 
 
 def _by_run(first: object, second: object) -> dict[str, object]:
@@ -88,13 +110,13 @@ CASES = {
         [HEAD, *SIX, ["Feed", None, "below detection", 26.2, "probe", "x"]],
         SIX_ROLES,
         [],
-        {"": ("value_not_numeric", "C8")},
+        {"": (6, 12, [])},
     ),
     "a date in a value column of a footer": (
         [HEAD, *SIX, ["Footer", None, date(2024, 6, 13), None, "printed", "archive"]],
         SIX_ROLES,
         [],
-        {"": ("layout_cell_type_mismatch", "C8")},
+        {"": (6, 12, [])},
     ),
     "a number in a notes column": (
         [HEAD, *SIX, ["Total", None, None, None, 44.1, "archive", "ok"]],
@@ -111,7 +133,7 @@ CASES = {
         ],
         SIX_ROLES,
         TWO_TABLES,
-        {"t1": ("time_not_numeric", "B8"), "t2": "layout_answer_invalid"},
+        {"t1": ("clock_restart", "B9"), "t2": "layout_answer_invalid"},
     ),
     "a time of day in a value column stored as text": (
         [
@@ -122,7 +144,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": ("value_not_numeric", "C8")},
+        {"": (7, 14, [])},
     ),
     "a second table with no times": (
         [
@@ -133,7 +155,7 @@ CASES = {
         ],
         SIX_ROLES,
         TWO_TABLES,
-        {"t1": ("time_missing", "B8"), "t2": "layout_answer_invalid"},
+        {"t1": (6, 12, []), "t2": "layout_answer_invalid"},
     ),
     "a timed notes row": (
         [
@@ -144,7 +166,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": ("value_not_numeric", "C9")},
+        {"": (8, 13, [])},
     ),
     "a footer of totals": (
         [
@@ -156,7 +178,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": ("time_missing", "B8")},
+        {"": (7, 12, [])},
     ),
     "a second timestamped table": (
         [
@@ -173,13 +195,13 @@ CASES = {
         [*RUNS, [None, "Run2"]],
         [TEXT, TEXT, HOURS, value(2), NOTE, NOTE],
         [SERIES, FEED],
-        _by_run((3, 3, [4]), ("time_missing", "C8")),
+        _by_run((3, 3, [4]), (3, 2, [4])),
     ),
     "an unlabelled row past the table before a timed row": (
         [*RUNS, ["S6", "Run2", 2, 7.7]],
         [TEXT, TEXT, HOURS, value(2), NOTE, NOTE],
         [SERIES, FEED],
-        _by_run((3, 3, [4]), ("time_missing", "C8")),
+        _by_run((3, 3, [4]), (3, 3, [4])),
     ),
     "a notes row past the table with one pH": (
         _elapsed([7.1] * 6),
@@ -188,14 +210,14 @@ CASES = {
         {
             f"{ph},{key}": outcome
             for ph, read in (("identifier", (3, 2, [4])), ("value", (3, 5, [4])))
-            for key, outcome in _by_run(read, OFFLINE).items()
+            for key, outcome in _by_run(read, (4, 3 if ph == "identifier" else 5, [4])).items()
         },
     ),
     "a notes row past the table with changing pH": (
         _elapsed([7.1, 7.2, 7.3, 7.4, 7.5, 7.6]),
         [TEXT, TEXT, HOURS, value(2), HOURS, value(4), NOTE, NOTE],
         [SERIES, FEED],
-        _by_run((3, 5, [4]), OFFLINE),
+        _by_run((3, 5, [4]), (4, 5, [4])),
     ),
 }
 
@@ -234,18 +256,14 @@ def test_a_feed_row_with_notes_past_the_drafted_table_is_asked_about_and_left_un
     proposal = _draft(data)
     feed = proposal.questions[-1]
 
-    results = [
-        execute(data, answer(proposal, _answers(proposal, strain)), timezone=None)
-        for strain in ("identifier", "unread")
-    ]
+    result = execute(data, answer(proposal, _answers(proposal, "none")), timezone=None)
 
-    assert _questions(proposal) == [STRAIN_QUESTION, FEED_QUESTION]
+    assert _questions(proposal) == [SAMPLE_QUESTION, FEED_QUESTION]
     assert [(cell.row, cell.text) for cell in feed.evidence] == [(6, "BC12_Feed")]
     assert feed.options[0].sets == {"unread_rows": {"column": 1, "texts": ["BC12_Feed"]}}
-    for result in results:
-        assert result["success"], result.get("error")
-        assert result["metadata"]["accounting"]["unread_row_numbers"] == [6]
-        assert _read_rows(result) == [2, 3, 4, 5, 7]
+    assert result["success"], result.get("error")
+    assert result["metadata"]["accounting"]["unread_row_numbers"] == [6]
+    assert _read_rows(result) == [2, 3, 4, 5, 7]
 
 
 @pytest.mark.parametrize(("rows", "roles", "questions", "outcomes"), CASES.values(), ids=CASES)
@@ -255,7 +273,15 @@ def test_rows_past_the_table_that_no_label_leaves_out_draft_and_read_as_before(
     data = one_sheet(rows)
     proposal = _draft(data)
 
-    choices = product(*([o.id for o in q.options] for q in proposal.questions))
+    if "Vessel" not in rows[0]:
+        questions = [*questions, SIX_SAMPLES]
+        outcomes = {f"{key},none" if key else "none": result for key, result in outcomes.items()}
+    choices = product(
+        *(
+            ["none"] if q.kind == "series" and q.columns == (0,) else [o.id for o in q.options]
+            for q in proposal.questions
+        )
+    )
     results = {",".join(choice): _outcome(data, proposal, choice) for choice in choices}
 
     assert proposal.fields["header.find"] == rows[0]
@@ -269,9 +295,9 @@ def test_feed_rows_in_and_past_the_table_are_left_out_by_one_label():
     data = one_sheet([FEED_HEADER, *rows])
     proposal = _draft(data)
 
-    result = execute(data, answer(proposal, _answers(proposal, "identifier")), timezone=None)
+    result = execute(data, answer(proposal, _answers(proposal, "none")), timezone=None)
 
-    assert _questions(proposal) == [STRAIN_QUESTION, FEED_QUESTION]
+    assert _questions(proposal) == [SAMPLE_QUESTION, FEED_QUESTION]
     assert [cell.row for cell in proposal.questions[-1].evidence] == [3, 7]
     assert result["metadata"]["accounting"]["unread_row_numbers"] == [3, 7]
     assert _read_rows(result) == [2, 4, 5, 6, 8]
@@ -281,7 +307,7 @@ def test_a_label_a_later_timed_row_holds_is_not_offered_for_a_row_past_the_table
     data = one_sheet([FEED_HEADER, *FEED_ROWS[:5], ["BC12", "BC12_Feed", 96, 15.1, 14]])
     proposal = _draft(data)
 
-    result = execute(data, answer(proposal, _answers(proposal, "identifier")), timezone=None)
+    result = execute(data, answer(proposal, _answers(proposal, "none")), timezone=None)
 
     assert proposal.questions[-1].options[0].sets == {
         "unread_rows": {"column": 5, "texts": ["fed 50 mL"]}
@@ -295,9 +321,9 @@ def test_a_feed_row_past_the_table_with_a_cell_outside_its_columns_is_not_asked_
     data = one_sheet([FEED_HEADER, *FEED_ROWS[:4], feed, FEED_ROWS[5]])
     proposal = _draft(data)
 
-    result = execute(data, answer(proposal, _answers(proposal, "identifier")), timezone=None)
+    result = execute(data, answer(proposal, _answers(proposal, "none")), timezone=None)
 
-    assert _questions(proposal) == [STRAIN_QUESTION]
+    assert _questions(proposal) == [SAMPLE_QUESTION]
     assert (result["error_code"], result["error_context"]["cell"]) == (
         "layout_cell_outside_table",
         "'Vessel 1'!H6",
@@ -322,14 +348,14 @@ def test_text_in_a_clock_cell_does_not_resume_readings_past_the_table():
     proposal = _draft(data)
 
     assert _questions(proposal) == [SERIES]
-    assert _outcome(data, proposal, ("1:Run2",)) == OFFLINE
+    assert _outcome(data, proposal, ("1:Run2",)) == (3, 3, [])
 
 
 @pytest.mark.parametrize(
     ("clock", "feed_run", "unread", "choices", "outcome"),
     [
-        ("offline", "Run2", [], ("1:Run2",), ("time_missing", "C8")),
-        ("--", "Run2", [], ("1:Run2",), ("time_missing", "C8")),
+        ("offline", "Run2", [], ("1:Run2",), (4, 4, [])),
+        ("--", "Run2", [], ("1:Run2",), (4, 4, [])),
         (
             "n/a",
             "Run1",
@@ -358,15 +384,12 @@ def test_leaving_out_rows_when_readings_resume_past_the_table(
 
 
 @pytest.mark.parametrize(
-    ("feed_run", "offline_run", "first", "second"),
-    [
-        ("Run1", "Run2", (3, 3, [8]), OFFLINE),
-        ("Run2", "Run1", OFFLINE, (4, 4, [8])),
-    ],
+    ("feed_run", "offline_run"),
+    [("Run1", "Run2"), ("Run2", "Run1")],
     ids=["feed-in-run-1", "feed-in-run-2"],
 )
 def test_a_series_can_leave_out_its_feed_and_skip_an_unreadable_clock_in_another_run(
-    feed_run, offline_run, first, second
+    feed_run, offline_run
 ):
     feed = ["Feed", feed_run, None, 8.4, "fed 50 mL", "pump 2"]
     data = one_sheet([*VESSELS, feed, ["S7", offline_run, "offline", 7.7], ["S8", "Run2", 3, 7.8]])
@@ -375,7 +398,7 @@ def test_a_series_can_leave_out_its_feed_and_skip_an_unreadable_clock_in_another
     assert _questions(proposal) == [SERIES, FEED]
     choices = product(*([o.id for o in q.options] for q in proposal.questions))
     assert {",".join(choice): _outcome(data, proposal, choice) for choice in choices} == _by_run(
-        first, second
+        (3, 3, [8]), (4, 4, [8])
     )
 
 
@@ -414,8 +437,11 @@ def test_a_row_past_the_table_holding_a_timed_reading_is_not_asked_about():
     )
     proposal = _draft(data)
 
-    assert [q.kind for q in proposal.questions] == []
-    assert _outcome(data, proposal, ()) == ("time_missing", "B9")
+    assert _questions(proposal) == [SIX_SAMPLES]
+    result = execute(data, answer(proposal, {"q1": "none"}), timezone=None)
+    assert len(result["raw_records"]) == 14
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert [(r["cell"], r["text"]) for r in group["items"]] == [("'Vessel 1'!C9", "8.3")]
 
 
 def test_a_row_past_the_table_whose_time_is_an_uncached_formula_is_not_asked_about():
@@ -423,8 +449,12 @@ def test_a_row_past_the_table_whose_time_is_an_uncached_formula_is_not_asked_abo
     data = one_sheet([FEED_HEADER, *FEED_ROWS[:4], feed, FEED_ROWS[5]])
     proposal = _draft(data)
 
-    assert _questions(proposal) == [STRAIN_QUESTION]
-    assert _outcome(data, proposal, ("identifier",)) == ("layout_formula_uncached", "C6")
+    assert _questions(proposal) == [SAMPLE_QUESTION]
+    result = execute(data, answer(proposal, {"q1": "none"}), timezone=None)
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert group["code"] == "layout_formula_uncached"
+    assert [(r["row"], r["time_text"], r["text"]) for r in group["items"]] == [(6, "=60", "400")]
+    assert _read_rows(result) == [2, 3, 4, 5, 7]
 
 
 def test_a_label_a_row_above_the_header_holds_is_not_offered_for_a_row_past_the_table():

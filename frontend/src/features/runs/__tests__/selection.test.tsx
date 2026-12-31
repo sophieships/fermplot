@@ -107,7 +107,7 @@ describe('Selection Functionality', () => {
       expect(table).toBeInTheDocument();
       expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.queryByRole('gridcell')).toBeNull();
-      expect(screen.getAllByRole('columnheader')).toHaveLength(6);
+      expect(screen.getAllByRole('columnheader')).toHaveLength(9);
       for (const header of screen.getAllByRole('columnheader')) {
         expect(header).toHaveAttribute('scope', 'col');
       }

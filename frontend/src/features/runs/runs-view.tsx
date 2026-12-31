@@ -1,38 +1,32 @@
 import { IconUpload } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { useCommandReplay } from '@/hooks/use-command-replay';
 import { useUnitSymbols } from '@/hooks/use-unit-symbols';
-import {
-  type RunFacets,
-  type RunSummary,
-  type RunsListParams,
-  runsAPI,
-} from '@/lib/api/endpoints/runs';
+import { listQuery, type RunFacets, runsAPI } from '@/lib/api/endpoints/runs';
 import type { RequiredChangeReason } from '@/lib/change-reason';
 import { countLabel } from '@/lib/count-label';
-import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { type MetricColumn, metricColumnKey } from '@/lib/metric-columns';
-import { exportRuns } from '@/lib/run-export';
-import { DEFAULT_RUNS_SORT } from '@/lib/run-sort';
+import { runKeys } from '@/lib/run-query-keys';
 import type { GroupingOption, RunsDensity, RunView } from '@/lib/run-types';
 import { readStored, writeStored } from '@/lib/storage';
+import { toast } from '@/lib/toast';
 import { MAX_COMPARISON_RUNS, MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
+import { RunSetupButton } from './components/run-setup-button';
 import { RunsNoMatches } from './components/runs-empty-state';
-import { RunsOnboarding } from './components/runs-onboarding';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
@@ -41,9 +35,11 @@ import { useDockedSelectionBar } from './hooks/use-docked-selection-bar';
 import { useExperimentNames } from './hooks/use-experiment-names';
 import { useFontGeneration } from './hooks/use-font-generation';
 import { useRunsFilters } from './hooks/use-runs-filters';
+import { RUNS_PAGE_SIZE, toRunView, useRunsList } from './hooks/use-runs-list';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { useRunsSummary } from './hooks/use-runs-summary';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
+import { STATUS_OPTIONS } from './lib/run-filters';
 import {
   ARCHIVE_DENIED,
   commandRefusal,
@@ -52,11 +48,15 @@ import {
 } from './lib/run-write';
 import { buildSummaryColumns } from './lib/summary-columns';
 
+const RunsOnboarding = dynamic(
+  () => import('@/components/runs-onboarding').then((m) => m.RunsOnboarding),
+  { loading: () => <RunsSkeleton /> }
+);
+
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   loading: () => <RunsTableSkeleton />,
 });
 
-const RUNS_PAGE_SIZE = 50;
 // `GET /runs` caps `limit` at 200.
 const EXPORT_PAGE_SIZE = 200;
 const ARCHIVE_CONCURRENCY = 4;
@@ -65,36 +65,6 @@ function nameList(names: readonly string[]): string {
   const shown = names.slice(0, ARCHIVE_NAMES_SHOWN);
   const overflow = names.length - shown.length;
   return overflow > 0 ? `${shown.join(', ')} and ${overflow} more` : shown.join(', ');
-}
-
-function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
-  if (!dateStr) return undefined;
-  const d = new Date(dateStr);
-  return Number.isNaN(d.getTime()) ? undefined : d;
-}
-
-export function toRunView(summary: RunSummary): RunView {
-  return {
-    id: summary.id,
-    name: summary.name,
-    status: summary.status,
-    timezone: summary.timezone ?? undefined,
-    startTime: parseDateOrUndefined(summary.run_start_ts_utc),
-    endTime: parseDateOrUndefined(summary.run_end_ts_utc),
-    createdAt: parseDateOrUndefined(summary.created_at),
-    experimentId: summary.experiment_id ?? undefined,
-    program: summary.program ?? undefined,
-    site: summary.site ?? undefined,
-    scaleL: summary.scale_l ?? undefined,
-    organism: summary.organism ?? undefined,
-    product: summary.product ?? undefined,
-    modelKey: summary.model_key ?? undefined,
-    operationMode: summary.operation_mode ?? undefined,
-    campaign: summary.campaign ?? undefined,
-    seed: summary.seed ?? undefined,
-    tags: summary.tags ?? [],
-    durationHours: summary.duration_hours ?? undefined,
-  };
 }
 
 const DENSITY_STORAGE_KEY = 'runs_density';
@@ -109,163 +79,56 @@ function storeDensity(density: RunsDensity): void {
 }
 
 function RunsViewContent() {
-  const [runs, setRuns] = useState<RunView[]>([]);
-  const [facets, setFacets] = useState<RunFacets>();
-  const [facetsError, setFacetsError] = useState<string | null>(null);
-  const [total, setTotal] = useState(0);
-  const [workspaceTotal, setWorkspaceTotal] = useState<number>();
-  const [loading, setLoading] = useState(true);
-  const [hasLoaded, setHasLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState<GroupingOption>('none');
-  const requestControllerRef = useRef<AbortController | null>(null);
   const exportControllerRef = useRef<AbortController | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
 
+  const query = useRunsFilters();
+  const {
+    runs,
+    facets,
+    facetsError,
+    total,
+    workspaceTotal,
+    loading,
+    hasLoaded,
+    error,
+    offset,
+    discoveryParams,
+    matchesNothing,
+    loadData,
+    reload,
+  } = useRunsList(query);
   const {
     filters,
     metricColumns,
     setMetricColumns,
     page,
     setPage,
-    correctPage,
     sort,
     setSort,
-    debouncedSearch,
     updateFilters,
     clearFilters,
     hasActiveFilters,
-  } = useRunsFilters();
-  const offset = (page - 1) * RUNS_PAGE_SIZE;
-  const scaleL = Number(filters.scaleL);
-  const matchesNothing = filters.status.length === 0 && filters.undeclaredStatus.length > 0;
-
-  const discoveryParams = useMemo<RunsListParams>(
-    () => ({
-      limit: RUNS_PAGE_SIZE,
-      offset,
-      ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
-      ...(filters.status.length > 0 ? { status: filters.status } : {}),
-      ...(filters.startedAfter ? { started_after: filters.startedAfter } : {}),
-      ...(filters.startedBefore ? { started_before: filters.startedBefore } : {}),
-      ...(filters.program ? { program: filters.program } : {}),
-      ...(filters.site ? { site: filters.site } : {}),
-      // The list endpoint filters by range; a facet bucket is sent as min == max.
-      ...(Number.isFinite(scaleL) && scaleL > 0
-        ? { scale_l_min: scaleL, scale_l_max: scaleL }
-        : {}),
-      ...(filters.modelKey ? { model_key: filters.modelKey } : {}),
-      ...(filters.tag.trim() ? { tag: [filters.tag.trim()] } : {}),
-      ...(filters.organism ? { organism: filters.organism } : {}),
-      ...(filters.product ? { product: filters.product } : {}),
-      ...(filters.campaign ? { campaign: filters.campaign } : {}),
-      ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
-      ...(filters.flagged ? { flagged: true } : {}),
-      // Always sent: the header paints `DEFAULT_RUNS_SORT` but the server's own default is
-      // `created_at`, so leaving it off shows a header order the rows are not in.
-      sort: (sort ?? DEFAULT_RUNS_SORT).field,
-      order: (sort ?? DEFAULT_RUNS_SORT).order,
-    }),
-    [
-      debouncedSearch,
-      filters.campaign,
-      filters.experimentId,
-      filters.flagged,
-      filters.modelKey,
-      filters.organism,
-      filters.product,
-      filters.program,
-      filters.site,
-      filters.startedAfter,
-      filters.startedBefore,
-      filters.status,
-      filters.tag,
-      offset,
-      scaleL,
-      sort,
-    ]
-  );
-
-  const loadData = useCallback(async () => {
-    requestControllerRef.current?.abort();
-    if (matchesNothing) {
-      requestControllerRef.current = null;
-      setRuns([]);
-      setTotal(0);
-      setError(null);
-      setHasLoaded(true);
-      setLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    requestControllerRef.current = controller;
-    try {
-      setLoading(true);
-      setError(null);
-      setFacetsError(null);
-      const facetParams = { ...discoveryParams };
-      delete facetParams.limit;
-      delete facetParams.offset;
-      // The facets route does not take sort params.
-      delete facetParams.sort;
-      delete facetParams.order;
-      const [response, facetResponse] = await Promise.all([
-        runsAPI.list(discoveryParams, { signal: controller.signal }),
-        runsAPI.facets(facetParams, { signal: controller.signal }).catch((facetError) => {
-          if (!controller.signal.aborted) {
-            logError(facetError, { context: 'RunsView.loadFacets' });
-            setFacetsError(getApiErrorMessage(facetError));
-          }
-          return null;
-        }),
-      ]);
-      if (controller.signal.aborted) return;
-      if (response.total > 0 && offset >= response.total) {
-        // `correctPage`, not `setPage`: a pushed entry would send Back to the unusable page,
-        // which corrects again.
-        correctPage(Math.floor((response.total - 1) / RUNS_PAGE_SIZE) + 1);
-        return;
-      }
-      setRuns(response.runs.map(toRunView));
-      setTotal(response.total);
-      if (facetResponse) setFacets(facetResponse.facets);
-      setHasLoaded(true);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      logError(err);
-      setError(getApiErrorMessage(err));
-    } finally {
-      if (requestControllerRef.current === controller) {
-        requestControllerRef.current = null;
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }
-  }, [correctPage, discoveryParams, matchesNothing, offset]);
-
-  const reload = useCallback(() => {
-    loadData().catch((failure: unknown) => setError(getApiErrorMessage(failure)));
-  }, [loadData]);
-
-  useEffect(() => {
-    reload();
-    return () => requestControllerRef.current?.abort();
-  }, [reload]);
+  } = query;
+  const { principal, scopeKey } = useCurrentUser();
+  const sourceLabel = (items?: RunFacets) =>
+    items?.seed_source?.buckets.find((bucket) => bucket.value === filters.seedSource)?.label;
+  const currentLabel = sourceLabel(facets);
+  const allSources = useQuery({
+    queryKey: runKeys.allStatusFacets(scopeKey),
+    queryFn: () => runsAPI.facets({ status: STATUS_OPTIONS }),
+    enabled: Boolean(hasLoaded && filters.seedSource && !currentLabel),
+  });
+  const sourceName = currentLabel ?? sourceLabel(allSources.data?.facets);
+  const lookupFailed = filters.seedSource && !sourceName && allSources.isError;
+  const missingLabel = lookupFailed
+    ? 'Source unavailable'
+    : allSources.isSuccess && allSources.fetchStatus === 'idle'
+      ? 'Unknown source'
+      : undefined;
 
   useEffect(() => () => exportControllerRef.current?.abort(), []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    runsAPI
-      .list({ limit: 1 }, { signal: controller.signal })
-      .then((response) => setWorkspaceTotal(response.total))
-      .catch((error) => {
-        if (controller.signal.aborted) return;
-        logError(error, { context: 'RunsView.workspaceTotal' });
-        // eslint-disable-next-line no-restricted-syntax -- a background count beside the list, not the list's own state.
-        toast.error('The number of runs in this workspace could not be read.');
-      });
-    return () => controller.abort();
-  }, []);
 
   const navigate = useNavigate();
   const {
@@ -288,24 +151,15 @@ function RunsViewContent() {
     [openCompare, selectedRunIds]
   );
 
-  const exportRunsCsv = async () => {
-    if (selectionCount > 0) {
-      try {
-        await exportRuns(selectedRuns, { format: 'csv' });
-      } catch (err) {
-        logError(err, { context: 'RunsView.exportSelection' });
-        toast.error(`Could not export runs: ${getErrorMessage(err)}`);
-      }
-      return;
-    }
-
+  const handleExport = async (format: 'csv' | 'xlsx') => {
+    if (exportControllerRef.current) return;
     const controller = new AbortController();
     exportControllerRef.current = controller;
-    setExporting(true);
+    setExporting(format);
     try {
-      const exported: RunView[] = [];
-      let matched = 0;
-      while (!matchesNothing) {
+      const exported = [...selectedRuns];
+      let matched = exported.length;
+      while (selectionCount === 0 && !matchesNothing) {
         const response = await runsAPI.list(
           { ...discoveryParams, limit: EXPORT_PAGE_SIZE, offset: exported.length },
           { signal: controller.signal }
@@ -321,24 +175,29 @@ function RunsViewContent() {
       if (exported.length !== matched) {
         throw new Error(`the server returned ${exported.length} of ${matched} matching runs`);
       }
-      await exportRuns(exported, { format: 'csv' });
+      const [seedTrain, { exportRuns }] = await Promise.all([
+        runsAPI.seedTrain(),
+        import('@/lib/run-export'),
+      ]);
+      const applied = listQuery(discoveryParams);
+      delete applied.limit;
+      delete applied.offset;
+      if (controller.signal.aborted) return;
+      await exportRuns(exported, {
+        format,
+        seedTrain,
+        filters: selectionCount ? 'Selected runs' : JSON.stringify(applied),
+      });
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { context: 'RunsView.exportFilter' });
       toast.error(`Could not export runs: ${getErrorMessage(err)}`);
     } finally {
       exportControllerRef.current = null;
-      setExporting(false);
+      setExporting(null);
     }
   };
 
-  const handleExport = () => {
-    exportRunsCsv().catch((failure: unknown) =>
-      toast.error(`Could not export runs: ${getErrorMessage(failure)}`)
-    );
-  };
-
-  const { isSwitching, principal, selectWorkspace } = useCurrentUser();
   // Advisory only: a 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -429,14 +288,7 @@ function RunsViewContent() {
     storeDensity(next);
   }, []);
 
-  const neededExperimentIds = useMemo(() => {
-    const ids = runs.flatMap((run) => (run.experimentId ? [run.experimentId] : []));
-    return filters.experimentId ? [filters.experimentId, ...ids] : ids;
-  }, [filters.experimentId, runs]);
-  const experimentNames = useExperimentNames(
-    Boolean(filters.experimentId) || groupBy === 'experiment',
-    neededExperimentIds
-  );
+  const experimentNames = useExperimentNames(runs, filters.experimentId);
 
   const removeMetricColumn = useCallback(
     (column: MetricColumn) => {
@@ -501,8 +353,6 @@ function RunsViewContent() {
 
   const onboarding = hasLoaded && total === 0 && !hasActiveFilters && workspaceTotal === 0;
 
-  const demoWorkspace = switchableDemoWorkspace(principal);
-
   return (
     // `relative`: the selection bar is positioned against this column, not the viewport.
     <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col gap-4">
@@ -511,28 +361,16 @@ function RunsViewContent() {
         title="Runs"
         titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
         actions={
-          onboarding ? (
-            demoWorkspace ? (
-              <Button
-                variant="secondary"
-                disabled={isSwitching}
-                onClick={() => {
-                  void selectWorkspace(demoWorkspace.id).catch((error) => {
-                    logError(error);
-                    toast.error(`Could not open ${demoWorkspace.name}. Try again.`);
-                  });
-                }}
-              >
-                See a demo run
+          !onboarding && (
+            <>
+              <RunSetupButton reload={reload} />
+              <Button variant="cta" asChild>
+                <Link to="/upload">
+                  <IconUpload aria-hidden="true" className="size-4" />
+                  Upload
+                </Link>
               </Button>
-            ) : null
-          ) : (
-            <Button variant="cta" asChild>
-              <Link to="/upload">
-                <IconUpload aria-hidden="true" className="size-4" />
-                Upload
-              </Link>
-            </Button>
+            </>
           )
         }
       >
@@ -578,15 +416,21 @@ function RunsViewContent() {
       {firstLoad ? (
         <RunsSkeleton />
       ) : onboarding ? (
-        <RunsOnboarding />
+        <div className="min-h-0 overflow-y-auto">
+          <RunsOnboarding />
+        </div>
       ) : (
         <>
           <div className="shrink-0 space-y-3">
+            {lookupFailed && (
+              <LoadError error={allSources.error} onRetry={() => void allSources.refetch()} />
+            )}
             <FilterChipBar
               filters={filters}
               onFiltersChange={updateFilters}
               onClearAll={clearFilters}
               facets={facets}
+              seedSourceLabel={sourceName ?? missingLabel}
               experimentName={
                 filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
               }
@@ -598,7 +442,7 @@ function RunsViewContent() {
               onGroupByChange={setGroupBy}
               density={density}
               onDensityChange={setDensity}
-              onExport={handleExport}
+              onExport={(format) => void handleExport(format)}
               exporting={exporting}
               showExport={selectionCount === 0}
               addColumn={
@@ -623,9 +467,8 @@ function RunsViewContent() {
             }}
           />
 
-          {/* min-h-0: without it the flex item's automatic minimum is its content height and the
-              column overflows instead of scrolling. */}
-          <div className="min-h-0 flex-1">
+          {/* Leave room for rows between the sticky header and pagination at high zoom. */}
+          <div className="min-h-56 flex-1">
             <RunsTable
               runs={runs}
               loading={loading}
@@ -658,10 +501,12 @@ function RunsViewContent() {
           <SelectionToolbar
             ref={barRef}
             selectedCount={selectionCount}
+            reload={reload}
+            runIds={[...selectedRunIds]}
             compareLimit={MAX_COMPARISON_RUNS}
             docked={dockedBar}
             onClearSelection={clearSelection}
-            onExport={handleExport}
+            onExport={() => void handleExport('csv')}
             onCompare={handleCompare}
             onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
           />

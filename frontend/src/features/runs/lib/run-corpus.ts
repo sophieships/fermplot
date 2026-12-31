@@ -7,6 +7,16 @@ export const CORPUS_DETAILS = [
 ] as const;
 
 export const OPTIONAL_DETAILS = [
+  ['template_name', 'Run template'],
+  ['template_revision', 'Template version'],
+  ['medium', 'Medium'],
+  ['temperature_c', 'Target temperature (°C)'],
+  ['ph', 'Target pH'],
+  ['agitation_rpm', 'Target agitation (rpm)'],
+  ['planned_feeds', 'Planned feeds'],
+  ['planned_sampling_times', 'Sampling times'],
+  ['planned_metrics', 'Planned metrics and units'],
+  ['design_conditions', 'Source design factors'],
   ['tags', 'Tags'],
   ['source_file', 'Source file'],
   ['synthetic', 'Synthetic'],

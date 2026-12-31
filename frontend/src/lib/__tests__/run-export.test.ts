@@ -6,6 +6,7 @@ import { processStatusMeta, runStatusMeta } from '@/lib/status';
 import { exportRuns } from '../run-export';
 
 describe('run export', () => {
+  const seedTrain = { runs: [], links: [] };
   it('writes escaped CSV cells while preserving numbers and neutralizing formulas', async () => {
     const cases = [
       ['a,b', '"a,b"'],
@@ -38,7 +39,7 @@ describe('run export', () => {
 
     runs.push(generateTestRun({ name: 'Dated run' }));
     const downloads = captureDownloads();
-    await exportRuns(runs, { format: 'csv' });
+    await exportRuns(runs, { format: 'csv', seedTrain });
 
     expect(downloads).toHaveLength(1);
     const [{ source: blob, filename }] = downloads;
@@ -46,9 +47,9 @@ describe('run export', () => {
     expect(blob.type).toBe('text/csv');
     expect(await blob.text()).toBe(
       [
-        'Name,Status,Start Time,End Time,Created At,Experiment ID',
-        ...cases.map(([, escaped]) => `${escaped},completed,,,,`),
-        'Dated run,completed,2024-01-15T08:00:00.000Z,2024-01-22T20:30:00.000Z,2024-01-14T10:00:00.000Z,test-exp-1',
+        'Name,Status,Start Time,End Time,Created At,Experiment ID,Experiment,Strain,Medium,Run time zone,Applied filters',
+        ...cases.map(([, escaped]) => `${escaped},completed,,,,,,,,,`),
+        'Dated run,completed,2024-01-15T08:00:00.000Z,2024-01-22T20:30:00.000Z,2024-01-14T10:00:00.000Z,test-exp-1,,,,,',
       ].join('\n')
     );
     expect(filename).toMatch(/^bioprocess-runs-\d{4}-\d{2}-\d{2}\.csv$/);
@@ -58,6 +59,7 @@ describe('run export', () => {
     const downloads = captureDownloads();
     await exportRuns([generateTestRun({ name: 'Run A', timezone: 'Europe/Zurich' })], {
       format: 'json',
+      seedTrain,
     });
     expect(downloads).toHaveLength(1);
     const [{ source: blob, filename }] = downloads;
@@ -79,7 +81,7 @@ describe('run export', () => {
 
   it('refuses an empty export before creating a download', async () => {
     const downloads = captureDownloads();
-    await expect(exportRuns([], { format: 'csv' })).rejects.toThrow('No runs to export');
+    await expect(exportRuns([], { format: 'csv', seedTrain })).rejects.toThrow('No runs to export');
     expect(downloads).toEqual([]);
   });
 });

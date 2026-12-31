@@ -50,6 +50,26 @@ export const FILTER_ATTRIBUTES: readonly FilterAttribute[] = [
     field: 'experimentId',
     operators: IS_ONLY,
   },
+  ...(['strain', 'medium'] as const).map((field) => ({
+    id: field,
+    label: field === 'strain' ? 'Strain' : 'Medium',
+    group: 'Run',
+    icon: IconFlask,
+    kind: 'facet' as const,
+    facet: field,
+    field,
+    operators: IS_ONLY,
+  })),
+  {
+    id: 'seed-source',
+    label: 'Seed source',
+    group: 'Run',
+    icon: IconFlask,
+    kind: 'facet',
+    facet: 'seed_source',
+    field: 'seedSource',
+    operators: IS_ONLY,
+  },
   {
     id: 'started',
     label: 'Started',
@@ -193,7 +213,7 @@ const FIELD_ATTRIBUTES = FILTER_ATTRIBUTES.filter(
 
 export function filterChips(
   filters: RunsFilterState,
-  options: { experimentName?: string } = {}
+  options: { experimentName?: string; seedSourceLabel?: string } = {}
 ): FilterChip[] {
   const chips: FilterChip[] = [];
 
@@ -251,12 +271,28 @@ export function filterChips(
     const field = attribute.field;
     if (!field) continue;
     const value = filters[field];
+    if (Array.isArray(value) && value.length) {
+      chips.push({
+        key: attribute.id,
+        attribute: attribute.label,
+        operator: value.length === 1 ? 'is' : 'is any of',
+        value: value.join(', '),
+        icon: attribute.icon,
+        clear: { [field]: [] },
+      });
+      continue;
+    }
     if (typeof value !== 'string' || !value) continue;
     chips.push({
       key: attribute.id,
       attribute: attribute.label,
       operator: attribute.operators[0].label,
-      value: attribute.unitSuffix ? `${value}${attribute.unitSuffix}` : value,
+      value:
+        field === 'seedSource'
+          ? (options.seedSourceLabel ?? 'Loading source…')
+          : attribute.unitSuffix
+            ? `${value}${attribute.unitSuffix}`
+            : value,
       icon: attribute.icon,
       mono: Boolean(attribute.unitSuffix),
       clear: { [field]: '' },

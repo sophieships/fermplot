@@ -2,11 +2,11 @@ import {
   type ChosenRun,
   experimentEtags,
   placeProblems,
-  SPLIT_ROW_MESSAGES,
   type SplitPlace,
 } from '@/features/upload/lib/layout-split';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
+import { importText } from '@/lib/import-message';
 import type {
   BatchRowBody,
   SourceFileBatchBody,
@@ -20,19 +20,10 @@ export interface BatchRow {
 }
 
 /** Each run of the workspace under its exact name. */
-export type RunIndex = ReadonlyMap<string, readonly ChosenRun[]>;
+type DatedRun = ChosenRun & { createdAt?: string };
+export type RunIndex = ReadonlyMap<string, readonly DatedRun[]>;
 
 const RUN_PAGE = 200;
-
-export const BATCH_ROW_MESSAGES: Readonly<Record<string, string>> = {
-  ...SPLIT_ROW_MESSAGES,
-  source_file_repeated: 'Another row reads this file.',
-  layout_not_matched: 'This file no longer matches the revision.',
-  destination_required: 'Choose a destination.',
-  duplicate_ingested: 'Already ingested',
-  duplicate_staged: 'Already staged',
-  staged_file_missing: 'The staged file is gone.',
-};
 
 export function fileStem(name: string): string {
   return name.replace(/\.[^.]+$/, '');
@@ -59,11 +50,11 @@ export function asksTimezone(layout: LayoutFields): boolean {
 
 /** Every run of the workspace under its exact name. */
 export async function loadRunIndex(): Promise<RunIndex> {
-  const index = new Map<string, ChosenRun[]>();
+  const index = new Map<string, DatedRun[]>();
   for (let offset = 0; ; offset += RUN_PAGE) {
     const page = await runsAPI.list({ sort: 'name', order: 'asc', limit: RUN_PAGE, offset });
-    for (const { id, name } of page.runs)
-      index.set(name, [...(index.get(name) ?? []), { id, name }]);
+    for (const { id, name, created_at } of page.runs)
+      index.set(name, [...(index.get(name) ?? []), { id, name, createdAt: created_at }]);
     if (page.runs.length < RUN_PAGE || offset + RUN_PAGE >= page.total) return index;
   }
 }
@@ -71,7 +62,7 @@ export async function loadRunIndex(): Promise<RunIndex> {
 /** One existing run of that name is that run, none is a new run by it, several are left open. */
 export function placeForRun(name: string, runs: RunIndex): SplitPlace {
   const found = runs.get(name) ?? [];
-  if (found.length === 1) return { kind: 'run', run: found[0] };
+  if (found.length === 1) return { kind: 'run', run: { id: found[0].id, name: found[0].name } };
   return found.length === 0 ? { kind: 'new', name } : { kind: 'none' };
 }
 
@@ -91,7 +82,7 @@ export function holdReason(rows: readonly BatchRow[], problems: ReadonlyMap<stri
   const count = (test: (row: BatchRow, problem: string | undefined) => boolean) =>
     rows.filter((row) => test(row, problems.get(row.file.id))).length;
   const open = count((row, problem) => problem !== undefined && row.place.kind === 'none');
-  const shared = count((_, problem) => problem === SPLIT_ROW_MESSAGES.run_name_repeated);
+  const shared = count((_, problem) => problem === importText('run_name_repeated'));
   if (rows.length === 0) return 'No staged file matches this revision.';
   if (rows.every((row) => row.file.duplicate !== null)) {
     return rows.every(({ file }) => file.duplicate === 'ingested' || file.duplicate === 'staged')

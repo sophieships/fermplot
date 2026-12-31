@@ -1,14 +1,17 @@
 """Inspecting a staged file without writing: its table, a draft profile and metric suggestions."""
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 from typing import IO
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.csv_processor import TIME_HOURS_HEADER, TIMESTAMP_HEADER, CSVProcessor
 from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,
     LAYOUT_CONTAINER_MISMATCH,
@@ -24,13 +27,14 @@ from app.core.layout_profile import (
     WorkbookContainer,
     column_letters,
     echo,
+    list_series,
     profile_digest,
     propose_sheet,
     propose_workbook,
     read_sheet,
     survey_workbook,
 )
-from app.kernel.refusals import Refusal
+from app.core.source_interpretation import current_interpretation
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
     ChannelCandidatesRead,
@@ -43,15 +47,15 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     TableRead,
 )
+from app.services.assay_csv import AssayCSVError, header_has_assay_columns, parse_assay_csv
+from app.services.file_kind_inference import REACTOR_TERMS
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
 from app.services.source_file_preview import (
-    PREVIEW_BYTES,
     admit_size,
     metric_ref,
     refusal_read,
-    staged_series,
     unit_ref,
 )
 
@@ -60,6 +64,21 @@ CANDIDATES = 5
 CANDIDATE_CHANNELS = 256
 CHOICE_REFUSALS = frozenset({LAYOUT_SHEET_NOT_FOUND, LAYOUT_HEADER_ROW_OUT_OF_RANGE})
 _INSPECTED = (*DELIMITED_EXTENSIONS, *WORKBOOK_EXTENSIONS)
+
+
+_REACTOR = re.compile(rf"(?:{'|'.join(REACTOR_TERMS)})(?:[ _-]?(?:id|name|no\.?))?", re.IGNORECASE)
+
+
+def _vessels(sheet: Sheet) -> list[str]:
+    return list(
+        dict.fromkeys(
+            value
+            for position, header in enumerate(sheet.header)
+            if _REACTOR.fullmatch(header) and len(header) > 1
+            for _, cells in sheet.all_rows()
+            if (value := cells[position].strip())
+        )
+    )
 
 
 def _sample(sheet: Sheet) -> list[SampleRowRead]:
@@ -74,12 +93,14 @@ def _sample(sheet: Sheet) -> list[SampleRowRead]:
 
 def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
     """Name each channel the draft reads or offers to read, with the column it is named in."""
+    if proposal.fields.get("header.unnamed"):
+        return [(name, p) for p, name in enumerate(sheet.header[:CANDIDATE_CHANNELS])]
     roles: dict[int, set[str]] = defaultdict(set)
     offered = [proposal.fields, *(o.sets for q in proposal.questions for o in q.options)]
     for sets in offered:
         for path, role in sets.items():
             head, _, position = path.partition(".")
-            if head == "columns" and isinstance(role, Mapping):
+            if head == "columns" and isinstance(role, Mapping) and "role" in role:
                 roles[int(position)].add(role["role"])
     long = proposal.fields.get("shape") == "long"
     channels: dict[str, int] = {}
@@ -87,14 +108,18 @@ def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
         if "value" in roles[position] and not long:
             channels.setdefault(sheet.header[position], position)
         if "tag" in roles[position]:
-            for _, text in sheet.cells(position):
+            for _, cells in sheet.all_rows():
+                if len(channels) >= CANDIDATE_CHANNELS:
+                    break
+                text = cells[position]
                 if text.strip():
                     channels.setdefault(text.strip(), position)
     return list(channels.items())[:CANDIDATE_CHANNELS]
 
 
-def _candidates(db: Session, channels: list[tuple[str, int]]) -> list[ChannelCandidatesRead]:
-    resolver = MetricResolver(db)
+def _candidates(
+    db: Session, resolver: MetricResolver, channels: list[tuple[str, int]]
+) -> list[ChannelCandidatesRead]:
     units = {unit.id: unit for unit in db.scalars(select(Unit))}
     return [
         ChannelCandidatesRead(
@@ -151,13 +176,25 @@ class _Inspected:
         self.survey: Survey | None = None
 
     def matched(
-        self, db: Session, draft: Sheet | None = None, proposal: Proposal | None = None
+        self,
+        db: Session,
+        draft: Sheet | None = None,
+        proposal: Proposal | None = None,
+        *,
+        staging: bool = False,
     ) -> FileMatches:
         if self.data is None:
             return FileMatches(None, [], False)
         kind = "delimited" if self.survey is None else "workbook"
         return match_staged_file(
-            db, self.row, kind, self.data, survey=self.survey, draft=draft, proposal=proposal
+            db,
+            self.row,
+            kind,
+            self.data,
+            survey=self.survey,
+            draft=draft,
+            proposal=proposal,
+            staging=staging,
         )
 
     def refused(self, db: Session, exc: LayoutRefusal) -> SourceFileInspection:
@@ -176,26 +213,38 @@ class _Inspected:
             layout_fingerprint=found.layout_fingerprint,
             matches=found.matches,
             matches_limited=found.limited,
+            library=found.library,
         )
 
     def drafted(self, db: Session, table: Sheet, proposal: Proposal) -> SourceFileInspection:
         container = table.container
         rows = container.header_rows if isinstance(container, WorkbookContainer) else 1
         found = self.matched(db, table, proposal)
+        resolver = MetricResolver(db)
+        resolved = None
+        if self.row.original_name.lower().endswith(".csv"):
+            resolved = any(
+                resolver.resolve(cell).metric is not None
+                for cell in table.header
+                if not TIME_HOURS_HEADER.search(cell) and not TIMESTAMP_HEADER.search(cell)
+            )
         return SourceFileInspection(
             id=self.row.id,
             sha256=self.row.sha256,
             container=container,
-            header_row=table.header_index + 2 - rows,
+            header_row=None if table.header_index < 0 else table.header_index + 2 - rows,
             sheets=self.sheets,
             groups=self.groups,
             sample=_sample(table),
+            vessels=_vessels(table),
             proposal=ProposalRead.model_validate(proposal, from_attributes=True),
-            channels=_candidates(db, _channels(table, proposal)),
+            has_resolved_metric=resolved,
+            channels=_candidates(db, resolver, _channels(table, proposal)),
             refusal=None,
             layout_fingerprint=found.layout_fingerprint,
             matches=found.matches,
             matches_limited=found.limited,
+            library=found.library,
         )
 
 
@@ -213,6 +262,7 @@ def inspect_staged_file(
     path: Path,
     sheet: str | None = None,
     header_row: int | None = None,
+    stop: Event | None = None,
 ) -> SourceFileInspection:
     """Return a staged file's table, its draft profile, its matches and metric suggestions.
 
@@ -236,7 +286,7 @@ def inspect_staged_file(
         if name.endswith(WORKBOOK_EXTENSIONS):
             admit_size(row, "workbook")
             data = path.read_bytes()
-            survey = survey_workbook(data, sheet)
+            survey = survey_workbook(data, sheet, stop=stop)
             inspected.sheets = [_sheet_read(found) for found in survey.sheets]
             inspected.groups = survey.groups()
             inspected.data, inspected.survey = data, survey
@@ -252,8 +302,33 @@ def inspect_staged_file(
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
         inspected.data = path.read_bytes()
-        table = read_sheet(inspected.data, header_row)
-        return inspected.drafted(db, table, propose_sheet(table))
+        table = read_sheet(inspected.data, header_row, draft=True, stop=stop)
+        result = inspected.drafted(db, table, propose_sheet(table))
+        if (
+            name.endswith(".csv")
+            and table.header_index == 0
+            and not isinstance(table.container, WorkbookContainer)
+            and table.container.delimiter == "comma"
+            and table.container.encoding == "utf-8"
+        ):
+            if header_has_assay_columns({cell.strip().lower() for cell in table.header}):
+                try:
+                    parse_assay_csv(
+                        str(path),
+                        current_interpretation("assay", "UTC"),
+                        expected_checksum=row.sha256,
+                    )
+                except AssayCSVError:
+                    pass
+                else:
+                    result.accepted_readers.append("assay")
+            if result.has_resolved_metric is True:
+                parsed = CSVProcessor(
+                    interpretation=current_interpretation("timeseries", "UTC")
+                ).parse_to_raw(str(path), expected_checksum=row.sha256, inspect_only=True)
+                if parsed["success"] and parsed["raw_records"]:
+                    result.accepted_readers.append("timeseries")
+        return result
     except LayoutRefusal as exc:
         if exc.code in CHOICE_REFUSALS:
             raise
@@ -263,35 +338,35 @@ def inspect_staged_file(
 def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> FileMatches:
     """Return what :func:`inspect_staged_file` finds a file to stage matches, and its tables.
 
-    ``row`` names the file and its workspace and is never written. At most the preview
-    bound's bytes are read from ``stream``, so a file past it, or of a name no profile
-    reads, has no fingerprint and no table.
+    Staging runs inside the upload transaction. Keep its eager matching bounded
+    independently of the complete inspection a worker performs.
     """
-    data = stream.read(max(PREVIEW_BYTES.values()) + 1)
+    name = row.original_name.lower()
+    limit = (3 if name.endswith(WORKBOOK_EXTENSIONS) else 5) * 1024 * 1024
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        return FileMatches(None, [], False)
     row.size_bytes = len(data)
     inspected = _Inspected(row)
-    name = row.original_name.lower()
     draft: Sheet | None = None
     try:
         if name.endswith(WORKBOOK_EXTENSIONS):
-            admit_size(row, "workbook")
             survey = survey_workbook(data, None)
             inspected.data, inspected.survey = data, survey
             draft = propose_workbook(data, survey, None, None).table
         elif name.endswith(DELIMITED_EXTENSIONS):
-            admit_size(row, "delimited")
             inspected.data = data
-            draft = read_sheet(data, None)
-    except (LayoutRefusal, Refusal):
+            draft = read_sheet(data, draft=True)
+    except LayoutRefusal:
         draft = None
-    found = inspected.matched(db, draft)
+    found = inspected.matched(db, draft, staging=True)
     if inspected.data is None or inspected.survey is None:
         return found
     return replace(found, tables=found.tables | surveyed_tables(inspected.survey))
 
 
 def series_listing(
-    row: StagedSourceFile, path: Path, profile: LayoutProfile
+    row: StagedSourceFile, path: Path, profile: LayoutProfile, read: list[str] | None, stop: Event
 ) -> SourceFileSeriesRead:
     """Return a staged file's series in file order, or the refusal ingestion would record.
 
@@ -300,9 +375,11 @@ def series_listing(
             for its container.
     """
     try:
-        with path.open("rb") as source:
-            found = staged_series(row.size_bytes, source, profile)
+        admit_size(row, profile.container.kind)
+        found = list_series(path.read_bytes(), profile, read or (), stop=stop)
     except LayoutRefusal as exc:
+        if read is not None:
+            raise
         listed: list[SeriesCountRead] = []
         refusal = refusal_read(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
     else:

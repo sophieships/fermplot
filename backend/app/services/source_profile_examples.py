@@ -1,17 +1,18 @@
 """Preview the staged examples attached to source profile revisions."""
 
+import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.core.layout_profile import LayoutProfile, LayoutRefusal
-from app.kernel.refusals import NotVisible
 from app.models.domain import StagedSourceFile
-from app.schemas.source_files import SourceFileRefusalRead
+from app.schemas.auth import Principal
+from app.schemas.source_files import SourceFilePreview, SourceFileRefusalRead
 from app.services.channel_rules import Rules
-from app.services.source_file_preview import admit_preview, read_staged_file
+from app.services.source_file_preview import admit_preview
+from app.services.source_preview_jobs import preview_request, verified_result
 
 
 @dataclass(frozen=True)
@@ -32,12 +33,12 @@ class Example:
 def read_example(
     db: Session,
     row: StagedSourceFile,
-    storage_root: Path,
+    actor: Principal,
     layout: LayoutProfile,
     timezone: str | None,
     rules: Rules,
 ) -> Example:
-    """Preview a staged example file under a layout and channel rules, writing nothing.
+    """Read the worker preview of a staged example under its layout and channel rules.
 
     A layout the preview cannot read the file under comes back with its refusal and no
     digest; one ingestion would refuse comes back with both.
@@ -51,11 +52,8 @@ def read_example(
     except LayoutRefusal as exc:
         refusal = SourceFileRefusalRead(code=exc.code, message=str(exc), context=dict(exc.context))
         return Example(row.sha256, timezone, None, refusal)
-    try:
-        read = read_staged_file(db, row, storage_root / row.file_path, layout, timezone, rules)
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
-    preview = read.preview
-    return Example(
-        row.sha256, timezone, preview.preview_digest, preview.refusal, read.layout_signature
-    )
+    result = verified_result(db, actor, row, preview_request(layout, timezone, rules))
+    assert result.result is not None
+    preview = SourceFilePreview.model_validate_json(result.result)
+    signature = json.loads(result.layout_signature) if result.layout_signature is not None else None
+    return Example(row.sha256, timezone, preview.preview_digest, preview.refusal, signature)

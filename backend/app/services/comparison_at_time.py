@@ -174,6 +174,10 @@ class ComparisonAtTimes:
         registered = list(self._series.get((run_id, metric_code), {}).values())
         return [item for item in registered if item.usable] or registered
 
+    def withhold(self, identity: ChannelSeriesIdentity) -> None:
+        """A competing acquisition with a gap must still block a nearest-time value."""
+        self._register_channel(identity).plotted = True
+
     def read_channels(
         self,
         result: ChannelSeriesRead,

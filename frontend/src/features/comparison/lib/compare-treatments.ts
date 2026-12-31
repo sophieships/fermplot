@@ -1,10 +1,9 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { numericExtent } from '@/lib/numeric-extent';
 import { assignRunStyles, type RunStyle } from '@/lib/run-styles';
-import { frameAxisName, withSuffix } from '@/lib/series-identity';
+import { frameAxisName, type SeriesDescriptor, withSuffix } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { comparisonRunNames } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
@@ -14,6 +13,7 @@ import {
   type CohortPanelInput,
   type CohortRunSeries,
   cohortLine,
+  panelSeriesNames,
   panelUnit,
 } from './compare-cohort';
 import { bandsInDomain } from './compare-events';
@@ -52,31 +52,40 @@ export function cohortTreatments(
   }));
 }
 
-function panelMembers(comparison: TreatmentComparison, { panel }: TreatmentGrid) {
-  const names = comparisonRunNames(comparison);
-  return comparisonPlotSeries(comparison)
-    .filter(
-      ({ variable_name, descriptor, frame }) =>
-        variable_name === panel.metric_code &&
-        descriptor.metric_id === panel.metric_id &&
-        descriptor.metric_version === panel.metric_version &&
-        descriptor.unit_id === panel.unit_id &&
-        descriptor.unit_symbol === panel.unit_symbol &&
-        descriptor.method === panel.method &&
-        descriptor.basis === panel.basis &&
-        descriptor.acquisition.source_kind === panel.source_kind &&
-        frame === panel.frame
-    )
-    .map((entry) => {
-      const { points, flaggedPoints } = cohortLine(comparisonSeriesSamples(entry, 'relative'));
-      return {
-        runId: entry.run_id,
-        id: JSON.stringify([entry.run_id, entry.series_id]),
-        name: names.get(entry.run_id) ?? entry.run_id,
-        points,
-        flaggedPoints,
-      };
-    });
+export function matchesTreatmentPanel(descriptor: SeriesDescriptor, panel: TreatmentGrid['panel']) {
+  return (
+    descriptor.metric_id === panel.metric_id &&
+    descriptor.metric_version === panel.metric_version &&
+    descriptor.unit_id === panel.unit_id &&
+    descriptor.unit_symbol === panel.unit_symbol &&
+    descriptor.method === panel.method &&
+    descriptor.basis === panel.basis &&
+    descriptor.acquisition.source_kind === panel.source_kind
+  );
+}
+
+export function treatmentMembers(comparison: TreatmentComparison, { panel }: TreatmentGrid) {
+  return comparisonPlotSeries(comparison).filter(
+    ({ variable_name, descriptor, frame }) =>
+      variable_name === panel.metric_code &&
+      matchesTreatmentPanel(descriptor, panel) &&
+      frame === panel.frame
+  );
+}
+
+function panelMembers(comparison: TreatmentComparison, grid: TreatmentGrid) {
+  const entries = treatmentMembers(comparison, grid);
+  const labels = panelSeriesNames(entries, comparisonRunNames(comparison));
+  return entries.map((entry, index) => {
+    const { points, flaggedPoints } = cohortLine(comparisonSeriesSamples(entry, 'relative'));
+    return {
+      runId: entry.run_id,
+      id: JSON.stringify([entry.run_id, entry.series_id]),
+      name: labels[index],
+      points,
+      flaggedPoints,
+    };
+  });
 }
 
 function meanSeries(
@@ -100,10 +109,7 @@ function meanSeries(
       timeHours: hours,
       value,
       valueText: text.mean,
-      pointNote:
-        value === null
-          ? undefined
-          : `${text.note ? `${text.note}, ` : ''}n = ${countLabel(statistics.n, 'run')}`,
+      pointNote: `${text.note ? `${text.note}, ` : ''}n = ${statistics.n} of ${treatment.runIds.length}`,
       timestampUtc: null,
       sourceTimeHours: null,
       gapAfter: false,
@@ -236,6 +242,15 @@ export function treatmentPanels(
         alignmentOrigin: frame === 'anchor_relative' ? 0 : undefined,
         canUseRunAnnotations: frame === 'anchor_relative',
         series,
+        missingTreatments: treatments
+          .filter(({ id }) => !series.some((item) => item.runId === id))
+          .map(({ id, name, slot, dash, runIds }) => ({
+            seriesId: JSON.stringify([grid.panel_id, id]),
+            seriesName: name,
+            slot,
+            dash,
+            total: runIds.length,
+          })),
         excluded,
         converted: [],
         yDomain: numericExtent(

@@ -1,0 +1,23 @@
+story = "The Streptomyces broth in MYC (V01) became hard to pump. We measured apparent viscosity at 60 rpm every four hours. The DO input came unplugged at 44 h but the torque channel kept recording."
+job = "What peak apparent viscosity in mPa.s did we see in the batch at that spindle speed? Skip the bad oxygen reading when you plot the run."
+seed = 3105
+model = "streptomyces"
+scale_l = 5
+duration_h = 72
+sample_jobs = [
+  { metric = "Peak viscosity", method = "peak", inputs = ["Viscosity (mPa.s)"], window_h = [0, 72], unit = "mPa.s", tolerance = 0.0005 },
+]
+left_out = [{ file = "MYC.lvm", at = "C198", reason = "failed sensor" }, { file = "MYC.lvm", at = "D198", reason = "instrument comment" }]
+
+[files."MYC.lvm"]
+kind = "controller"
+style = "labview"
+columns = ["Torque (N.m)", "DO (%)"]
+
+[files."RV-60.xlsx"]
+kind = "offline"
+style = "viscosity"
+columns = ["Viscosity (mPa.s)", "Dry Cell Weight (g/L)"]
+
+[metrics]
+"Viscosity" = "broth_viscosity"

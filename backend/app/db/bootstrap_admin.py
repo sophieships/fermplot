@@ -1,4 +1,4 @@
-"""Create the first platform administrator on an empty production database.
+"""Bootstrap a platform administrator or recover an institutional login.
 
 An explicit operator command; ``docker-entrypoint.sh`` seeds personas only when
 ``ENV=development``.
@@ -14,14 +14,31 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.emails import normalize_email
 from app.core.passwords import PasswordPolicyError, hash_password
-from app.models.domain import Role, User, UserRole, Workspace
+from app.db.seeds.starter import starter_storage
+from app.models.domain import (
+    AuditAction,
+    OidcIdentity,
+    Role,
+    SessionRevocationReason,
+    TargetType,
+    User,
+    UserRole,
+    Workspace,
+)
+from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.identity_audit import record_platform_role_granted, record_user_created
-from app.services.users import assign_recorded_membership
+from app.services.users import (
+    assign_recorded_membership,
+    lock_identity_writes,
+    lock_user,
+    retire_links,
+)
 
 ADMIN_ROLE_NAME = "admin"
 DEFAULT_DISPLAY_NAME = "Platform Administrator"
@@ -139,6 +156,7 @@ def bootstrap_admin(
         changes.append(f"user {normalized}")
 
     workspace = db.query(Workspace).filter(Workspace.slug == workspace_slug).first()
+    initial = workspace is None and os.getenv("FERMPLOT_LAB_INSTALL") == "1"
     if workspace is None:
         workspace = Workspace(slug=workspace_slug, name=workspace_name, status="active")
         db.add(workspace)
@@ -165,7 +183,8 @@ def bootstrap_admin(
     ):
         changes.append("workspace admin membership")
 
-    db.commit()
+    with starter_storage(db, [workspace.id] if initial else []):
+        db.commit()
     return BootstrapResult(
         user_id=user.id,
         workspace_id=workspace.id,
@@ -173,6 +192,35 @@ def bootstrap_admin(
         workspace_slug=workspace_slug,
         created_user=created_user,
         changes=tuple(changes),
+    )
+
+
+def unlink_oidc(db: Session, user_id: UUID) -> None:
+    """Remove one institutional credential and end its owner's sessions atomically."""
+    # These services load the database configuration. Keep --help usable without it.
+    from app.services.global_commands import run_global_command
+    from app.services.sessions import revoke_all_sessions_for_user
+
+    def unlink(_deadline: float) -> None:
+        user = lock_user(db, user_id)
+        identity = db.scalar(select(OidcIdentity).where(OidcIdentity.user_id == user_id))
+        if user is None or identity is None:
+            raise BootstrapAdminError("No institutional login for this user.")
+        db.delete(identity)
+        retire_links(db, user)
+        revoke_all_sessions_for_user(db, user_id, reason=SessionRevocationReason.LOGOUT)
+        log_event(
+            db,
+            ctx=AUDIT,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.USER,
+            target_id=str(user_id),
+            after={"event": "oidc_unlinked"},
+            strict=True,
+        )
+
+    run_global_command(
+        db, "credential", handler=unlink, serializer=lambda: lock_identity_writes(db)
     )
 
 
@@ -212,8 +260,14 @@ def _prompt_password() -> str:
 
 
 def main() -> int:
-    """Bootstrap the first administrator from the command line."""
-    parser = argparse.ArgumentParser(description="Create the first platform administrator.")
+    """Run one operator action without falling through to account creation."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--unlink-oidc",
+        type=UUID,
+        metavar="USER_ID",
+        help="Remove an institutional login and end all browser sessions",
+    )
     parser.add_argument("--email", help=f"Administrator address; also read from {EMAIL_ENV}")
     parser.add_argument("--display-name", default=DEFAULT_DISPLAY_NAME)
     parser.add_argument("--workspace-slug", default=DEFAULT_WORKSPACE_SLUG)
@@ -224,11 +278,17 @@ def main() -> int:
         help="Add an administrator even though the database already has accounts",
     )
     args = parser.parse_args()
+    if args.unlink_oidc and (args.email or args.force_add):
+        parser.error("--unlink-oidc cannot be combined with administrator creation")
 
     from app.db.database import SessionLocal
 
     db = SessionLocal()
     try:
+        if args.unlink_oidc:
+            unlink_oidc(db, args.unlink_oidc)
+            print("Removed institutional login and ended browser sessions.")
+            return 0
         result = bootstrap_admin(
             db,
             email=_prompt_email(args.email),

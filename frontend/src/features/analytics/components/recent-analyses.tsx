@@ -33,7 +33,9 @@ export function RecentAnalyses(): React.ReactElement {
   } else if (analyses.length === 0) {
     body = (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">No analyses in this workspace yet.</p>
+        <p className="text-sm text-muted-foreground">
+          No analyses in this workspace yet. Open a run and choose Analysis to start.
+        </p>
         <Button asChild variant="outline" size="sm">
           <Link to="/runs">Browse runs</Link>
         </Button>
