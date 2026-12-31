@@ -280,6 +280,8 @@ def apply_run_discovery_filters[Statement: _Filterable](
             or_(
                 Run.name.ilike(pattern, escape="\\"),
                 Run.description.ilike(pattern, escape="\\"),
+                Run.strain.ilike(pattern, escape="\\"),
+                _metadata_text("medium").ilike(pattern, escape="\\"),
             )
         )
     for field in DISCOVERY_STRING_FIELDS:

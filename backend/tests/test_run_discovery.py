@@ -224,6 +224,9 @@ def test_discovery_selects_by_status_and_started_window(
             assert company is not None
             runs = create_run_discovery_fixture(db, company.id)
             runs[0].status = "archived"
+            runs[1].strain = "Archive_7"
+            runs[2].run_metadata = {"medium": "Archive_7"}
+            runs[3].strain = "ArchiveX7"
             db.commit()
 
             actor = _actor(company)
@@ -239,6 +242,8 @@ def test_discovery_selects_by_status_and_started_window(
                     db=db,
                 )
 
+            matching = page(_filters(search="archive_7"))
+            assert {run.id for run in matching.runs} == {str(runs[1].id), str(runs[2].id)}
             default_page = page(_filters())
             archived = page(_filters(statuses=("archived",)))
             open_statuses = page(_filters(statuses=("running", "completed")))
