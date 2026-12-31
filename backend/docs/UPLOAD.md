@@ -104,6 +104,35 @@ The preview and confirmation routes are documented in OpenAPI under
 [the import service](https://github.com/sophieships/fermplot/pull/1256) and
 [the Events tab](https://github.com/sophieships/fermplot/pull/1274).
 
+## Watched folders
+
+[Start the watcher](../../docs/folder-watch.md) with an exclusive `files:stage` token.
+The client sends the workspace header, a persistent idempotency key, and multipart
+`file`, `folder`, `watch_path` and `version` fields to `POST /api/source-files`. The folder is a
+display name. A random per-file identifier persists in the local queue. Its workspace,
+issuer, folder and filename determine the version group. Use `inbox_path` with the returned
+group digest to list linked staged copies. Version numbers are client labels only.
+Staging checks small files against saved layouts and library examples. For larger
+files up to 50 MiB, staging keeps the folder, version and reader hints from a bounded
+header sample. Review shows the same worker progress and cancellation controls as
+a manual import. The receipt contains only a reference. An authorized workspace member
+can list the unexpired arrivals with `GET /api/source-files?inbox=true` and review the
+staged bytes. Each changed version has its own staged ID and seven-day lifetime.
+Promotion preserves the group digest and version in upload metadata. The inbox links
+the latest successful or processing upload in the group to its run. A matching
+checksum also links to an existing run in the same workspace, including a manual
+import. Review opens the same folder import list using staged IDs. It checks accepted
+readers and vessel labels before confirmation. Header hints alone cannot make a file
+ready. A failed new run stays out of the run list. After a failed job consumes a staged
+copy, send a corrected export or upload the original manually to choose another layout.
+
+Each folder credential has its own `RATE_LIMIT_STAGE` budget including malformed
+or denied attempts. Excess requests receive 429 before audit or body processing.
+A workspace holds up to `INBOX_MAX_FILES` (500) unexpired arrivals totaling at most
+`INBOX_MAX_BYTES` (2 GiB). A 409 `inbox_full` leaves the copy queued for retry.
+The two inbox limits apply only to folder uploads. All uploads still reserve space
+on the retained volume.
+
 ## Upload modes
 
 - **Plain CSV (`file_kind=timeseries` or `assay`):** `.csv` files with CSV/text MIME type.

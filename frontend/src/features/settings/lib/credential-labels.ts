@@ -4,6 +4,7 @@ import type {
 } from '@/lib/validation/delegated-credentials.schema';
 
 export const SCOPE_LABELS: Record<DelegatedScope, string> = {
+  'files:stage': 'Folder upload only',
   'data:read': 'Read runs and measurements',
   'experiments:read': 'Read experiments',
   'experiments:draft': 'Draft planned experiments',
