@@ -15,7 +15,7 @@ from app.core.assay_rows import (
     read_repeat_label,
     read_repeat_ordinal,
 )
-from app.core.layout_profile.cells import CellRejected, When, is_missing
+from app.core.layout_profile.cells import CellRejected, When, clock_zone, is_missing
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     SampleStorageColumn,
@@ -25,9 +25,11 @@ from app.core.layout_profile.columns import (
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.numbers import NONDETECTS, measurement_token
 from app.core.layout_profile.record_batch import RecordBatch
 from app.core.layout_profile.records import raw_record
 from app.core.layout_profile.refusal import (
+    LAYOUT_DISPLAY_SCALED,
     LAYOUT_SAMPLE_CODE_MISSING,
     LAYOUT_UNIT_CONFLICT,
     LAYOUT_UNIT_MISSING,
@@ -39,6 +41,7 @@ from app.core.layout_profile.refusal import (
 from app.core.layout_profile.workbook import SheetTable
 from app.core.layout_profile.workbook_cells import (
     Cell,
+    Typed,
     cell_result,
     cell_text,
     cell_time,
@@ -74,6 +77,7 @@ class _SampleExecution(_Execution):
     ) -> None:
         super().__init__(profile, table, timezone)
         self.preview_limit = preview_limit
+        self.non_detects = 0
         self.code_position = profile.positions("sample_code")[0]
         self.time_position = self.times[0]
         self.analytes = {
@@ -155,6 +159,9 @@ class _SampleExecution(_Execution):
             **extra,
         )
 
+    def read_count(self) -> int:
+        return len(self.rows) + self.buffer.count + self.non_detects
+
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         code = self._sample_code(index, cells)
         when = self._sample_time(index, cells)
@@ -169,8 +176,57 @@ class _SampleExecution(_Execution):
             text = cell_text(cell)
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 continue
+            if isinstance(cell, str) and cell.strip().casefold() in NONDETECTS:
+                self.non_detects += 1
+                error = self._refuse("not_detected", "Not detected", index, position, text, "value")
+                self.omissions.add(
+                    error,
+                    metric,
+                    text,
+                    position,
+                    self.table.where(index, position),
+                    cell_text(cells[self.time_position]),
+                )
+                continue
+            percent = (
+                cell.rstrip().endswith("%")
+                if isinstance(cell, str)
+                else cell.percent_format is not None
+            )
+            if (position, "") in self.percents and not percent:
+                error = self._refuse(
+                    LAYOUT_DISPLAY_SCALED,
+                    "Plain number in a column with Excel percentages",
+                    index,
+                    position,
+                    text,
+                    "value",
+                )
+                self.omissions.add(
+                    error,
+                    metric,
+                    text,
+                    position,
+                    self.table.where(index, position),
+                    cell_text(cells[self.time_position]),
+                )
+                continue
+            if percent and unit != "%":
+                raise self._refuse(
+                    LAYOUT_DISPLAY_SCALED,
+                    "shows percent in a different unit",
+                    index,
+                    position,
+                    text,
+                    "value",
+                    format=cell.percent_format if isinstance(cell, Typed) else "%",
+                )
             try:
-                value, censoring = cell_result(cell, self.profile.number.decimal)
+                if percent and isinstance(cell, str):
+                    cell = measurement_token(cell)
+                value, censoring = cell_result(
+                    cell, self.profile.number.decimal, grouping=self.profile.number.grouping
+                )
             except CellRejected as exc:
                 raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
             if when is None:
@@ -256,7 +312,10 @@ class _SampleExecution(_Execution):
         if isinstance(cell, str) and is_missing(cell, self.missing):
             return None
         try:
-            volume = cell_value(cell, self.profile.number.decimal) * self.volume_factor
+            volume = (
+                cell_value(cell, self.profile.number.decimal, grouping=self.profile.number.grouping)
+                * self.volume_factor
+            )
         except CellRejected as exc:
             raise self._refuse(exc.code, exc.rule, index, position, text, "sample_volume") from exc
         if not isfinite(volume) or volume <= 0:
@@ -308,7 +367,9 @@ class _SampleExecution(_Execution):
                 StorageLabel(label=text)
                 if column.origin is None
                 else StorageTemperature(
-                    temperature_c=cell_value(cell, self.profile.number.decimal),
+                    temperature_c=cell_value(
+                        cell, self.profile.number.decimal, grouping=self.profile.number.grouping
+                    ),
                     origin=column.origin,
                 )
             )
@@ -361,7 +422,8 @@ class _SampleExecution(_Execution):
                 self._time_column(position).time,
                 cell,
                 decimal=self.profile.number.decimal,
-                zone=self.timezone,
+                grouping=self.profile.number.grouping,
+                zone=clock_zone(self._time_column(position).time, self.find, self.timezone),
                 row_number=index + 1,
                 column_name=self.find[position],
             )
@@ -388,6 +450,7 @@ def read_samples(data: bytes, profile: LayoutProfile, *, timezone: str | None) -
     return AssayRead(
         columns=profile.header.find,
         rows=execution.rows,
+        omissions=list(execution.omissions.groups.values()),
         repeat_fields=tuple(role for role in ASSAY_REPEAT_FIELDS if profile.positions(role)),
         excel_time_rows=table.excel_time_rows if isinstance(table, SheetTable) else None,
     )

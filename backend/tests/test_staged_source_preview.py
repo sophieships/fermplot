@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.layout_profile import answer, propose
 from app.core.layout_profile.grammar import parse_profile
 from app.db.database import engine
 from app.models.base import Base
@@ -343,7 +344,7 @@ def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, clie
     assert (at_bound.status_code, at_bound.json()["refusal"]) == (200, None)
 
 
-def test_inspecting_and_previewing_write_no_row(previewing, client):
+def test_inspecting_and_previewing_write_only_queue_state(previewing, client):
     filename, content, profile, timezone = CASES["csv"]
     staged_id = _staged(client, previewing, filename, content)
     refused = _staged(client, previewing, *PARTIAL[:2])
@@ -354,6 +355,9 @@ def test_inspecting_and_previewing_write_no_row(previewing, client):
     _previewed(client, previewing, refused, *PARTIAL[2:4])
 
     assert inspection.status_code == 200, inspection.text
+    before["scientific_workspace_control"] += 1
+    before["jobs"] += 3
+    before["source_preview_jobs"] += 3
     assert _row_counts() == before
 
 
@@ -463,6 +467,36 @@ def test_an_expired_staged_file_is_not_found_to_inspect_or_preview(
     assert (preview.status_code, preview.json()) == (404, not_found)
 
 
+def test_empty_channel_keeps_a_summary_and_pages_the_same_evidence_after_import(previewing, client):
+    data = one_sheet([VESSEL, *[[hour, 37, "---"] for hour in range(55)]])
+    staged = _staged(client, previewing, "blank.xlsx", data)
+    preview = _previewed(client, previewing, staged, VESSEL_PROFILE, "UTC")
+    assert preview["accounting"]["missing_channels"] == ["pH"]
+    (group,) = preview["accounting"]["omissions"]
+    assert group["common"] == [{"channel": "pH", "text": "---", "count": 55}]
+    assert len(group["items"]) == 50
+    path = f"/api/source-files/{staged}/preview"
+    body = {
+        "layout_profile": VESSEL_PROFILE.model_dump(mode="json"),
+        "timezone": "UTC",
+        "omission_offset": 50,
+    }
+    page = client.post(path, headers=previewing, json=body)
+    assert page.status_code == 200, page.text
+    last = page.json()["accounting"]["omissions"][0]
+    assert [r["row"] for r in last["items"]] == [52, 53, 54, 55, 56]
+    again = client.post(path, headers={**previewing, "Prefer": "respond-async"}, json=body)
+    assert again.status_code == 200
+    assert again.json() == page.json()
+    run_id = create_run("empty channel")
+    _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run_id)
+    _ingest()
+    sources = client.get(
+        f"/api/runs/{run_id}/data-sources?omission_offset=50", headers=previewing
+    ).json()
+    assert sources["data_sources"][0]["omissions"] == [last]
+
+
 def test_a_preview_counts_readings_across_batches_and_keeps_the_last_cell(previewing, client):
     data = b"Time (h),pH\n" + b"".join(f"{i},7.2\n".encode() for i in range(5000))
     staged = _staged(client, previewing, "controller.csv", data)
@@ -498,3 +532,32 @@ def test_a_gap_in_another_source_prevents_a_misleading_nearest_value(previewing,
     assert response.status_code == 200, response.text
     assert response.json()["at_time_results"][0]["value"] is None
     assert any(w["code"] == "import_gap" for w in response.json()["warnings"])
+
+
+def test_tabbed_labview_with_header_and_disconnected_probe(previewing, client):
+    data = b"LabVIEW Measurement\nSeparator\tTab\n***End_of_Header***\nX_Dimension\tTime\tTime\n***End_of_Header***\nX_Value\tpH\tTemp (C)\tComment\n0\t7\t37\tstart\n45\t-9999\t37.2\tprobe off\n"
+    staged = _staged(client, previewing, "probe.lvm", data)
+    layout = answer(propose(data), {})
+    preview = _previewed(client, previewing, staged, layout, "UTC")
+    ph = next(series for series in preview["series"] if series["channel"] == "pH")
+    assert ph["last"]["time_hours"] == 0.0125
+    assert ph["last"]["value"] is None
+    assert preview["accounting"]["omissions"][0]["items"][-1]["text"] == "probe off"
+
+
+def test_inspection_finds_vessels_beyond_the_display_sample(previewing, client):
+    rows = [f"{hour},R1,7" for hour in range(2100)] + ["2100,R2,7.1"]
+    data = ("Time (h),Vessel,pH\n" + "\n".join(rows)).encode()
+    staged = _staged(client, previewing, "vessels.csv", data)
+    inspection = client.get(f"/api/source-files/{staged}/inspection", headers=previewing).json()
+    assert inspection["vessels"] == ["R1", "R2"]
+
+
+def test_folder_csv_checks_the_last_reading_before_accepting_a_reader(previewing, client):
+    headers = {**previewing, "Prefer": "return=representation"}
+    for last, accepted in [("7.2", ["timeseries"]), ("broken", [])]:
+        contents = f"Time (h),pH\n0,7.1\n1,{last}\n".encode()
+        staged = _staged(client, previewing, "small.csv", contents)
+        response = client.get(f"/api/source-files/{staged}/inspection", headers=headers)
+        assert response.status_code == 200
+        assert response.json().get("accepted_readers", []) == accepted

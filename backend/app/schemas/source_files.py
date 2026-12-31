@@ -329,7 +329,14 @@ class OmittedReading(Closed):
     time_text: str
 
 
+class OmissionCount(Closed):
+    channel: str
+    text: str
+    count: int
+
+
 class ImportOmission(Closed):
+    common: list[OmissionCount] = Field(default_factory=list, exclude_if=lambda v: not v)
     code: str
     reason: str
     sheet: str | None
@@ -454,3 +461,8 @@ class SpecifiedSchemaReview(Closed, ResponseModel):
     problem: str | None
     preview: SourceFilePreview | None
     upload: SpecifiedSchemaUpload | None
+
+
+class SourcePreviewPending(Closed):
+    job_id: UUID
+    state: Literal["queued", "running"]

@@ -52,6 +52,7 @@ function RunChoice({ onChoose }: { onChoose: (place: SplitPlace) => void }) {
     queryKey: ['split-runs', scopeKey, params],
     queryFn: ({ signal }) => runsAPI.list(params, { signal }),
     placeholderData: keepPreviousData,
+    staleTime: 0,
     retry: retryUnlessRefused,
   });
   const page = query.data;

@@ -8,18 +8,9 @@ services and their `@pytest.mark.reference` tests.
 
 ## Incomplete time-series imports
 
-A reviewed layout keeps each usable reading on its own clock. When a cell cannot be
-read, the file must still yield readings on more than half the selected rows with
-nonblank measurements. A tie or minority may describe a different part of the run.
-Blank rows and rows outside the selection provide no evidence of coverage. A clock
-restart or a change of vessel still requires a corrected layout.
-
-The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. A missing timestamp cannot be localized to a calculation
-window. The affected channel is therefore withheld across its full span from response and
-balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
-An omitted peak could otherwise lower a maximum by the entire observed range. No value
-is imputed. Unaffected channels retain their original values.
+Calculations withhold channels with missing readings identified during layout import.
+See [import methods](import-methods.md) for coverage, number formats, date order,
+elapsed time and how omissions affect reported results.
 
 ## Scalar methods
 
