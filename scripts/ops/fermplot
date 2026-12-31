@@ -187,6 +187,7 @@ services:
   tls:
     image: nginx:alpine
     restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
     ports: ["$bind:8443:8443"]
     networks: [fermplot_network, frontend_network]
     volumes:
@@ -222,9 +223,9 @@ latest_revision() {
 
 start() {
     compose up -d --no-build --wait --wait-timeout 240 nginx worker
-    local url="http://127.0.0.1:$port" code
-    curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -fsS "$url/" -o /dev/null
-    code=$(curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -sS -o /dev/null -w '%{http_code}' "$url/api/runs")
+    local url="http://127.0.0.1:$port" code probe=(curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -sS -o /dev/null)
+    "${probe[@]}" -f "$url/"
+    code=$("${probe[@]}" -w '%{http_code}' "$url/api/runs")
     [[ $code == 401 ]] || die "API health check expected a sign-in challenge (401), received $code."
     compose exec -T worker true
     if [[ -f $project/retire ]]; then
@@ -232,7 +233,7 @@ start() {
         old=$(cat "$project/retire")
         [[ $old =~ ^lab-[0-9a-f]{16}$ && $old != "$project" ]] || die "Invalid prior installation."
         project=$old remove_containers
-        rm "$project/retire"
+        rm -rf "$old/tls" "$project/retire"
         echo "Upgrade complete. Previous Docker volumes belong to $old."
     fi
     echo "Open $(sed -n 's/^PUBLIC_APP_URL=//p' "$project/settings")"
@@ -386,6 +387,7 @@ recover() {
         fi
         if [[ -f resume ]]; then
             echo "Restarting the active installation." >&2
+            compose stop nginx
             start
         fi
     fi
@@ -501,6 +503,7 @@ case ${1:-} in
             mv "$project/new" "$project/tls"
             sharing
         fi
+        compose stop nginx
         start
         ;;
     admin) compose exec backend /app/drop-owner-credentials.sh python -m app.db.bootstrap_admin ;;

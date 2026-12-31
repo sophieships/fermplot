@@ -30,6 +30,8 @@ Keep using this directory. Protect `.fermplot` like a password.
 [Docker can bypass ufw](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
 Run `bash fermplot share 192.168.1.20` with the lab interface's IPv4 address.
 A hostname such as `lab-pc.local` listens on all IPv4 interfaces.
+On Docker Desktop for Mac, the audit log showed the same gateway address for
+two test clients on a separate Docker network.
 
 Give colleagues the printed URL and SHA-256 fingerprint through a trusted channel.
 The browser warns because the certificate was issued locally. Accept it only if

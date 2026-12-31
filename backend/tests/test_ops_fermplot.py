@@ -71,11 +71,13 @@ esac
 """
     )
 
+    shutil.copy(OPS.parents[1] / "docker/nginx/nginx.conf.template", host / "state")
     (host / "bin" / "curl").write_text(
         """#!/bin/bash
 case "${!#}" in
     */api/runs) echo 401 ;;
-    /dev/null) exit 0 ;;
+    */nginx.conf.template) cp "$STUB_STATE/nginx.conf.template" "${!#}" ;;
+    http://*|/dev/null) exit 0 ;;
     *) touch "${!#}" ;;
 esac
 """
@@ -214,6 +216,17 @@ def test_retry_install_after_late_port_conflict(lab: Path):
     assert "Open http://localhost:8124" in result.stdout
 
 
+def test_shared_listener_uses_the_peer_address_and_tls(installed: Path):
+    result = command(installed, "share", "lab-pc.local")
+    assert result.returncode == 0, result.stderr
+
+    [config] = (installed / "deploy" / ".fermplot").glob("lab-*/tls/nginx.conf")
+    rendered = config.read_text()
+    assert "listen 8443 ssl;" in rendered
+    assert "set_real_ip_from" not in rendered
+    assert "proxy_add_x_forwarded_for" not in rendered
+
+
 def test_upgrade_keeps_the_certificate_but_restore_is_local(installed: Path):
     result = command(installed, "share", "Lab-PC.local")
     assert result.returncode == 0, result.stderr
@@ -224,6 +237,7 @@ def test_upgrade_keeps_the_certificate_but_restore_is_local(installed: Path):
     assert upgrade.returncode == 0, upgrade.stderr
     assert "Open https://lab-pc.local:8443" in upgrade.stdout
     assert fingerprint in upgrade.stdout
+    assert len(list((installed / "deploy" / ".fermplot").glob("lab-*/tls/key"))) == 1
     local = command(installed, "share", "off")
     assert local.returncode == 0, local.stderr
     assert "Open http://localhost:8080" in local.stdout
