@@ -9,10 +9,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ReferenceRuns } from '@/features/reference-runs';
 import { alignmentWindowLabel, type CompareAlignment } from '../lib/compare-alignment';
-
 import type { CohortRun } from './cohort-strip';
-import { ReferenceRuns } from './reference-runs';
 
 interface CompareHeaderProps {
   runs: readonly CohortRun[];

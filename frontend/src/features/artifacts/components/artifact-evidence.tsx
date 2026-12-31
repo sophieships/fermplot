@@ -17,7 +17,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { loadSavedTreatmentComparison } from '@/features/comparison';
 import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type { ArtifactChoiceEvidence } from '@/lib/api/endpoints/artifacts';
 import { useChartTheme, useSlotColor } from '@/lib/chart-theme';
@@ -48,9 +47,13 @@ const EffectsEvidence = dynamic(
   { loading: () => <Skeleton className="h-40 w-full" /> }
 );
 
-const TreatmentComparisonEvidence = dynamic(loadSavedTreatmentComparison, {
-  loading: () => <Skeleton className="h-80 w-full" />,
-});
+const TreatmentComparisonEvidence = dynamic(
+  () =>
+    import('@/features/comparison/index').then(
+      ({ SavedTreatmentComparison }) => SavedTreatmentComparison
+    ),
+  { loading: () => <Skeleton className="h-80 w-full" /> }
+);
 
 export function StatusPill({ status }: { status: RenderStatus }) {
   return (

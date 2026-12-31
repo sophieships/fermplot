@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { parseEventOccurrence, RUN_LIBRARY_PAGE_SIZE, useRunLibrary } from '@/features/comparison';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
@@ -28,8 +29,6 @@ import { humanizeCode } from '@/lib/status';
 import { EVENT_ORDINALS, type EventOccurrence } from '@/lib/validation/series.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { RUN_LIBRARY_PAGE_SIZE, useRunLibrary } from '../hooks/use-run-library';
-import { parseEventOccurrence } from '../lib/compare-alignment';
 import { ReferenceChart } from './reference-chart';
 
 export type TargetRun = { id: string; name: string };

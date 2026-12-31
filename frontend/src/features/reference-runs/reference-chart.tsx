@@ -6,6 +6,7 @@ import {
   type MetricPanelInput,
   panelSlotColor,
 } from '@/components/charts/metric-panel-option';
+import { renderBand } from '@/features/comparison';
 import type { ReferenceBand, ReferenceComparison } from '@/lib/api/endpoints/reference-sets';
 import { CHART_SLOT_COUNT, useChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
@@ -14,7 +15,6 @@ import { numericExtent } from '@/lib/numeric-extent';
 import { humanizeCode } from '@/lib/status';
 import { exclusionReasonLabels } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol } from '@/lib/units';
-import { renderBand } from '../lib/treatment-chart';
 
 const reasons: Record<string, string> = {
   ...exclusionReasonLabels,

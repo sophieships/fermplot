@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { inTurn, refusal } from '@/__tests__/fetch-stub';
-import { ReferenceRuns } from '../components/reference-runs';
+import { ReferenceRuns } from '@/features/reference-runs';
 import { charted, RUN_A, RUN_B, renderView, stubCompareApi } from './compare-view-fixtures';
 
 vi.mock(

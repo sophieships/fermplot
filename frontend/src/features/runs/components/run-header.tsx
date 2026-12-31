@@ -4,7 +4,7 @@ import type * as React from 'react';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ReferenceRuns } from '@/features/comparison';
+import { ReferenceRuns } from '@/features/reference-runs';
 import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
