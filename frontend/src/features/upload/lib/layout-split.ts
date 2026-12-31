@@ -7,6 +7,7 @@ export const SPLIT_OPERATION = 'source_files.split';
 export const SPLIT_DUPLICATE_MESSAGE = 'This file matches an ingested source';
 
 export interface ChosenRun {
+  timezone?: string | null;
   id: string;
   name: string;
 }
