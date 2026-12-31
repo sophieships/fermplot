@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from app.core.layout_profile.across import grid_matrix
+from app.core.layout_profile.across import grid_matrix, time_row
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sniff import (
     DATA_RUN,
@@ -259,10 +259,12 @@ class SheetCells:
             row = max(candidate.last_row for candidate in block) + 1
         if not found:
             for top in range(min(HEADER_ROWS_SEARCHED, self.height)):
+                first = self.grid.rows[top]
+                left = time_row(first)
+                if left is None or not all(looks_valued(shown(v)) for v in first[left + 1 :]):
+                    continue
                 source = grid_matrix(self.grid, top)
-                if source and all(
-                    looks_valued(shown(v)) for v in source.rows[0][source.left + 1 :]
-                ):
+                if source:
                     found.append(
                         Candidate(
                             top,
@@ -278,7 +280,7 @@ class SheetCells:
                             True,
                         )
                     )
-                    break
+                break
         return tuple(sorted(found, key=lambda candidate: candidate.header_row))
 
     def empty(self) -> bool:
@@ -334,7 +336,11 @@ class SheetSurvey:
     def signature(self) -> tuple[object, ...] | None:
         """Return what sheets of one layout share: the primary table's header and units."""
         table = self.primary
-        return None if table is None else (table.header_rows, table.header, table.unit_cells)
+        return (
+            None
+            if table is None
+            else (table.header_rows, table.header, table.unit_cells, table.across)
+        )
 
 
 def _unlikely(name: str, cells: SheetCells, candidates: tuple[Candidate, ...]) -> Unlikely | None:

@@ -3,6 +3,14 @@ import { cn } from '@/lib/utils';
 
 const BLOCK_LABELS = { selected: 'Selected', other: 'Other vessel', unread: 'Unread block' };
 
+function columnLetter(column: number): string {
+  let name = '';
+  for (let i = column; i > 0; i = Math.floor((i - 1) / 26)) {
+    name = String.fromCharCode(65 + ((i - 1) % 26)) + name;
+  }
+  return name;
+}
+
 function rowLabel(
   row: number,
   header: number,
@@ -53,7 +61,7 @@ export function LayoutReviewCells({
               <th className="p-2 text-left">Channel</th>
               {points.map((point) => (
                 <th key={point.row} className="p-2 text-right">
-                  C{point.row}
+                  {columnLetter(point.row)}
                 </th>
               ))}
             </tr>

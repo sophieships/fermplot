@@ -29,7 +29,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
-from app.core.layout_profile.sections import Section, sections
+from app.core.layout_profile.sections import Section, named_header, sections
 from app.core.layout_profile.units import marks_units_row
 from app.core.layout_profile.workbook_cells import shown
 from app.core.numeric_cells import CellReading, read_cell
@@ -155,7 +155,7 @@ def _header(lines: list[str], char: str, width: int) -> int:
     names = Counter(
         tuple(cell.strip() for cell in cells)
         for (_, cells), reading in zip(rows, data, strict=True)
-        if len(cells) == width and not reading
+        if len(cells) == width and not reading and named_header(cells)
     )
     for n, (index, cells) in enumerate(rows[:-1]):
         if not data[n] and data[n + 1] and names[tuple(c.strip() for c in cells)] > 1:
@@ -243,12 +243,8 @@ def across_sheet(container: DelimitedContainer | WorkbookContainer, source: Matr
     return Sheet(container, source.top, source.header, None, rows, typed=typed, across=source.top)
 
 
-def _across(
-    lines: list[str], char: str, container: DelimitedContainer, header_row: int | None
-) -> Sheet | None:
+def _across(lines: list[str], char: str, container: DelimitedContainer) -> Sheet | None:
     for index, line in enumerate(lines[:SAMPLE_LINES]):
-        if header_row is not None and header_row != index + 1:
-            continue
         first = loose_cells(line, char)
         left = time_row(first)
         if left is None or not all(looks_valued(t) for t in first[left + 1 :]):
@@ -280,7 +276,7 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     records = _record_table(lines, char, header_row, container)
     if records is not None:
         return records
-    across = _across(lines, char, container, header_row)
+    across = _across(lines, char, container) if header_row is None else None
     if across is not None:
         return across
     if header_row is None:

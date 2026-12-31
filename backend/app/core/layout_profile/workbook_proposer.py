@@ -176,7 +176,7 @@ def _drafted(
         if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
             where = f"sheet {chosen.name!r}"
             raise header_row_refusal(header_row, cells.height, where, sheet=chosen.name)
-        listed = (c for c in chosen.candidates if c.header_row == header_row - 1)
+        listed = (c for c in chosen.candidates if c.header_row == header_row - 1 and not c.across)
         candidate = next(listed, None) or cells.chosen(header_row - 1)
     elif chosen.primary is None:
         raise _not_tabular(
@@ -300,8 +300,15 @@ def propose_workbook(
     chosen = _sheet(survey, sheet, header_row)
     candidate, table, groups = _drafted(data, chosen, header_row)
     proposal = _group_units(groups, candidate, propose_sheet(table))
-    if header_row is None and not table.sections:
+    if header_row is None:
         others = _others(survey, chosen, candidate, sheet is not None)
+        if table.sections:
+            covered = {part.header for part in table.sections}
+            others = [
+                (name, other)
+                for name, other in others
+                if name != chosen.name or other.header_row not in covered
+            ]
         if others:
             options = [_option(1, chosen.name, candidate, drafted=True)]
             for number, (name, other) in enumerate(others, start=2):

@@ -420,5 +420,5 @@ def propose_sheet(sheet: Sheet) -> Proposal:
     """Return the draft ``propose`` gives for a table already read from a file's bytes."""
     draft = _Draft(sheet).proposal()
     if sheet.across is not None:
-        return across_question(draft, sheet.across)
+        return across_question(draft, sheet.across, getattr(sheet.container, "sheet", None))
     return draft
