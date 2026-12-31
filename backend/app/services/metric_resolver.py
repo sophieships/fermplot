@@ -162,6 +162,7 @@ class MetricResolver:
         metrics = db.query(MeasurementType).filter(MeasurementType.is_active.is_(True)).all()
         self._prefix: dict[str, set[MeasurementType]] = {}
         self._exact: dict[str, set[MeasurementType]] = {}
+        self._name_keys: dict[MeasurementType, str] = {}
         self._explicit: dict[str, set[MeasurementType]] = {}
         self._terms: dict[MeasurementType, set[str]] = {}
         self._dimensions: dict[str, Unit] = {}
@@ -190,6 +191,8 @@ class MetricResolver:
                         self._dimensions.setdefault(metric.code, unit)
                     if unit is not None or is_gas_volume_rate(suffix):
                         key = _fold(header_parts(term)[0])
+                if term == metric.name:
+                    self._name_keys[metric] = key
                 if not key:
                     continue
                 terms.add(key)
@@ -340,7 +343,7 @@ class MetricResolver:
         valid = [m for m in matches if all(self._compatible(m, name, s) for s in symbols or {""})]
         if len(matches) > 1 and len(explicit := self._explicit.get(name, set())) == 1:
             (metric,) = explicit
-            if metric in valid and name == _fold(metric.name):
+            if metric in valid and name == self._name_keys[metric]:
                 return ResolveResult(metric, 100.0, [(metric, 100.0)])
         if len(valid) == 1 and (len(matches) == 1 or name in {"po2", "feed rate", "feed pump"}):
             return ResolveResult(valid[0], 100.0, [(valid[0], 100.0)])

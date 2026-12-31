@@ -192,8 +192,9 @@ def test_controller_upload_keeps_the_target_apart_from_the_reading(
     assert "reactor_flow" in flow.candidates_json
 
 
+@pytest.mark.parametrize(("code", "name"), [("lysine", "Lysine"), ("lab_lysine", "Lysine (g/L)")])
 def test_new_presets_and_export_aliases_keep_the_labs_exact_names(
-    requires_postgres, client, monkeypatch, tmp_path
+    requires_postgres, client, monkeypatch, tmp_path, code, name
 ):
     auth = prepare_ingest_env(monkeypatch, tmp_path)
     with SessionLocal() as db:
@@ -206,12 +207,12 @@ def test_new_presets_and_export_aliases_keep_the_labs_exact_names(
         ):
             db.delete(metric)
         db.commit()
-    lysine = create_metric("lysine")
+    lysine = create_metric(code, name=name)
     torque = create_metric("lab_torque", name="Torque")
     flow = create_metric("lab_flow", name="Flow")
     conductivity = create_metric("lab_conductivity", name="Conductivity")
     adopt_default_units(
-        {"lysine": "g/L", "lab_torque": "N·m", "lab_flow": "L/h", "lab_conductivity": "mS/cm"}
+        {code: "g/L", "lab_torque": "N·m", "lab_flow": "L/h", "lab_conductivity": "mS/cm"}
     )
     with SessionLocal() as db:
         seed_metrics(db)
