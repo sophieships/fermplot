@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { metricNameWithoutUnit } from '@/lib/units';
@@ -32,9 +33,16 @@ export function metricOption(metric: RunComparisonResponse['metrics'][number]): 
 export function useCohortMetrics(
   runIds: readonly string[],
   enabled: boolean,
-  pinnedSnapshotRef: PinnedSnapshotRef
+  pinnedSnapshotRef: PinnedSnapshotRef,
+  requested: readonly string[]
 ): CohortMetrics {
   const { scopeKey } = useCurrentUser();
+  const selection = JSON.stringify([scopeKey, runIds]);
+  const [firstPage, setFirstPage] = useState<{
+    selection: string;
+    metrics: PlottableMetric[];
+    signal: AbortSignal;
+  }>();
   const query = useQuery({
     queryKey: ['cohort-metrics', scopeKey, runIds],
     queryFn: async ({ signal }) => {
@@ -52,6 +60,9 @@ export function useCohortMetrics(
             { signal }
           )
         );
+        if (offset === 0 && runIds.length > MAX_COMPARISON_RUNS && !signal.aborted) {
+          setFirstPage({ selection, metrics: responses[0].metrics.map(metricOption), signal });
+        }
       }
       return responses;
     },
@@ -70,7 +81,16 @@ export function useCohortMetrics(
       ],
     }),
   });
-  const metrics = query.data?.metrics ?? [];
+  // Once every requested code is present, later pages cannot change the selection.
+  // The plot still reads every run. Show-all and fallback selections need the full list.
+  const earlyMetrics =
+    firstPage?.selection === selection &&
+    !firstPage.signal.aborted &&
+    requested.length > 0 &&
+    requested.every((code) => firstPage.metrics.some((metric) => metric.code === code))
+      ? firstPage.metrics
+      : [];
+  const metrics = query.data?.metrics ?? earlyMetrics;
 
   return {
     metrics,
