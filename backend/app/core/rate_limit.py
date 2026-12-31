@@ -70,6 +70,12 @@ def _request_budget_key(request: Request) -> str:
     return client_rate_key(request)
 
 
+def oidc_start_rate_key(request: Request) -> str:
+    """Keep ordinary provider sign-in from exhausting the local password fallback."""
+    key = _request_budget_key(request)
+    return key if "link" in request.query_params else f"oidc:{key}"
+
+
 limiter = Limiter(key_func=_request_budget_key)
 
 UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "5/minute")
@@ -77,7 +83,8 @@ STAGE_LIMIT = os.getenv("RATE_LIMIT_STAGE", "120/minute")
 DATA_LIMIT = os.getenv("RATE_LIMIT_DATA", "100/minute")
 WRITE_LIMIT = os.getenv("RATE_LIMIT_WRITE", "30/minute")
 AUTH_LIMIT = os.getenv("RATE_LIMIT_AUTH", "60/minute")
-# Every login request is a password guess, so it has its own budget.
+# Linking and local sign-in both check the local password against this shared budget.
+PASSWORD_SCOPE = "password-login"
 LOGIN_LIMIT = os.getenv("RATE_LIMIT_LOGIN", "10/minute")
 # Each sign-up request writes a row and mails an administrator.
 ACCESS_REQUEST_LIMIT = os.getenv("RATE_LIMIT_ACCESS_REQUEST", "5/minute")

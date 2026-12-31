@@ -6,6 +6,7 @@ import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
+import { setAuthMode } from '@/lib/auth-mode';
 import { ThemeProvider } from '../theme-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
 
@@ -72,6 +73,14 @@ describe('WorkspaceAppShell', () => {
       await waitFor(() => expect(router.state.location.href).toBe('/request-access'));
     }
   );
+
+  it('gives a newly signed-in person a next step before their first invitation', async () => {
+    setAuthMode('jwt', 'enabled');
+    signedInAs = { isWorkspaceReady: false, principal: { active_workspace: null, workspaces: [] } };
+    await renderShell('Run list');
+    expect(screen.getByText(/ask your administrator/i)).toBeVisible();
+    expect(screen.queryByText('Run list')).not.toBeInTheDocument();
+  });
 
   it('shows no demo banner to an ordinary session', async () => {
     signedInAs = {

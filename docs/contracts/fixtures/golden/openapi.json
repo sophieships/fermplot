@@ -4673,6 +4673,21 @@
           "mode": {
             "$ref": "#/components/schemas/AuthMode"
           },
+          "oidc": {
+            "anyOf": [
+              {
+                "enum": [
+                  "enabled",
+                  "admin_password_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oidc"
+          },
           "privacy_notice_url": {
             "anyOf": [
               {
@@ -6786,6 +6801,25 @@
           "file"
         ],
         "title": "Body_stage_source_file",
+        "type": "object"
+      },
+      "Body_start_oidc_api_auth_oidc_start_post": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "Body_start_oidc_api_auth_oidc_start_post",
         "type": "object"
       },
       "Body_upload_file_api_upload_post": {
@@ -21417,6 +21451,24 @@
         "title": "LibraryPage",
         "type": "object"
       },
+      "LinkedIdentity": {
+        "properties": {
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "subject"
+        ],
+        "title": "LinkedIdentity",
+        "type": "object"
+      },
       "ListNode-Input": {
         "additionalProperties": false,
         "description": "One ordered or unordered list of literal inline items.",
@@ -28861,6 +28913,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "oidc_identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "platform_roles": {
             "items": {
@@ -61955,6 +62017,16 @@
         "operationId": "get_current_principal_api_auth_me_get",
         "parameters": [
           {
+            "in": "query",
+            "name": "include_oidc",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Oidc",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Workspace-ID",
             "required": false,
@@ -62102,6 +62174,147 @@
           }
         },
         "summary": "Read Auth Mode",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/oidc/callback": {
+      "get": {
+        "operationId": "finish_oidc_api_auth_oidc_callback_get",
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Institutional sign-in is off"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Oidc",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/oidc/start": {
+      "post": {
+        "operationId": "start_oidc_api_auth_oidc_start_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "link",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Link",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_start_oidc_api_auth_oidc_start_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Institutional sign-in is off"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Oidc",
         "tags": [
           "auth"
         ]
@@ -116550,7 +116763,7 @@
     },
     "/api/users/{user_id}/invite": {
       "post": {
-        "description": "Email an account with no password a fresh link to set one, and return that link.\n\nThe new link retires every earlier invite and reset link of the account.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    Refusal: 409 ``user_has_password``; that account resets its password instead.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "description": "Email a fresh onboarding link to an account without a usable sign-in.\n\nThe new link retires every earlier invite and reset link of the account.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    Refusal: 409 ``user_has_password``; the account already has a sign-in method.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "invite_user_api_users__user_id__invite_post",
         "parameters": [
           {
