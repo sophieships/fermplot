@@ -199,3 +199,26 @@ def _published(study, items, **kwargs):
     answer = _publish(study, items, **kwargs)
     assert answer.status_code == 201, answer.text
     return answer
+
+
+def _publish_chart(study, chart, captured):
+    board = study.client.post(
+        "/api/boards",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={
+            "title": "Titer study",
+            "items": [
+                {
+                    "item_key": "chart",
+                    "artifact_id": chart["id"],
+                    "binding": "pinned",
+                    "pinned_materialization_id": captured["id"],
+                }
+            ],
+        },
+    )
+    assert board.status_code == 201, board.text
+    published = _published(
+        study, [_pin("chart", chart, captured)], board=board.json()["result"]["id"]
+    )
+    return published.json()["result"]["id"]

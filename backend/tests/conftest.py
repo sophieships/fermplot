@@ -42,8 +42,11 @@ from tests import database_snapshots  # noqa: E402
 # registered before its first import.
 pytest.register_assert_rewrite(
     "tests.analysis_plan_support",
+    "tests.assay_upload_fixtures",
+    "tests.condition_fixtures",
     "tests.curation_fixtures",
     "tests.effects_reference_fixtures",
+    "tests.report_publication_fixtures",
 )
 
 pytest_plugins = ["tests.ci_shards", "tests.core_selection", "tests.local_io_fixtures"]
