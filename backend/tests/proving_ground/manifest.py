@@ -43,6 +43,8 @@ class Source(Model):
         faults = self.faults
         if self.kind != "offline" and faults & {"merged_header", "transposed", "percent_cells"}:
             raise ValueError("This format needs an offline workbook")
+        if {"decimal_comma", "percent_cells"} <= faults:
+            raise ValueError("Text decimals cannot carry a numeric percent format")
         if "percent_cells" in faults and not any(c.endswith(" (%)") for c in self.columns):
             raise ValueError("Percent cells need a percentage column")
         if {"day_first", "elapsed_hours"} <= faults:
