@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, MeasurementChannel, Unit
+from app.models.domain import DataSource, IngestionJob, MeasurementChannel, Unit
 from tests.proving_ground.generate import Answer, Point, Truth
 from tests.proving_ground.stored import Installation, stored
 from tests.unit_resolution_support import (
@@ -277,3 +277,21 @@ def test_unimported_extension_keeps_the_original_readings_active(flask, tmp_path
         checks = stored(db, INGEST_WORKSPACE_SLUG, second, read_key(second))
         assert checks["1/data.csv"].status == "read"
         assert checks["2/data.csv"].status == "not imported"
+
+
+def test_sample_label_belongs_to_the_stored_row(flask, tmp_path):
+    _, _, truth = flask
+    points = truth.readings["data.csv"]
+    points[0] = points[0].model_copy(update={"sample": "S1"})
+    points[1] = points[1].model_copy(update={"sample": "S2"})
+    with SessionLocal() as db:
+        job = db.scalars(select(IngestionJob)).one()
+        for labels, outcome in [
+            ({"0": "S1", "1": "S2"}, "read"),
+            ({"0": "S2", "1": "S1"}, "silently wrong import"),
+            ({"0": "S1"}, "lost sample IDs"),
+        ]:
+            job.step_details = {**(job.step_details or {}), "parse": {"sample_codes": labels}}
+            db.flush()
+            check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["data.csv"]
+            assert check.status == outcome
