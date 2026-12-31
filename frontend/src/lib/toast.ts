@@ -1,28 +1,32 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import type { toast as notify } from 'sonner';
+import { logError } from '@/lib/error-utils';
 
 type Sonner = typeof import('sonner');
-let sonner: Sonner | undefined;
-const listeners = new Set<() => void>();
+let loading: Promise<Sonner | undefined> | undefined;
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+function loadSonner() {
+  loading ??= import('sonner').catch((error: unknown) => {
+    logError(error, { operation: 'loadNotifications' });
+    return undefined;
+  });
+  return loading;
 }
 
 export function useSonner() {
-  return useSyncExternalStore(subscribe, () => sonner);
+  const [sonner, setSonner] = useState<Sonner>();
+  useEffect(() => {
+    void loadSonner().then(setSonner);
+  }, []);
+  return sonner;
 }
 
 function notification(kind: 'error' | 'success' | 'warning') {
   return (...args: Parameters<typeof notify.error>) => {
-    void import('sonner').then((module) => {
-      // Sonner replays pending messages when the root Toaster subscribes.
-      module.toast[kind](...args);
-      if (!sonner) {
-        sonner = module;
-        for (const listener of listeners) listener();
-      }
+    // Callbacks on one promise run in order. Sonner replays them when the Toaster subscribes.
+    void loadSonner().then((module) => {
+      if (module) module.toast[kind](...args);
+      else window.alert(args[0]);
     });
   };
 }

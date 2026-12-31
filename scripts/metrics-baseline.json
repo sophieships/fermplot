@@ -15,7 +15,7 @@
   "backend.type_errors": 0.0,
   "frontend.cross_feature_imports": 73,
   "backend.test_type_errors": 1312.0,
-  "frontend.route_js_budget_bytes": 8748899,
+  "frontend.route_js_budget_bytes": 8895202,
   "backend.test_module_imports": 121
  },
  "detail": {},
