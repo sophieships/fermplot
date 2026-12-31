@@ -132,7 +132,13 @@ export interface RunDataParams {
   end_hours?: number;
 }
 
+export type PcaRequest = Schemas['PcaRequest'];
+export type PcaResponse = Schemas['PcaResponse'];
+
 export const runsAPI = {
+  pca: (body: PcaRequest, config: RequestConfig = {}) =>
+    openapiRequest('post', '/api/runs/compare/pca', { body }, config),
+
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     openapiRequest(
       'get',
