@@ -235,12 +235,13 @@ def _comparison_book(study, **options):
 
 def test_displayed_table_retains_typed_numbers_and_literal_sources(series_study):
     ids = list(map(str, series_study.run_ids))
+    source = "Calculated · Probe · 4 readings · 1 skipped · Np 5 · " + "R" * 500
     request = {
         "comparison": {"series_representation": "acquisition-v2", "run_ids": ids},
         "meeting": {
             "headers": ["Run", "Peak", "Source"],
             "run_ids": ids[::-1],
-            "rows": [["=label", 3.346, "Assay"] for _ in ids],
+            "rows": [["=label", 3.346, source] for _ in ids],
         },
     }
     path = "/api/runs/export.xlsx"
@@ -249,7 +250,7 @@ def test_displayed_table_retains_typed_numbers_and_literal_sources(series_study)
     book = load_workbook(BytesIO(response.content))
     sheet = book["Meeting table"]
     assert sheet["A2"].data_type == "s"
-    assert list(sheet.values)[1] == ("=label", 3.346, "Assay", ids[-1])
+    assert list(sheet.values)[1] == ("=label", 3.346, source, ids[-1])
     request["meeting"]["rows"].pop()
     assert series_study.client.post(path, json=request).status_code == 422
 

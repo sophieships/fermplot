@@ -7,12 +7,11 @@ from pydantic import Field, FiniteFloat, model_validator
 from app.schemas.common import ClosedStrict
 from app.schemas.runs import RunComparisonRequest
 
-Text = Annotated[str, Field(max_length=512)]
-Cell = Text | FiniteFloat | None
+Cell = Annotated[str, Field(max_length=2048)] | FiniteFloat | None
 
 
 class MeetingSheet(ClosedStrict):
-    headers: list[Text] = Field(min_length=1, max_length=512)
+    headers: list[Annotated[str, Field(max_length=512)]] = Field(min_length=1, max_length=512)
     rows: list[Annotated[list[Cell], Field(max_length=512)]] = Field(min_length=1, max_length=500)
     run_ids: list[str] = Field(min_length=1, max_length=500)
 

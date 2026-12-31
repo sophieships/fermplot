@@ -23320,7 +23320,7 @@
               "items": {
                 "anyOf": [
                   {
-                    "maxLength": 512,
+                    "maxLength": 2048,
                     "type": "string"
                   },
                   {

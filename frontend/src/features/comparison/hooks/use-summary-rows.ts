@@ -53,9 +53,18 @@ export interface CohortSummaryTableProps {
 }
 
 function readingSource(series?: CohortRunSeries) {
-  const acquisition = series?.descriptor?.acquisition;
-  if (!acquisition) return undefined;
-  return acquisition.source_kind === 'assay' ? 'Assay' : 'Probe';
+  if (!series?.descriptor) return undefined;
+  const { acquisition, method, basis } = series.descriptor;
+  const kind = acquisition.source_kind === 'assay' ? 'Assay' : 'Probe';
+  return [kind, method, basis].filter(Boolean).join(' · ');
+}
+
+function fileClockLabel(series?: CohortRunSeries) {
+  const descriptor = series?.descriptor;
+  return descriptor?.acquisition.native_origin.kind === 'source_relative' &&
+    descriptor.view.run_origin_kind !== 'declared'
+    ? ' on file clock'
+    : '';
 }
 
 function readingTime(series: CohortRunSeries, method: Exclude<CompareAggregation, 'at_t'>) {
@@ -66,9 +75,7 @@ function readingTime(series: CohortRunSeries, method: Exclude<CompareAggregation
       ? ' from first sample'
       : s.hours_basis === 'anchor'
         ? ' from anchor'
-        : series.descriptor?.acquisition.native_origin.kind === 'source_relative'
-          ? ' on file clock'
-          : '';
+        : fileClockLabel(series);
   const hours =
     method === 'mean' ? `${s.first_hours}–${s.last_hours}` : s[`${method}_hours` as const];
   return `${hours} h${frame}`;
@@ -136,7 +143,7 @@ export function useSummaryRows(
               source: readingSource(partner),
               time:
                 atTime?.observation_hours != null
-                  ? `${atTime.observation_hours} h${anchorEvent ? ' from ' + anchorEvent : ''}`
+                  ? `${atTime.observation_hours} h${anchorEvent ? ' from ' + anchorEvent : fileClockLabel(partner)}`
                   : 'Time unavailable',
             };
             continue;

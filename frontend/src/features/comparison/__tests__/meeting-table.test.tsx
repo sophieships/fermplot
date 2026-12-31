@@ -6,9 +6,12 @@ import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { balanceResult } from '@/__tests__/fixtures/response';
 import { renderApp } from '@/__tests__/test-app';
 import type { QuantityRead } from '@/lib/api/endpoints/runs';
+import type { SeriesDescriptor } from '@/lib/series-identity';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { CohortSummaryTable } from '../components/cohort-summary-table';
 import type { MeetingSheet } from '../lib/compare-summary';
 import { cohortSample, runAPanel } from './cohort-panel-fixtures';
+import { assaySeries } from './compare-assay-fixtures';
 import { RUN_A, runSummary } from './compare-view-fixtures';
 
 it('ranks one full-precision column and copies selected rows with their own sources and times', async () => {
@@ -89,6 +92,96 @@ it('ranks one full-precision column and copies selected rows with their own sour
   expect(screen.getAllByRole('row')[3]).toHaveTextContent('Rank 3');
   vi.unstubAllGlobals();
   writeText.mockRestore();
+});
+
+function renderReadings(descriptors: SeriesDescriptor[]) {
+  const metric = { code: 'titer', name: 'Product', unit: 'g/L' };
+  const runs = descriptors.map(({ acquisition: { run_id: id } }, slot) => ({
+    id,
+    name: id,
+    slot,
+    dash: 0,
+    condition: null,
+  }));
+  const panels = descriptors.map((descriptor) => {
+    const panel = runAPanel(
+      metric,
+      [cohortSample({ hours: 5 }), cohortSample({ hours: 24 })],
+      [0, 10]
+    );
+    const series = panel.series[0];
+    series.runId = descriptor.acquisition.run_id;
+    series.acquisitionId = descriptor.acquisition.id;
+    series.descriptor = descriptor;
+    series.summary = { min: 1, max: 1, mean: 1, last: 1, last_hours: 24, last_tie_count: 1 };
+    return panel;
+  });
+  const meeting = createRef<() => MeetingSheet>();
+  render(
+    <CohortSummaryTable
+      meetingRef={meeting}
+      cohort={runs}
+      runsById={new Map()}
+      panels={panels}
+      metricOptions={[metric]}
+      plottedMetrics={[metric]}
+      columns={[
+        { metricCode: 'titer', aggregation: 'last' },
+        { metricCode: 'titer', aggregation: 'at_t', atHours: 5 },
+      ]}
+      atTimeResults={descriptors.map(({ acquisition }) => ({
+        run_id: acquisition.run_id,
+        metric_code: 'titer',
+        requested_hours: 5,
+        observation_hours: 5,
+        distance_hours: 0,
+        tie_count: 1,
+        acquisition_id: acquisition.id,
+        series_count: 1,
+        unit: 'g/L',
+        value: 1,
+        reason: null,
+      }))}
+      onColumnsChange={vi.fn()}
+      slotColor={() => '#000'}
+      seriesCounts={new Map(runs.map((r) => [JSON.stringify([r.id, 'titer']), 1]))}
+      failedRunIds={new Set()}
+    />
+  );
+  return meeting.current!().rows;
+}
+
+it.each([
+  { method: 'ELISA', basis: 'broth' },
+  { method: 'HPLC', basis: 'supernatant' },
+])('marks a different assay method or basis as mixed ($method, $basis)', ({ method, basis }) => {
+  const rows = renderReadings([
+    { ...assaySeries('A').descriptor, method: 'HPLC', basis: 'broth' },
+    { ...assaySeries('B').descriptor, method, basis },
+  ]);
+  expect(screen.getAllByRole('row')[1]).toHaveTextContent(
+    'Mixed sources · Assay · HPLC · broth · 24 h'
+  );
+  expect(rows[1][7]).toBe(`Mixed sources · Assay · ${method} · ${basis}`);
+});
+
+it('labels only independent file clocks for final and requested-time readings', () => {
+  const rows = renderReadings(
+    ['declared', 'derived'].map((kind) => {
+      const descriptor = fixtureDescriptor(kind);
+      descriptor.acquisition.native_origin = {
+        kind: 'source_relative',
+        schema_version: 1,
+        data_source_id: kind,
+      };
+      descriptor.view.run_origin_kind = kind;
+      return descriptor;
+    })
+  );
+  expect(rows.map((row) => [row[4], row[8]])).toEqual([
+    ['24 h', '5 h'],
+    ['24 h on file clock', '5 h on file clock'],
+  ]);
 });
 
 it('loads published calculations only on request and preserves their source and window', async () => {
