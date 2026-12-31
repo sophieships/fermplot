@@ -6,8 +6,9 @@ from uuid import UUID, uuid4
 from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session
 
-from app.auth import assert_admitted_workspace_role, workspace_not_found
+from app.auth import assert_admitted_workspace_role
 from app.core.clock import transaction_now
+from app.kernel.refusals import NotVisible
 from app.models.domain import AuditAction, MeasurementChannel, Note, Run, TargetType
 from app.schemas.notes import NoteCreate, NoteEdit, NoteRead, Subject
 from app.services.audit import stage_required_audit
@@ -97,21 +98,21 @@ def _create(
             .with_for_update()
         )
         if parent is None:
-            raise workspace_not_found()
+            raise NotVisible()
         note.run_id, note.experiment_id = parent.run_id, parent.experiment_id
     if body.run_id:
         run = visible_run(db, ctx.workspace_id, body.run_id)
         if subject != "experiment" or run.experiment_id != subject_id:
-            raise workspace_not_found()
+            raise NotVisible()
     if (body.point or body.time_hours is not None) and note.run_id is None:
-        raise workspace_not_found()
+        raise NotVisible()
     if point := body.point:
         note.data_source_id = point.data_source_id
         note.column_name = point.column_name
         note.row_index = point.row_index
         note.time_hours = db.scalar(_point_hours(note))
         if note.time_hours is None:
-            raise workspace_not_found()
+            raise NotVisible()
     db.add(note)
     return note
 
@@ -134,7 +135,7 @@ def write_note(
             .with_for_update()
         )
         if note is None:
-            raise workspace_not_found()
+            raise NotVisible()
         if note.principal_id != ctx.actor.id:
             assert_admitted_workspace_role(ctx.actor, "admin")
         if body is None:
