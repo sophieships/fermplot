@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.assay_rows import Censoring
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.auth import Principal
+from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.series import AcquisitionRead
 from app.services.channel_points import ChannelPoints
 from app.services.channel_series import read_channel_series
@@ -36,28 +37,35 @@ class _SuggestionSeries:
     points: ChannelPoints | list[PlotReading]
     assay_method: str | None = None
 
-    def suggestion_points(self) -> list[PlotReading]:
+    def suggestion_points(self, approval: PilotMetricApproval) -> list[PlotReading]:
         points = self.points
         if isinstance(points, list):
             return points
+        approved = [approval.admits_source(s.source_unit_id) for s in points.sources]
         return [
             PlotReading(time, value if numeric else None, CHANNEL_QUALITY_CODES[quality])
-            for time, value, numeric, quality in zip(
+            for time, value, numeric, quality, source in zip(
                 points.time_hours.tolist(),
                 points.value.tolist(),
                 points.plottable.tolist(),
                 points.quality.tolist(),
+                points.source.tolist(),
                 strict=True,
             )
+            if approved[source]
         ]
 
 
 def _assay_series(
     observations: Iterable[RunAssayObservation],
+    approvals: dict[UUID, PilotMetricApproval],
 ) -> list[tuple[UUID, _SuggestionSeries]]:
     groups: dict[tuple[UUID, UUID, int | None, UUID | None, str | None], list[PlotReading]] = {}
     series: list[tuple[UUID, _SuggestionSeries]] = []
     for row in observations:
+        approval = approvals.get(row.metric_id)
+        if approval is None or not approval.admits_source(row.source_unit_id):
+            continue
         key = (row.metric_id, row.acquisition.id, row.metric_version, row.unit_id, row.method)
         if key not in groups:
             points: list[PlotReading] = []
@@ -73,7 +81,11 @@ def _assay_series(
 
 
 def numeric_series(
-    db: Session, actor: Principal, run_id: UUID, origin: datetime | None
+    db: Session,
+    actor: Principal,
+    run_id: UUID,
+    origin: datetime | None,
+    approvals: dict[UUID, PilotMetricApproval],
 ) -> dict[UUID, list[_SuggestionSeries]]:
     numeric: dict[UUID, list[_SuggestionSeries]] = {}
     for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
@@ -82,6 +94,8 @@ def numeric_series(
             identity.acquisition, identity.unit_id, identity.unit, channel.points
         )
         numeric.setdefault(identity.measurement_type_id, []).append(series)
-    for metric_id, series in _assay_series(read_run_assay_observations(db, run_id, origin=origin)):
+    for metric_id, series in _assay_series(
+        read_run_assay_observations(db, run_id, origin=origin), approvals
+    ):
         numeric.setdefault(metric_id, []).append(series)
     return numeric

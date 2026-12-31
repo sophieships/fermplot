@@ -33,6 +33,7 @@ from app.schemas.scientific_specs import (
     Window,
     evaluator_input_basis,
 )
+from app.services.observation_accounting import ObservationAccounting, RateObservationAccounting
 from app.services.rate_uncertainty import RateFitEvidence, rational_sqrt, uncertainty_reason
 from app.services.scientific_outcomes import (
     ACQUISITION_REASONS,
@@ -50,7 +51,7 @@ from app.services.scientific_outcomes import (
     ReasonCode as ReasonCode,
 )
 
-EVALUATOR_VERSION = 5
+EVALUATOR_VERSION = 6
 ORIGIN_SAMPLE_LIMIT = 8
 
 
@@ -172,47 +173,6 @@ class RunEvaluationInput:
             raise ValueError("values_dimensionless must be a boolean")
         if (self.values_unit_id is None) != self.values_dimensionless:
             raise ValueError("A null values_unit_id requires explicit dimensionless identity")
-
-
-@dataclass(frozen=True, slots=True)
-class ObservationAccounting:
-    """Where every consumed observation went; each lands in exactly one bucket.
-
-    Buckets are assigned in field order: quality first, then an absent value, then time
-    and window, then finiteness. ``untimed`` holds observations without a native time
-    that a time-bounded window could not place, or that ``last:v1`` needed a time for.
-    """
-
-    quality_excluded: int = 0
-    missing_value: int = 0
-    untimed: int = 0
-    outside_window: int = 0
-    non_finite: int = 0
-    included: int = 0
-
-    @property
-    def total(self) -> int:
-        """Number of observations consumed."""
-        return (
-            self.quality_excluded
-            + self.missing_value
-            + self.untimed
-            + self.outside_window
-            + self.non_finite
-            + self.included
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class RateObservationAccounting(ObservationAccounting):
-    """Rate accounting additionally separates nonpositive log observations."""
-
-    nonpositive: int = 0
-
-    @property
-    def total(self) -> int:
-        """Number of consumed observations, including nonpositive log exclusions."""
-        return super(RateObservationAccounting, self).total + self.nonpositive
 
 
 @dataclass(frozen=True, slots=True)
@@ -471,7 +431,7 @@ class _EventValue:
         self.event_time = Fraction(event_time_hours)
         self.best = _Best()
 
-    def observe(self, observation: Observation, _value: float, time: float) -> None:
+    def observe(self, observation: Observation, _value: float | None, time: float) -> None:
         self.best.offer(exact_time_distance(time, self.event_time), observation)
 
     def finish(self) -> _Reduced:
@@ -778,11 +738,15 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             counts["quality_excluded"] += 1
             continue
         reading = classify_reading(value)
-        if (
-            (observation.censoring is not None and not isinstance(reducer, _EventValue))
-            or value is None
-            or reading == "missing"
-        ):
+        outside = (
+            time is not None and bounds is not None and not bounds[0] <= Fraction(time) <= bounds[1]
+        )
+        if isinstance(reducer, _EventValue) and time is not None and observation.censoring:
+            # Match on time even when the sample lacks the partner to convert its limit.
+            if not outside:
+                reducer.observe(observation, value, time)
+            counts["outside_window" if outside else "missing_value"] += 1
+        elif observation.censoring is not None or value is None or reading == "missing":
             counts["missing_value"] += 1
         elif time is None:
             if untimed is None:
@@ -795,7 +759,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             else:
                 untimed.observe(observation, value)
                 counts["included"] += 1
-        elif bounds is not None and not bounds[0] <= Fraction(time) <= bounds[1]:
+        elif outside:
             counts["outside_window"] += 1
         elif reading == "nonfinite":
             counts["non_finite"] += 1
@@ -806,8 +770,12 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             counts["nonpositive"] += 1
         else:
             reducer.observe(observation, value, time)
-            counts["missing_value" if observation.censoring else "included"] += 1
+            counts["included"] += 1
 
+    if isinstance(reducer, _EventValue) and reducer.best.observation is not None:
+        partner = reducer.best.observation.titer_partner
+        if partner is not None and partner.value is None:
+            missing_partner = partner
     accounting = (RateObservationAccounting if is_rate else ObservationAccounting)(**counts)
     fit = rate.unavailable() if rate is not None else None
     if missing_partner is not None:
