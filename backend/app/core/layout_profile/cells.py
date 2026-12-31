@@ -179,7 +179,7 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
         if not 1 <= hour <= 12:
             raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has an hour outside 1 to 12 with AM/PM")
         hour = hour % 12 + (12 if meridiem.casefold() == "pm" else 0)
-    if hour > 23 or int(parts["minute"]) > 59 or int(parts.get("second") or 0) > 59:
+    if hour > 23 or int(parts["minute"] or 0) > 59 or int(parts.get("second") or 0) > 59:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the clock range")
     fraction = parts.get("fraction") or ""
     try:

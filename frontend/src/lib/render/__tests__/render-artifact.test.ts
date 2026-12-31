@@ -306,7 +306,7 @@ describe('process phases', () => {
       (series) => series.markArea !== undefined
     );
     expect(annotation?.markArea?.data).toContainEqual([
-      { xAxis: 0.5, itemStyle: expect.anything() },
+      { name: 'Production', xAxis: 0.5, itemStyle: expect.anything() },
       { xAxis: 1.5 },
     ]);
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
