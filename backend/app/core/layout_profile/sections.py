@@ -76,8 +76,9 @@ def sections(
         return ()
     if len(headers) > MAX_BLOCKS:
         raise repeated_header(headers)
+    metadata = _metadata(headers, cells)
     earlier = None
-    for row in range(headers[0]):
+    for row in range(metadata.get(headers[0], headers[0])):
         above = cells(row)
         if named_header(above):
             earlier = row
@@ -96,7 +97,6 @@ def sections(
             continue
         if read_cell(above[0])[0] is not CellReading.FINITE:
             titles[row] = above[0]
-    metadata = _metadata(headers, cells)
     found = []
     seen: set[str] = set()
     for i, row in enumerate(headers):

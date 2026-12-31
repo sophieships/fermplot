@@ -61,15 +61,15 @@ def test_rejected_injection_is_listed_and_the_accepted_repeat_is_read():
 def test_repeated_metadata_between_tables_is_outside_the_readings():
     data = one_sheet(
         [
+            ["Timestamp", "20251212_143133"],
             ["Plate", 1],
-            ["Mode", "online"],
             [],
             ["Time (h)", "pH"],
             [0, 7],
             [1, 6],
             [],
+            ["Timestamp", "20251212_143133"],
             ["Plate", 2],
-            ["Mode", "online"],
             [],
             ["Time (h)", "pH"],
             [0, 9],
