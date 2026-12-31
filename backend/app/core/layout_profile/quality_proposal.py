@@ -87,13 +87,15 @@ class QualityReview:
     def __init__(self, sheet: Sheet, filled: list[Cells]) -> None:
         self.sheet = sheet
         self.columns = {}
+        self.frequencies: dict[int, Counter[str]] = {}
         status_fields = _status_columns(sheet.header)
         for q, name in enumerate(sheet.header):
             if not (QUALITY_NAME.search(name) or q in status_fields) and not all(
                 WORD.match(t) for _, t in filled[q]
             ):
                 continue
-            labels = {t.casefold() for _, t in filled[q]}
+            counts = Counter(t.casefold() for _, t in filled[q])
+            labels = set(counts)
             if COMMENT_NAME.search(name) or (
                 len(labels) == 1
                 and TAG_NAME.search(name)
@@ -114,6 +116,15 @@ class QualityReview:
                 )
             ):
                 self.columns[q] = labels
+                self.frequencies[q] = counts
+
+    def _evidence(self, position: int) -> Cell:
+        counts = self.frequencies[position]
+        codes = [f"{word} ({count})" for word, count in counts.most_common(4)]
+        if len(counts) > 4:
+            codes.append(f"{len(counts) - 4} other codes")
+        label = f"{self.sheet.header[position]} · {', '.join(codes)} · {counts.total()} readings"
+        return Cell(self.sheet.header_index + 1, position, label)
 
     def _placeholders(
         self,
@@ -158,14 +169,7 @@ class QualityReview:
             fields["quality.pairs"] = pairs
         if self.columns and values:
             labels = {t for labels in self.columns.values() for t in labels}
-            evidence = tuple(
-                Cell(
-                    self.sheet.header_index + 1,
-                    p,
-                    f"{self.sheet.header[p]} · {', '.join(sorted(words)[:4])}",
-                )
-                for p, words in self.columns.items()
-            )
+            evidence = tuple(self._evidence(p) for p in self.columns)
             if ambiguous:
                 choices = [
                     Option(

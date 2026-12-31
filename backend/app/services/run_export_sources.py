@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, DataSource, Run, UploadedFile
 from app.schemas.auth import Principal
-from app.services.import_omissions import import_omissions
+from app.services.import_omissions import import_reports
 from app.services.source_profile_references import profile_reference, profiled_revisions
 from app.services.upload_storage import resolve_upload_path
 
@@ -57,6 +57,7 @@ class SourceSelection:
     included: list[Source]
     omitted: list[dict[str, Any]]
     reports: list[dict[str, Any]]
+    clocks: list[dict[str, Any]]
 
 
 def resolve_sources(
@@ -73,7 +74,8 @@ def resolve_sources(
     used: set[str] = set()
     sources = _data_source_uploads(db, run)
     reported = []
-    reports = import_omissions(db, (source.id for source, _ in sources))
+    clocks = []
+    reports = import_reports(db, (source.id for source, _ in sources))
     profiled = _read_under(db, (data_source for data_source, _ in sources))
     shared_outside = _uploads_shared_outside_scope(
         db,
@@ -101,16 +103,15 @@ def resolve_sources(
                 },
             )
             continue
-        if data_source.id in reports:
-            reported.append(
-                {
-                    "data_source_id": str(data_source.id),
-                    "filename": uploaded.filename
-                    if uploaded is not None
-                    else data_source.source_name,
-                    "omissions": reports[data_source.id],
-                }
-            )
+        if report := reports.get(data_source.id):
+            identity = {
+                "data_source_id": str(data_source.id),
+                "filename": uploaded.filename if uploaded is not None else data_source.source_name,
+            }
+            if report.omissions:
+                reported.append({**identity, "omissions": report.omissions})
+            if report.clock is not None:
+                clocks.append({**identity, **report.clock})
         if not include_files:
             continue
         path, reason = _source_status(uploaded)
@@ -144,7 +145,7 @@ def resolve_sources(
                 checksum=data_source.checksum if data_source.checksum != "" else None,
             )
         )
-    return SourceSelection(included=included, omitted=omitted, reports=reported)
+    return SourceSelection(included=included, omitted=omitted, reports=reported, clocks=clocks)
 
 
 def delegated_allowed_run_ids(actor: Principal) -> frozenset[UUID] | None:

@@ -17,7 +17,9 @@ import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { type LayoutSplit, type SplitRecovery, useLayoutSplit } from '../hooks/use-layout-split';
 import { SPLIT_DUPLICATE_MESSAGE, type SplitPlace, type SplitRow } from '../lib/layout-split';
+import { ControllerClockQuestion } from './controller-clock-question';
 import { LayoutRefusalAlert } from './layout-review-preview';
+import { LayoutReviewQuestion } from './layout-review-question';
 import { SplitOutcome } from './layout-review-split-outcome';
 import { type SplitPicking, SplitPlaceDialog } from './layout-review-split-place';
 
@@ -126,9 +128,13 @@ function SplitTable({
   const reason =
     chosen === 0
       ? 'Choose where at least one series goes.'
-      : problems.size > 0 || Object.keys(refused).length > 0
-        ? 'Fix the marked rows.'
-        : null;
+      : split.prompt
+        ? 'Check the instrument clock.'
+        : split.questions.some((q) => !split.answers[q.id])
+          ? 'Choose a result for each sample.'
+          : problems.size > 0 || Object.keys(refused).length > 0
+            ? 'Fix the marked rows.'
+            : null;
   const shown = submitting || duplicateReasonId ? null : reason;
   return (
     <>
@@ -170,6 +176,16 @@ function SplitTable({
           ))}
         </TableBody>
       </Table>
+      {split.questions.map((question) => (
+        <LayoutReviewQuestion
+          key={question.id}
+          question={question}
+          answers={split.answers}
+          onAnswer={split.answer}
+          header={[]}
+          spanOf={() => null}
+        />
+      ))}
       <div className="space-y-2 text-center">
         <Button
           type="button"
@@ -258,7 +274,17 @@ export function LayoutReviewSplit({
           duplicateReasonId={duplicate ? duplicateReasonId : undefined}
         />
       )}
-      {(duplicate || split.error) && (
+      {split.prompt && listing.data && (
+        <ControllerClockQuestion
+          sha256={listing.data.sha256}
+          timezone={timezone ?? 'UTC'}
+          context={split.prompt}
+          busy={split.submitting}
+          onReview={split.reviewClock}
+          onLeaveOut={onBack}
+        />
+      )}
+      {(duplicate || (split.error && !split.prompt)) && (
         <Alert variant={split.error ? 'error' : 'warning'}>
           <AlertDescription layout={duplicate ? 'stack' : undefined}>
             {split.error && !split.duplicateRefusal && <p>{split.error}</p>}

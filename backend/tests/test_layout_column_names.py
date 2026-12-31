@@ -89,7 +89,9 @@ def test_a_vessel_is_offered_only_as_a_series_key(headers):
 def test_sample_names_that_do_not_explain_a_restart_are_not_offered():
     data = b"Time (h),Sample name,pH\n0,S1,7\n1,S2,6\n0,S2,5\n1,S3,4"
     (series,) = propose(data).questions
-    assert [option.label for option in series.options] == ["No column names the series"]
+    assert [option.label for option in series.options] == [
+        "Time goes back at row 4. Split the file there or add a column that names the run."
+    ]
 
 
 def test_sample_labels_follow_the_readings_when_every_code_is_different():

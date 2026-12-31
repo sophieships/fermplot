@@ -47,7 +47,7 @@ RUNS = [
     ["S5", "Run2", 1, 7.6],
     [None, "Run2", None, 8.4, "probe", "manual"],
 ]
-SERIES = ("series", (1,), ["Vessel = Run1", "Vessel = Run2", "No column names the series"])
+SERIES = ("series", (1,), ["Vessel = Run1", "Vessel = Run2"])
 FEED = ("unread_rows", (0,), ["Leave out rows labelled Feed", "Read rows labelled Feed"])
 
 
@@ -57,8 +57,6 @@ def _by_run(first: object, second: object) -> dict[str, object]:
         "1:Run1,read": UNREADABLE,
         "1:Run2,unread": second,
         "1:Run2,read": UNREADABLE,
-        "none,unread": UNREADABLE,
-        "none,read": UNREADABLE,
     }
 
 
@@ -141,7 +139,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": (8, 13, [])},
+        {"": (8, 14, [])},
     ),
     "a footer of totals": (
         [

@@ -34,6 +34,7 @@ def test_plain_values_in_excel_percent_columns_are_left_out(plain):
     result = read_ok(data, sheet_profile(header, [HOURS, value()]))
     assert [(r["value_numeric"], r["unit_raw"]) for r in result["raw_records"]] == [
         (29, "%"),
+        (None, "%"),
         (40, "%"),
         (45, "%"),
     ]
@@ -55,7 +56,7 @@ def test_wrong_group_width_and_conflicting_percent_are_reported():
     layout = profile(["Time (h)", "Glucose (g/L)"], [HOURS, value()], delimiter="semicolon")
     data = b"Time (h);Glucose (g/L)\n0;2\n1;2,34.5\n2;12%\n3;3\n4;2\n"
     result = execute(data, layout, timezone=None)
-    assert [r["value_numeric"] for r in result["raw_records"]] == [2, 3, 2]
+    assert [r["value_numeric"] for r in result["raw_records"]] == [2, None, None, 3, 2]
     assert [g["items"][0]["text"] for g in result["metadata"]["accounting"]["omissions"]] == [
         "2,34.5",
         "12%",
@@ -77,7 +78,7 @@ def test_a_different_separator_needs_an_explicit_grouping_choice_even_with_a_kno
     assert q.evidence[0].text == "7,125"
     layout = answer(draft, {q.id: "omit"})
     result = execute(data, layout, timezone=None)
-    assert [r["value_numeric"] for r in result["raw_records"]] == [7.12, 7.13]
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7.12, None, 7.13]
     assert result["metadata"]["accounting"]["omissions"][0]["items"][0]["text"] == "7,125"
     grouped = answer(draft, {q.id: "grouping"})
     assert execute(data, grouped, timezone=None)["raw_records"][1]["value_numeric"] == 7125
@@ -90,7 +91,9 @@ def test_an_existing_decimal_comma_profile_cannot_enlarge_readings_or_times():
     data = b"Time (h);pH;RPM\n0;1.512;1.234.567\n1.250;7;2\n2;1.734;22\n"
     result = execute(data, layout, timezone=None)
     assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [
+        (0, None),
         (0, 1234567),
+        (2, None),
         (2, 22),
     ]
     assert {
@@ -111,7 +114,7 @@ def test_text_percentages_reject_plain_values_and_header_suffixes_preserve_units
     data = b"Time (h),DO,Glucose (g/L) 2,OD x10\n0,29%,5,0.3\n1,0.35,4,0.4\n2,40%,3,0.5\n"
     result = execute(data, answer(propose(data), {}), timezone=None)
     records = result["raw_records"]
-    assert [r["value_numeric"] for r in records if r["column_name"] == "DO"] == [29, 40]
+    assert [r["value_numeric"] for r in records if r["column_name"] == "DO"] == [29, None, 40]
     assert records[1]["unit_raw"] == "g/L"
     assert records[1]["channel_descriptor"]["repeat"] == "2"
     assert records[2]["value_numeric"] == 0.3

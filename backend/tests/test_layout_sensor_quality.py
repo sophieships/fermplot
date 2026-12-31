@@ -105,6 +105,12 @@ def test_binary_codes_require_a_direction(good, bad):
     assert [r["value_numeric"] for r in result["raw_records"]] == [7]
 
 
+def test_quality_question_counts_codes_before_the_user_assigns_meanings():
+    draft = propose(b"Time (h),pH,Quality\n0,7,0\n1,6,1\n2,5,0\n3,4,0")
+    (question,) = draft.questions
+    assert question.evidence[0].text == "Quality · 0 (3), 1 (1) · 4 readings"
+
+
 def test_unknown_quality_codes_can_be_omitted_or_flagged():
     data = b"Time (h),pH,Quality\n0,7,X\n1,6,Y"
     draft = propose(data)

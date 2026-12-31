@@ -325,7 +325,7 @@ def test_no_rows_are_offered_unread_unless_one_text_column_labels_only_them(rows
 
     result = execute(data, _answered(proposal, "unread"), timezone=None)
 
-    assert proposal.questions == ()
+    assert not proposal.questions
     groups = result["metadata"]["accounting"].get("omissions", [])
     assert [group["code"] for group in groups] == ([refusal] if refusal else [])
 

@@ -15,8 +15,8 @@ from app.core.layout_profile.cells import (
     clock_zone,
     is_missing,
     join_clock,
-    moment,
 )
+from app.core.layout_profile.clock_review import RecordingClock
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
@@ -31,14 +31,13 @@ from app.core.layout_profile.records import (
     table_metadata,
 )
 from app.core.layout_profile.refusal import (
-    LAYOUT_CELL_ERROR,
-    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_TAG_MISSING,
     LayoutRefusal,
     bound_refusal,
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.sample_groups import review_rows
 from app.core.layout_profile.series import require_one_label
 from app.core.layout_profile.source_quality import SourceMarks
 from app.core.layout_profile.units import check_time_units, wide_units
@@ -53,7 +52,6 @@ from app.core.layout_profile.workbook_cells import (
     measurement,
 )
 from app.core.parse_refusal_codes import (
-    CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
     TIME_MISSING,
 )
@@ -70,11 +68,13 @@ class _Execution:
         table: Table | SheetTable,
         timezone: str | None,
         max_records: int = MAX_RECORDS,
+        recording: RecordingClock | None = None,
     ) -> None:
         self.profile = profile
         self.table = table
         self.timezone = timezone
         self.max_records = max_records
+        self.recording = recording
         self.find = profile.read_header()
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
@@ -88,7 +88,6 @@ class _Execution:
         self.units = wide_units(profile, table, self.missing)
         self.buffer = RecordBuffer(table.header_index + 1)
         self.percents = percent_fields(profile, table, self.missing)
-        self.clocks: dict[object, tuple[int, str, float]] = {}
         self.first_at_instant: dict[str, tuple[datetime, int]] = {}
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
         self.marks = SourceMarks(profile.quality)
@@ -104,7 +103,7 @@ class _Execution:
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
 
     def read_count(self) -> int:
-        return self.buffer.count
+        return self.buffer.count - self.omissions.invalid_values
 
     def _value_column(self, position: int) -> ValueColumn:
         column = self.profile.columns[position]
@@ -156,6 +155,7 @@ class _Execution:
             if isinstance(encoding := self._time_column(p).time, Timestamp)
             and encoding.clock_column is not None
         }
+        reviewed = review_rows(self.profile, self.table, self.omissions)
         for index, cells in self.table.rows(len(self.find), self.unselected):
             if cells is None:
                 self.counts["blank_rows"] += 1
@@ -166,6 +166,8 @@ class _Execution:
                     self._exclude(
                         index, p, label, "excluded by row label", self.find[p], time, field="label"
                     )
+                self.counts["rows_unread"] += 1
+            elif (cells := reviewed.remaining(index, cells)) is None:
                 self.counts["rows_unread"] += 1
             elif self.selection.selected(index, cells):
                 before, lost = self.read_count(), self.omissions.count
@@ -222,18 +224,6 @@ class _Execution:
             label=field == "label",
         )
 
-    def _fault(self, index: int, position: int, text: str, field: str) -> LayoutRefusal:
-        if text.startswith("="):
-            return self._refuse(
-                LAYOUT_FORMULA_UNCACHED,
-                "is a formula with no cached value",
-                index,
-                position,
-                text,
-                field,
-            )
-        return self._refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
-
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | LayoutRefusal | None] = {}
@@ -241,7 +231,9 @@ class _Execution:
             cell = cells[position]
             text = cell_text(cell)
             if self.table.flagged(index, position):
-                times[position] = self._fault(index, position, text, self._time_field(position))
+                times[position] = self.omissions.fault(
+                    self._refuse, index, position, text, self._time_field(position)
+                )
                 continue
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
@@ -264,11 +256,19 @@ class _Execution:
                     raise error from exc
                 times[position] = error
                 continue
+            if self.recording is not None and isinstance(when, ParsedTimestamp):
+                when = self.recording.place(when, index + 1, position, tag)
             times[position] = when
-            if tag is None:
-                self._advance(position, index, position, text, when)
-            else:
-                self._advance((position, tag), index, position, text, when, tag=echo(tag))
+            self.omissions.advance(
+                index,
+                position,
+                text,
+                when,
+                tag,
+                self._time_field(position),
+                self._refuse,
+                self.table.where if self.profile.header.across is not None else None,
+            )
         for p, reason in self.extra.items():
             if (text := cell_text(cells[p])).strip():
                 error = self._refuse(
@@ -297,29 +297,6 @@ class _Execution:
             )
         return text.strip()
 
-    def _advance(
-        self, key: object, index: int, position: int, text: str, when: When, **extra: Any
-    ) -> None:
-        previous = self.clocks.get(key)
-        moment_now = moment(when)
-        if previous is not None and moment_now < previous[2]:
-            previous_index, previous_text, _ = previous
-            where = f"row {previous_index + 1}"
-            if self.profile.header.across is not None:
-                where = self.table.where(previous_index, position)["cell"]
-            raise self._refuse(
-                CLOCK_RESTART,
-                f"is earlier than {echo(previous_text)!r} in {where}",
-                index,
-                position,
-                text,
-                self._time_field(position),
-                previous_row=previous_index + 1,
-                previous_value=echo(previous_text),
-                **extra,
-            )
-        self.clocks[key] = (index, text, moment_now)
-
     def _read_value(
         self,
         index: int,
@@ -333,6 +310,7 @@ class _Execution:
         if not text.strip():
             return
         name = self.find[position] if tag is None else tag
+        self.omissions.reported.add(name)
         time_position = self._value_column(position).time_column
         when = times[time_position]
         time_text = cell_text(cells[time_position])
@@ -350,9 +328,11 @@ class _Execution:
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
-        if self.table.flagged(index, position):
-            when = self._fault(index, position, text, "value")
         if isinstance(when, LayoutRefusal):
+            clock = time_position if tag is None else (time_position, tag)
+            self.omissions.missing_time(name, clock)
+            if self.table.flagged(index, position):
+                when = self.omissions.fault(self._refuse, index, position, text, "value")
             self.omissions.add(
                 when, name, text, position, self.table.where(index, position), time_text
             )
@@ -360,7 +340,14 @@ class _Execution:
         unit = self.units[position]
         if tag is not None and self.unit_position is not None:
             unit = self._unit(cell_text(cells[self.unit_position]))
-        if isinstance(cell, str) and is_missing(cell, self.missing):
+        if self.table.flagged(index, position):
+            error = self.omissions.fault(self._refuse, index, position, text, "value")
+            self.omissions.add(
+                error, name, text, position, self.table.where(index, position), time_text
+            )
+            self.omissions.invalid_values += 1
+            value = None
+        elif isinstance(cell, str) and is_missing(cell, self.missing):
             value = None
         else:
             try:
@@ -378,8 +365,10 @@ class _Execution:
                     error, name, text, position, self.table.where(index, position), time_text
                 )
                 if exc.code not in {"not_detected", "below_detection", "above_detection"}:
-                    return
+                    self.omissions.invalid_values += 1
                 value = None
+        if value is not None:
+            self.omissions.numeric.add(name)
         if isinstance(when, ParsedTimestamp):
             previous = self.first_at_instant.get(name)
             first = previous[1] if previous is not None and previous[0] == when.utc else index
@@ -387,7 +376,7 @@ class _Execution:
             context = {}
             if isinstance(self.table, SheetTable):
                 context = self.table.timestamp_context(index, time_position, first)
-            if first != index:
+            if first != index and context.get("excel_rounding") is True:
                 raise self._refuse(
                     DUPLICATE_TIMESTAMP_CODE,
                     f"is a second reading of {echo(name)!r} at {when.utc.isoformat()}, "
@@ -450,6 +439,10 @@ class _Execution:
                     **self.counts,
                     **({"sample_codes": self.samples.codes} if self.samples.codes else {}),
                     **self.omissions.accounting(),
+                    **(
+                        {"gap_intervals": bounds} if (bounds := self.omissions.gaps(origin)) else {}
+                    ),
+                    **(self.recording.report if self.recording is not None else {}),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,
                     "records_per_channel": self.buffer.counts or per_channel,
@@ -480,11 +473,13 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
+    uploaded_at: datetime | None = None,
     batch: RecordBatch | None = None,
 ) -> ParseResult:
     """Read the selection and account for lost readings."""
     try:
-        execution = _Execution(profile, read_file(data, profile), timezone, max_records)
+        recording = RecordingClock(data, profile.clock_review, uploaded_at, timezone)
+        execution = _Execution(profile, read_file(data, profile), timezone, max_records, recording)
         execution.run(batch)
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:

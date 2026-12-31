@@ -334,6 +334,7 @@ class SourceMarkRead(Closed):
 
 
 class OmittedReading(Closed):
+    note: str | None = Field(default=None, exclude_if=lambda note: note is None)
     row: int
     cell: str
     channel: str
@@ -356,6 +357,15 @@ class ImportOmission(Closed):
     items: list[OmittedReading]
 
 
+class ClockReviewRead(Closed):
+    sha256: str
+    column: int
+    row: int
+    recorded_at: datetime
+    start_at: datetime | None
+    shift_seconds: float
+
+
 class AccountingRead(Closed, ResponseModel):
     """Where every row of the file went; a workbook's sheet facts beside them.
 
@@ -371,6 +381,7 @@ class AccountingRead(Closed, ResponseModel):
     selected_sample: list[SourceCellRead]
     header_row: int
     units_row: int | None
+    clock_review: ClockReviewRead | None = Field(default=None, exclude_if=lambda v: v is None)
     omissions: list[ImportOmission] = Field(default_factory=list, exclude_if=lambda v: not v)
     missing_channels: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     rows_lost: int = Field(default=0, exclude_if=lambda v: not v)

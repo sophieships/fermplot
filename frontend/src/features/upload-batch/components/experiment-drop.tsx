@@ -354,6 +354,7 @@ export function ExperimentDrop({
               )}
               {file && (open || read?.splitId) && read?.kind === 'layout' && (
                 <LazyLayoutReview
+                  onLeaveOut={() => void discard(item, file)}
                   key={read.id}
                   file={file}
                   existingId={read.id}

@@ -69,7 +69,11 @@ def test_transposed_invalid_reading_names_physical_cell():
     layout = _layout(one_sheet(rows))
     rows[1][-1] = "bad"
     result = execute(one_sheet(rows), layout, timezone=None)
-    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6]
+    assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [
+        (0, 7),
+        (1, 6),
+        (2, None),
+    ]
     assert result["metadata"]["accounting"]["omissions"][0]["items"][0]["cell"] == "'Vessel 1'!D2"
 
 
