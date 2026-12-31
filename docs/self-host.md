@@ -16,9 +16,14 @@ curl -fsSL https://raw.githubusercontent.com/sophieships/fermplot/main/scripts/o
 ```
 
 Run `bash fermplot admin` in a terminal and enter an email and a new password (12 or
-more characters). Sign in at **http://localhost:8080**. There is no default account.
-Mail is off. Send invitation links privately. If the port is busy, choose another
-before installation with `bash fermplot install 8081`.
+more characters). Sign in with Chrome or Firefox at **http://localhost:8080**.
+Older Safari versions may reject secure cookies here. There is no default account.
+Mail is off. Send invitation links privately.
+
+If the port is busy, retry with `bash fermplot install 8081`. If Docker has no free
+networks, pick an unused private /24 and run
+`FERMPLOT_SUBNET=10.90.5.0/24 bash fermplot install`. Upgrades and restores reuse
+it. Set the same variable on restore to choose another subnet.
 
 The installer downloads matching published images and Compose files. PostgreSQL and
 files live in Docker volumes. Keep `.fermplot` private. It contains the generated
@@ -34,12 +39,14 @@ database passwords and session key. Repeating `bash fermplot install` reuses the
   reverse proxy with a trusted certificate, forwarding to `127.0.0.1:8080`. Set
   `PUBLIC_APP_URL` in the file shown by `echo ".fermplot/$(cat .fermplot/current)/settings"`
   to the external HTTPS origin (no trailing slash). Run `bash fermplot install` and
-  share that HTTPS address. For example, a Caddyfile for a server with public DNS
-  and certificate validation could contain
+  share that HTTPS address. Any proxy must overwrite `X-Real-IP` with the client address
+  for rate limits and audit logs. A Caddyfile for a server with public DNS could contain
 
   ```
   lab.example.org {
-      reverse_proxy 127.0.0.1:8080
+      reverse_proxy 127.0.0.1:8080 {
+          header_up X-Real-IP {remote_host}
+      }
   }
   ```
 
@@ -53,8 +60,8 @@ Allow downtime. Let uploads and jobs finish first.
 - **Restore** in a new directory containing only a copy of `fermplot`. Run
   `bash fermplot restore /path/to/backup 8081` with a trusted backup and free port.
   Sign in with the saved account, check your runs, then reapply HTTPS if needed.
-- **Upgrade** with `bash fermplot upgrade`. It backs up, pulls the release, migrates
-  a copy and checks the site and API. Failure restarts the original installation.
+- **Upgrade** with `bash fermplot upgrade`. It pulls the release, backs up, then migrates and checks
+  a private copy before switching. If migration or checks fail, the original restarts.
   Keep room for the backup and a second copy. Old Docker volumes are retained.
 - **Uninstall** with `bash fermplot uninstall`. This keeps settings and Docker volumes.
   Avoid volume pruning. Run `bash fermplot install` to reconnect them.
@@ -63,7 +70,8 @@ Allow downtime. Let uploads and jobs finish first.
 require the same data generation. The source-only v0.5.0 and image `sha-b31202797`
 use generation 3. Generation 4 removed the Effects level-sensitivity format and
 migration 0187 requires evidence older records can lack, including recorded acquisition
-identity and response dependencies. For upgrades to the current code, start with a fresh generation 4 install (schema 0187 or later).
+identity and response dependencies. For upgrades to the current code, start with
+a fresh generation 4 install (schema 0187 or later).
 Keep the older installation for history and reimport original files separately.
 
 [Ask for help](https://github.com/sophieships/fermplot/issues/new) with the error and
