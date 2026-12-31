@@ -1,4 +1,3 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -9,10 +8,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useSourceProfilePages } from '@/hooks/use-source-profile-pages';
 import type { SourceChange } from '@/lib/api/endpoints/data-sources';
-import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { useCurrentUser } from '@/providers/auth-provider';
 
 export function SourceLayout({
   choose,
@@ -23,14 +21,7 @@ export function SourceLayout({
 }) {
   const [zone, setZone] = useState('');
   const [layout, setLayout] = useState('');
-  const { scopeKey } = useCurrentUser();
-  const profiles = useInfiniteQuery({
-    queryKey: ['source-layouts', scopeKey],
-    initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) =>
-      sourceProfilesAPI.list({ limit: 50, cursor: pageParam ?? undefined }, { signal }),
-    getNextPageParam: (page) => page.next_cursor,
-  });
+  const profiles = useSourceProfilePages();
   return (
     <Dialog
       open
