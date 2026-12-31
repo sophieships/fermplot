@@ -133,6 +133,9 @@ export interface RunDataParams {
   end_hours?: number;
 }
 
+export type PcaRequest = Schemas['PcaRequest'];
+export type PcaResponse = Schemas['PcaResponse'];
+
 export const runsAPI = {
   seedTrain: () => openapiRequest('get', '/api/seed-links', {}),
   editSeedLinks: (runId: string, body: Schemas['SeedLinkChange'], key: string) =>
@@ -140,6 +143,8 @@ export const runsAPI = {
       params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
       body,
     }),
+  pca: (body: PcaRequest, config: RequestConfig = {}) =>
+    openapiRequest('post', '/api/runs/compare/pca', { body }, config),
 
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     openapiRequest(

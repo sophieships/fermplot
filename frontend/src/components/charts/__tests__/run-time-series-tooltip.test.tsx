@@ -2,6 +2,7 @@ import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { describe, expect, it, vi } from 'vitest';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import { NO_VALUE } from '@/lib/format-measurement';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 
 // The chart import is only for its echarts.use().
@@ -42,8 +43,12 @@ describe('the hover tooltip on a log axis, after a zero it cannot draw (#2353)',
   const layout = defaultAxisAssignment(fourUnitRun.variables);
   layout.axes[1].variables.push(group.key);
 
-  function tooltipAt(hours: number, axisScales?: ReadonlyMap<AxisId, YAxisScale>): string {
-    const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
+  function tooltipAt(
+    hours: number,
+    axisScales?: ReadonlyMap<AxisId, YAxisScale>,
+    run = fourUnitRun
+  ): string {
+    const option = buildRunTimeSeriesOption(run, layout, {
       theme: TEST_CHART_THEME,
       width: RENDER_WIDTH,
       overlay,
@@ -66,6 +71,20 @@ describe('the hover tooltip on a log axis, after a zero it cannot draw (#2353)',
   }
 
   const log = new Map<AxisId, YAxisScale>([[2, 'log']]);
+
+  it.each(['linear', 'log'] as const)('skips only inserted gap points on a %s axis', (scale) => {
+    const run = structuredClone(fourUnitRun);
+    const ph = run.variables[1];
+    ph.times = [0, 5, 6, 7];
+    ph.values = [7, 0, null, 6.8];
+    ph.gap_after = [true, true, false, false];
+    const scales = scale === 'log' ? log : undefined;
+
+    const zero = tooltipAt(5, scales, run);
+    expect(zero).toContain('0 pH');
+    expect(zero).not.toContain(NO_VALUE);
+    expect(tooltipAt(6, scales, run).split(NO_VALUE)).toHaveLength(2);
+  });
 
   it('names the hovered point’s own sample and reported value, as the linear axis does', () => {
     const linear = tooltipAt(2.5);

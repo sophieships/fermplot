@@ -7,6 +7,17 @@ from uuid import UUID
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from app.schemas import (
+    experiments,
+    metrics,
+    organisms,
+    run_facts,
+    run_solutions,
+    runs,
+    samples,
+    source_file_batches,
+    source_profiles,
+)
 from app.schemas.artifacts import ArtifactReceiptRead
 from app.schemas.boards import BoardReceiptRead
 from app.schemas.common import Digest, Revision
@@ -132,6 +143,35 @@ def test_update_fields_allow_omission_and_refuse_explicit_null(model, body, fiel
         assert field not in update
         with pytest.raises(ValidationError):
             model.model_validate({**body, field: None})
+
+
+@pytest.mark.parametrize(
+    "write,read",
+    [
+        (MetricCreate, metrics.MetricListItem),
+        (MetricUpdate, metrics.MetricListItem),
+        (RunUpdate, runs.RunDetail),
+        (RunUpdate, runs.RunListItem),
+        (RunEventCreate, runs.ClassifiedRunEventRead),
+        (run_facts.RunEventUpdate, runs.ClassifiedRunEventRead),
+        (experiments.ExperimentCreate, experiments.ExperimentRead),
+        (ExperimentPatch, experiments.ExperimentRead),
+        (organisms.OrganismCreate, organisms.OrganismRead),
+        (organisms.OrganismUpdate, organisms.OrganismRead),
+        (run_solutions.AdditionDeclare, run_solutions.RunSolutionAdditionRead),
+        (SampleCreateRequest, samples.SampleRead),
+        (source_profiles.SourceProfileCreate, source_profiles.SourceProfileSummary),
+        (source_file_batches.BatchRow, source_file_batches.BatchFileRead),
+    ],
+)
+def test_shared_field_types_can_read_empty_text_accepted_on_write(write, read):
+    for name in write.model_fields.keys() & read.model_fields.keys():
+        request = TypeAdapter(write.model_fields[name].rebuild_annotation())
+        try:
+            value = request.validate_python("")
+        except ValidationError:
+            continue
+        TypeAdapter(read.model_fields[name].rebuild_annotation()).validate_python(value)
 
 
 def test_nullable_update_fields_still_clear_with_explicit_null():
