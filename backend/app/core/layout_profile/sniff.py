@@ -14,16 +14,17 @@ from threading import Event
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.container import (
     DELIMITERS,
-    data_rows,
     decode,
     loose_cells,
     split_lines,
 )
+from app.core.layout_profile.delimited_rows import data_rows
 from app.core.layout_profile.draft_rows import PackedRows
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
     Delimiter,
     Encoding,
+    UnreadRows,
     WorkbookContainer,
 )
 from app.core.layout_profile.refusal import (
@@ -59,6 +60,8 @@ class Sheet:
         rows: Non-blank rows with zero-based line numbers, limited to the display sample
             when the full table is held in packed columns.
         packed: Replayable columns for larger delimited drafts.
+        records: Which record types are measurements and which require confirmation.
+        omitted: Original line indices and types of non-measurement records.
         typed: The lines of each header position's cells a workbook stores as numbers.
         times: The time encoding of each column whose stored cell types settle it.
         groups: A two-row header's group label over each position.
@@ -88,6 +91,8 @@ class Sheet:
     leading: tuple[tuple[int, list[str]], ...] = ()
 
     packed: PackedRows | None = None
+    records: UnreadRows | None = None
+    omitted: tuple[tuple[int, str], ...] = ()
 
     def all_rows(self) -> Iterator[tuple[int, list[str]]]:
         return iter(self.rows if self.packed is None else self.packed)
@@ -207,6 +212,32 @@ def _units_row(lines: list[str], char: str, width: int, found: int) -> tuple[int
     return found, None
 
 
+def _record_table(
+    lines: list[str], char: str, header_row: int | None, stop: Event | None
+) -> tuple[int, int, UnreadRows] | None:
+    for index, line in enumerate(lines[:SAMPLE_LINES]):
+        if header_row is not None and index + 1 != header_row:
+            continue
+        header = loose_cells(line, char)
+        if len(header) < 2 or header[0].strip().casefold() not in {"type", "record type"}:
+            continue
+        types = set()
+        for entry in islice(lines, index + 1, None):
+            if stop and stop.is_set():
+                raise CancelledError
+            cells = loose_cells(entry, char)
+            if cells and (kind := cells[0].strip()) in {"M", "K", "R"}:
+                types.add(kind)
+                if len(types) == 3:
+                    break
+        omitted = types.intersection({"K", "R"})
+        if not omitted or "M" not in types:
+            return None
+        rule = UnreadRows(column=0, texts=tuple(sorted(omitted)), reading="M")
+        return index, len(header), rule
+    return None
+
+
 def read_sheet(
     data: bytes,
     header_row: int | None = None,
@@ -232,7 +263,12 @@ def read_sheet(
     lines = split_lines(text)
     delimiter, width = _delimiter(lines)
     char = DELIMITERS[delimiter]
-    if header_row is None:
+    container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
+    records = None
+    if table := _record_table(lines, char, header_row, stop):
+        header_index, width, records = table
+        units_index = None
+    elif header_row is None:
         header_index, units_index = _units_row(
             lines, char, width, _header(lines, char, width, stop)
         )
@@ -243,16 +279,22 @@ def read_sheet(
         units_index = header_index + 1 if len(cells) == width and _unit_like(cells) else None
     rows = data_rows(lines, header_index, char, width)
     header = tuple(cell.strip() for cell in next(rows)[1] or ())
+    if records is not None:
+        rows = data_rows(lines, header_index + 1, char, width, records=records)
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
     packed = None
+    omitted = []
     body = []
     limit = min(DRAFT_ROWS, 100_000 // width) if draft else len(lines)
     for index, cells in rows:
         if stop and stop.is_set():
             raise CancelledError
         if cells is None or header_only:
+            continue
+        if records and records.holds(cells[records.column]):
+            omitted.append((index, cells[records.column].strip()))
             continue
         if len(body) < limit:
             body.append((index, cells))
@@ -262,5 +304,13 @@ def read_sheet(
             for i, row in body:
                 packed.append(i, row)
         packed.append(index, cells)
-    container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
-    return Sheet(container, header_index, header, units, tuple(body), packed=packed)
+    return Sheet(
+        container,
+        header_index,
+        header,
+        units,
+        tuple(body),
+        packed=packed,
+        records=records,
+        omitted=tuple(omitted),
+    )
