@@ -1,9 +1,10 @@
 """The study effects model against published analyses and an independent fit.
 
-The published tables are Montgomery, Design and Analysis of Experiments, the battery
-life experiment and the target detection experiment run in blocks of operators, and Box,
-Hunter and Hunter, Statistics for Experimenters, the penicillin yield experiment.
-Expected numbers are the printed ones, to the printed precision.
+The published tables are Montgomery, Design and Analysis of Experiments, the target
+detection experiment run in blocks of operators, and Box, Hunter and Hunter, Statistics
+for Experimenters, the penicillin yield experiment. Expected numbers are the printed
+ones, to the printed precision. ``test_study_effects_published_example.py`` checks
+Montgomery's battery life experiment through the API.
 The outlier test references come from statsmodels OLSInfluence and OLSResults.outlier_test.
 """
 
@@ -19,17 +20,6 @@ from app.services.effects.fit.model import (
 from app.services.effects.fit.outliers import OutlierTest
 from app.services.effects.fit.result import Scale, StudyEffects
 
-BATTERY = {
-    ("1", "15"): (130, 155, 74, 180),
-    ("1", "70"): (34, 40, 80, 75),
-    ("1", "125"): (20, 70, 82, 58),
-    ("2", "15"): (150, 188, 159, 126),
-    ("2", "70"): (136, 122, 106, 115),
-    ("2", "125"): (25, 70, 58, 45),
-    ("3", "15"): (138, 110, 168, 160),
-    ("3", "70"): (174, 120, 150, 139),
-    ("3", "125"): (96, 104, 82, 60),
-}
 PENICILLIN = {
     "1": (89, 88, 97, 94),
     "2": (84, 77, 92, 79),
@@ -66,41 +56,6 @@ def _fit(units, factors) -> StudyEffects:
 
 def _terms(result):
     return {term.factors: term for term in result.terms}
-
-
-@pytest.mark.reference
-def test_the_battery_life_experiment_reproduces_its_printed_table():
-    units = [
-        StudyUnit(f"{material}-{temperature}-{index}", None, {"material": material, "temperature": temperature}, [life], True)
-        for (material, temperature), lives in BATTERY.items()
-        for index, life in enumerate(lives)
-    ]  # fmt: skip
-
-    result = _fit(units, ("material", "temperature"))
-
-    terms = _terms(result)
-    printed = {
-        ("material",): (10683.72, 2, 7.91, 0.0020),
-        ("temperature",): (39118.72, 2, 28.97, None),
-        ("material", "temperature"): (9613.78, 4, 3.56, 0.0186),
-    }
-    assert set(terms) == set(printed)
-    for factors, (sum_of_squares, df, f_statistic, p_value) in printed.items():
-        term = terms[factors]
-        assert round(term.sum_of_squares, 2) == sum_of_squares
-        assert (term.numerator_df, term.denominator_df) == (df, 27)
-        assert round(term.f_statistic, 2) == f_statistic
-        assert term.resolved
-        if p_value is None:
-            assert term.p_value < 0.0001
-        else:
-            assert round(term.p_value, 4) == p_value
-    assert round(result.residual_sum_of_squares, 2) == 18230.75
-    assert round(result.residual_sd**2, 2) == 675.21
-    cells = {cell.levels: cell for cell in result.cells}
-    assert cells[("1", "15")].estimate == pytest.approx(134.75)
-    assert cells[("3", "125")].estimate == pytest.approx(85.5)
-    assert [cell.units for cell in result.cells] == [4] * 9
 
 
 @pytest.mark.reference

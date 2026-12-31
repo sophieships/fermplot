@@ -1,8 +1,10 @@
 """Convention and experiment data for analysis plan and Effects API tests."""
 
+import json
 import shutil
 from dataclasses import dataclass, replace
 from itertools import product
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -28,6 +30,12 @@ from tests.retained_execution_fixtures import (
 )
 from tests.scientific_read_fixtures import unpack_channel_points
 from tests.test_study_effects_reference import _fixture
+
+BATTERY_LIFE = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/battery-life-experiment.json"
+    ).read_text()
+)
 
 
 def insert_convention_version_three(engine):
@@ -300,6 +308,15 @@ def _build_study(fixture, client, variant, objective):
         names = ["Dose", "Feed"]
         settings = list(product(("A", "B"), repeat=2)) * 2
         categorical = {name: {"A": "A", "B": "B"} for name in names}
+        centers = set()
+    elif variant == "battery-life":
+        design = BATTERY_LIFE["design"]
+        names = design["factors"]
+        settings = [cell["levels"] for cell in design["cells"] for _ in cell["readings"]]
+        categorical = {
+            name: {level: level for level in levels}
+            for name, levels in zip(names, zip(*settings, strict=True), strict=True)
+        }
         centers = set()
     elif variant == "grid":
         settings = list(product(("1", "2", "3"), repeat=2))

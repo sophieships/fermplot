@@ -19,6 +19,9 @@ docs/contracts/mcp/tools.json linguist-generated
 # make golden-openapi
 docs/contracts/fixtures/golden/openapi.json linguist-generated
 
+# make test-integration GOLDEN_UPDATE=1 TEST_PATHS=tests/test_study_effects_published_example.py
+docs/contracts/fixtures/golden/study-effects.json linguist-generated
+
 # backend/scripts/synth_data: generate.py writes v2 and v3, demo_recipes.py the manifest.
 backend/sample-data/v2/** linguist-generated
 backend/sample-data/v3/** linguist-generated
