@@ -231,6 +231,8 @@ export type CellDisplay = {
   detail: string | null;
 };
 
+export const SAMPLE_EXCLUSION = 'Analytical samples excluded because draw records are incomplete';
+
 export function balanceDisplay(
   result: Omit<DisplayedBalance, 'unit'> & { unit: string },
   roleLabel: (role: string) => string = balanceRoleLabel,
@@ -238,10 +240,7 @@ export function balanceDisplay(
 ): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
-  const sampling =
-    result.withdrawal_source === 'not_supplied'
-      ? 'Analytical samples excluded because draw records are incomplete'
-      : null;
+  const sampling = result.withdrawal_source === 'not_supplied' ? SAMPLE_EXCLUSION : null;
   if (outcome === 'value') {
     const productivity = result.productivity;
     const detail = productivity
@@ -291,10 +290,7 @@ export function balanceDisplay(
   return {
     outcome,
     text: outcome === 'bounded' ? 'Bounded' : OUTCOME_LABELS[outcome],
-    detail:
-      [missing_terms.length ? `Missing terms: ${missing_terms.join(', ')}` : explanation, sampling]
-        .filter(Boolean)
-        .join(' · ') || null,
+    detail: missing_terms.length ? `Missing terms: ${missing_terms.join(', ')}` : explanation,
   };
 }
 

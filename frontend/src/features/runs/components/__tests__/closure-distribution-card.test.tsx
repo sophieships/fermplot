@@ -372,7 +372,7 @@ describe('Study response closure cards', () => {
       }),
     ]);
 
-    const sentence = 'No sampling data was supplied, so this closure excludes sample withdrawals.';
+    const sentence = 'Analytical samples excluded because draw records are incomplete';
     const unrecorded = within(await screen.findByRole('region', { name: /Unrecorded sampling/ }));
     expect(unrecorded.getByText('Not supplied')).toBeVisible();
     expect(unrecorded.getByText(sentence)).toBeVisible();
