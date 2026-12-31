@@ -38,6 +38,7 @@ SOLUTION = {"name": "Feed", "lines": []}
 REASON = {"change_reason": "correction"}
 EVENT_FILE = {"filename": "events.csv", "content": "VGltZSxFdmVudAowLFN0YXJ0Cg=="}
 BODIES = {
+    "PUT /api/reference-sets/{set_id}": {"name": "Seed train", "run_ids": [str(uuid4())]},
     "POST /api/runs/{run_id}/event-import/preview": EVENT_FILE,
     "POST /api/runs/{run_id}/event-import": {
         **EVENT_FILE,
@@ -137,7 +138,20 @@ def _seed_superseded_snapshot(study):
     return str(job_id)
 
 
+def _seed_reference(client, headers, study):
+    response = send(
+        client,
+        headers,
+        "POST /api/reference-sets",
+        body={"name": "Seed train", "run_ids": [str(study.run_ids[1])]},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
+
+
 def _run_identifiers(path, study, ids, client, headers):
+    if "{set_id}" in path:
+        return ids(study, set_id=_seed_reference(client, headers, study))
     if "{event_id}" not in path:
         return ids(study)
     created = client.post(
@@ -256,6 +270,8 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
+    if case.operation.path.startswith("/api/reference-sets") and case.method in {"POST", "PUT"}:
+        return any(key not in set(map(str, study.run_ids)) for key in case.body["run_ids"])
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]
@@ -315,6 +331,7 @@ def run_requests(series_study, authed_client, principal_factory):
     solution_id = _seed_solution(client, run_id, headers)
     rows = {
         "run_id": run_id,
+        "set_id": _seed_reference(client, headers, series_study),
         "experiment_id": str(series_study.experiment_id),
         "event_id": created("events", {"event_type": "Harvest"}),
         "phase_id": created("phases", {"phase_type": "production", "start_time_hours": 0}),

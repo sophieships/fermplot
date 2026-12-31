@@ -17,6 +17,7 @@ import type { SavedArtifact } from '@/features/artifacts/hooks/use-artifact-save
 import { isOpenRequest, useArtifactRequests } from '@/features/artifacts/hooks/use-artifacts';
 import type { EvidenceHandoff, EvidenceOption } from '@/features/artifacts/lib/save-evidence';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { dynamic } from '@/lib/dynamic';
 import { cn } from '@/lib/utils';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
@@ -170,7 +171,12 @@ export function SaveEvidenceDialog({
   const wide = handoff?.summary != null && saved === null;
   const { principal } = useCurrentUser();
 
-  if (!permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician')) return null;
+  const capabilities = useSessionCapabilities();
+  if (
+    !permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician') ||
+    !capabilities.can('artifacts.create')
+  )
+    return null;
 
   return (
     <Dialog
