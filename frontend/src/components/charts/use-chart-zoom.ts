@@ -23,8 +23,9 @@ export function useChartZoom(
       // Replacing the option mid-drag ends the gesture. Only restore a controlled
       // window when a refresh or an explicit reset has changed the live axis.
       const zoom = (
-        instance.getOption().dataZoom as { startValue?: number; endValue?: number }[]
-      )[0];
+        instance.getOption().dataZoom as { startValue?: number; endValue?: number }[] | undefined
+      )?.[0];
+      if (!zoom) return;
       const [startValue, endValue] = window ?? xDomain;
       if (zoom.startValue !== startValue || zoom.endValue !== endValue) {
         instance.dispatchAction({ type: 'dataZoom', startValue, endValue }, { silent: true });
