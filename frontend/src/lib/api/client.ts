@@ -49,6 +49,7 @@ async function parseResponse<T>(response: Response, schema: RequestConfig['schem
 }
 
 export interface BlobDownload {
+  notice?: string | null;
   blob: Blob;
   filename: string | null;
 }
@@ -360,6 +361,7 @@ class APIClient {
   ): Promise<BlobDownload> {
     return this.send<BlobDownload>(endpoint, { method: 'GET', ...config }, async (response) => ({
       blob: await response.blob(),
+      notice: response.headers.get('X-Export-Notice'),
       filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
     }));
   }

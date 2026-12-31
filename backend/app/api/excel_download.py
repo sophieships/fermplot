@@ -62,7 +62,10 @@ def excel_download(
             workspace_id=workspace,
             parameters={"format": "xlsx", "filename": filename, "run_ids": ids},
         )
-        return PreparedBundleResponse(path, media_type=XLSX, filename=filename, headers=NO_STORE)
+        headers = dict(NO_STORE)
+        if data.notice is not None:
+            headers["X-Export-Notice"] = data.notice
+        return PreparedBundleResponse(path, media_type=XLSX, filename=filename, headers=headers)
     except BaseException:
         path.unlink(missing_ok=True)
         raise

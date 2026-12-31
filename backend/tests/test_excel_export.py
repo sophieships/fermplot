@@ -1,4 +1,5 @@
 import sqlite3
+import tempfile
 from contextlib import closing
 from datetime import UTC, datetime
 from io import BytesIO
@@ -7,17 +8,20 @@ from uuid import uuid4
 import pytest
 from openpyxl import load_workbook
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.kernel.refusals import Refusal
-from app.models.domain import AuditAction, AuditLog, Run, RunEvent, TargetType
+from app.models.domain import AssayResult, AuditAction, AuditLog, Run, RunEvent, TargetType
 from app.schemas.runs import RunComparisonRequest
 from app.services import excel, excel_selection
 from app.services.excel import ExcelData
 from app.services.excel_selection import collect_excel
+from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import author_response, compute_responses
 from tests.artifact_fixtures import series_study as series_study
+from tests.response_fixtures import _experiment_with_runs, _put_responses, _spec
 from tests.run_export_fixtures import export_run as export_run
 from tests.treatment_comparison_fixtures import TITER_VALUES
 from tests.treatment_comparison_fixtures import grouped_study as grouped_study
@@ -58,7 +62,7 @@ def test_run_workbook_preserves_unavailable_and_repeated_readings(export_run):
     ]
     assert book["Online tidy"]["J5"].value == "reported_unit_missing"
     assert book["Offline tidy"]["I2"].value == "@tube"
-    assert book["Offline wide"]["E2"].value == 4.2
+    assert book["Offline wide"]["F2"].value == 4.2
 
 
 def test_series_stay_in_their_own_columns_in_runs_and_comparisons(export_run):
@@ -74,6 +78,8 @@ def test_series_stay_in_their_own_columns_in_runs_and_comparisons(export_run):
         headers, *rows = book["Online wide"].values
         assert len(set(headers[4:])) == 2
         assert all("AU" in label for label in headers[4:])
+        assert any("Probe A" in label for label in headers[4:])
+        assert any("Probe B" in label for label in headers[4:])
         assert {tuple(column) for column in list(zip(*rows, strict=True))[4:]} == {
             (10, None, 7),
             (12, 11, 9),
@@ -87,8 +93,8 @@ def test_censoring_and_bad_readings_are_not_presented_as_measurements(export_run
     export_run.channel([0], [23], quality="bad")
     book = _workbook(export_run)
     assert list(book["Offline tidy"].values)[1][-4:-1] == (0.5, "g/L", "left")
-    assert "HPLC" in book["Offline wide"]["E1"].value
-    assert book["Offline wide"]["E2"].value == "<0.5"
+    assert "HPLC" in book["Offline wide"]["F1"].value
+    assert book["Offline wide"]["F2"].value == "<0.5"
     assert list(book["Online tidy"].values)[1][6:8] == (23, "bad")
     assert book["Online wide"].max_row == 1
     assert ("Online wide · bad readings omitted", 1) in [r[:2] for r in book["About"].values]
@@ -108,8 +114,8 @@ def test_clock_only_samples_are_not_aligned_on_missing_hours(export_run):
     _, first, last = book["Offline wide"].values
     assert first[2] == "1899-01-01T00:00:00+00:00"
     assert last[2].isoformat() == "2026-01-01T00:00:00"
-    assert first[4:] == (1899, None)
-    assert last[4:] == (None, 2026)
+    assert first[5:] == (1899, None)
+    assert last[5:] == (None, 2026)
 
 
 def test_every_reading_survives_sheet_continuation(export_run, monkeypatch):
@@ -181,7 +187,7 @@ def test_text_assay_is_preserved(export_run):
     export_run.assay(export_run.sample(sample_time_hours=2), value_text="Negative", resolved=False)
     book = _workbook(export_run)
     assert list(book["Offline tidy"].values)[1][-1] == "Negative"
-    assert book["Offline wide"]["E2"].value == "Negative"
+    assert book["Offline wide"]["F2"].value == "Negative"
 
 
 def _comparison_book(study, **options):
@@ -211,13 +217,34 @@ def test_absolute_comparison_includes_both_clocks(series_study):
 
 @pytest.mark.parametrize("series_study", [TITER_VALUES], indirect=True)
 def test_treatment_membership_and_curve_source(grouped_study):
-    book = _comparison_book(grouped_study, group_by="treatment")
+    with Session(grouped_study.engine) as db:
+        for result in db.scalars(
+            select(AssayResult).where(AssayResult.run_id.in_(grouped_study.run_ids[:2]))
+        ):
+            result.method = "HPLC" if result.run_id == grouped_study.run_ids[0] else "Kit"
+        db.commit()
+    book = _comparison_book(
+        grouped_study,
+        group_by="treatment",
+        at_times=[{"metric_code": "synthetic_artifact_titer", "requested_hours": 1}],
+    )
     headers, *summary = book["Summary"].values
     groups = [row[headers.index("Treatment")] for row in summary]
     assert groups[0] == groups[1] != groups[2] == groups[3]
     assert book["Online tidy"]["O2"].value == groups[0]
     assert book["Offline tidy"]["O2"].value == groups[0]
-    assert {row[1] for row in list(book["Treatments"].values)[1:]} == {"timeseries", "assay"}
+    headings, *curves = book["Treatments"].values
+    assert {row[1] for row in curves} == {"timeseries", "assay"}
+    assert headings[4:7] == ("Method", "Basis", "Metric version")
+    assert {
+        (row[4], row[9])
+        for row in curves
+        if row[2] == "glucose" and row[7] == 0 and row[9] is not None
+    } == {("HPLC", 10), ("Kit", 12)}
+    assert all(
+        any(row[0] == f"At time · {group} · mean" for row in book["About"].values)
+        for group in set(groups)
+    )
 
 
 def test_one_response_value_and_status_across_freshness_states(series_study, tmp_path):
@@ -283,3 +310,105 @@ def test_long_event_note_continues_on_about(export_run):
         )
         == 40000
     )
+
+
+def test_derived_clock_does_not_anchor_elapsed_file(export_run):
+    export_run.run.origin_kind = "derived"
+    export_run.channel([1], [8], column="Clock")
+    export_run.channel([1], [7], column="Elapsed", coordinate_frame="source_relative")
+    comparison = RunComparisonRequest(
+        series_representation="acquisition-v2",
+        event_anchor_kind=None,
+        run_ids=[str(export_run.run.id)],
+    )
+    for selection in (None, comparison):
+        _, clock, elapsed = _workbook(export_run, selection)["Online wide"].values
+        assert clock[0] == "Run relative" and elapsed[0].startswith("Source relative")
+        assert clock[1] == elapsed[1] == 1
+        assert {v for v in clock[4:] if v is not None} == {8}
+        assert {v for v in elapsed[4:] if v is not None} == {7}
+
+
+def test_different_samples_at_same_hour_are_not_paired(export_run):
+    for code, method, value in [("A", "HPLC", 4), ("B", "Kit", 8)]:
+        sample = export_run.sample(sample_code=code, sample_time_hours=1)
+        export_run.assay(sample, value_numeric=value, method=method, repeat_ordinal=2)
+    comparison = RunComparisonRequest(
+        series_representation="acquisition-v2",
+        event_anchor_kind=None,
+        run_ids=[str(export_run.run.id)],
+    )
+    for selection in (None, comparison):
+        book = _workbook(export_run, selection)
+        _, *rows = book["Offline wide"].values
+        assert {(row[4], tuple(v for v in row[5:] if v is not None)) for row in rows} == {
+            ("A", (4,)),
+            ("B", (8,)),
+        }
+        assert {(r[8], r[16]) for r in list(book["Offline tidy"].values)[1:]} == {
+            ("A", 2),
+            ("B", 2),
+        }
+
+
+@pytest.mark.parametrize("series_study", [TITER_VALUES], indirect=True)
+def test_large_download_keeps_all_but_online_tidy_and_reports_the_omission(
+    grouped_study, monkeypatch
+):
+    monkeypatch.setattr(excel_selection, "MAX_TIDY_ONLINE", 10)
+    response = grouped_study.client.post(
+        "/api/runs/export.xlsx", json=list(map(str, grouped_study.run_ids))
+    )
+    assert response.status_code == 200, response.text
+    notice = response.headers["X-Export-Notice"]
+    assert "Online tidy" in notice and "timeseries.csv" in notice
+    book = load_workbook(BytesIO(response.content))
+    assert ("Online tidy", notice) in [r[:2] for r in book["About"].values]
+    assert "Online tidy" not in book.sheetnames
+    assert book["Online wide"].max_row == 4
+    assert book["Offline tidy"].max_row == 6
+    assert book["Offline wide"].max_row == 5
+
+
+def test_excel_audit_failure_removes_temporary_file(
+    client, ingest_auth, rejecting_audit, tmp_path, monkeypatch
+):
+    run = create_run("Audit failure")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    with pytest.raises(DBAPIError, match="forced audit failure"):
+        client.post("/api/runs/export.xlsx", json=[run], headers={"Authorization": ingest_auth})
+    assert not list(tmp_path.glob("*.xlsx"))
+
+
+def test_response_labels_and_run_names_are_unambiguous_across_experiments(artifact_study):
+    study = artifact_study
+    other, run_ids, _ = _experiment_with_runs(study.client, study.engine, runs=1)
+    result = _put_responses(
+        study.client,
+        other,
+        {
+            "responses": [
+                {
+                    "label": "Mean",
+                    "position": 1,
+                    "is_primary": True,
+                    "objective": "maximize",
+                    "spec": _spec(study.catalogue, "max:v1"),
+                }
+            ]
+        },
+    )
+    assert result.status_code == 200, result.text
+    with Session(study.engine) as db:
+        db.get_one(Run, run_ids[0]).name = "Artifact run 0"
+        db.commit()
+    response = study.client.post(
+        "/api/runs/export.xlsx", json=[str(study.run_ids[0]), str(run_ids[0])]
+    )
+    assert response.status_code == 200, response.text
+    book = load_workbook(BytesIO(response.content))
+    headers, first, last = book["Summary"].values
+    assert first[0] != last[0]
+    assert any(str(study.experiment_id) in h and h.startswith("Response · Mean") for h in headers)
+    assert any(str(other) in h and h.startswith("Response · Mean") for h in headers)
+    assert any(first[0] in r[0] and "window" in r[0] for r in book["About"].values)

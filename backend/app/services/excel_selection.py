@@ -33,15 +33,17 @@ from app.services.excel import ExcelData, ExcelSeries
 from app.services.excel_study import add_study, label_with_unit
 from app.services.prepared_study import prepare_cohort
 from app.services.run_comparison import build_run_comparison, run_summary_from_model
-from app.services.run_export import _assay_rows, _event_rows
+from app.services.run_export import _event_rows, assay_export_rows
 from app.services.run_export_timeseries import _channel_series_metadata
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.series_queries import resolve_series_scope
 
 MAX_READINGS = 1_500_000
+MAX_TIDY_ONLINE = 300_000
+MAX_OFFLINE = 50_000
 
 
-def _check_count(db: Session, run_ids: list[str]) -> None:
+def _check_count(data: ExcelData, db: Session, run_ids: list[str]) -> None:
     online = (
         select(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
         .where(MeasurementChannel.run_id.in_(run_ids))
@@ -54,17 +56,25 @@ def _check_count(db: Session, run_ids: list[str]) -> None:
         .where(AssayResult.run_id.in_(run_ids), ~assay_projection())
         .scalar_subquery()
     )
-    _limit(db.execute(select(online + offline)).scalar_one())
+    _limit(data, *db.execute(select(online, offline)).one())
 
 
-def _limit(count: int) -> None:
-    if count > MAX_READINGS:
+def _limit(data: ExcelData, online: int, offline: int) -> None:
+    if online + offline > MAX_READINGS or offline > MAX_OFFLINE:
         raise Refusal(
             RefusalKind.TOO_LARGE,
             "excel_reading_limit",
-            message=f"Excel supports up to {MAX_READINGS:,} readings per download. "
+            message=f"Excel supports up to {MAX_READINGS:,} readings per download, "
+            f"including up to {MAX_OFFLINE:,} offline. "
             "Select fewer runs or download the run bundles for CSV.",
         )
+
+    if online > MAX_TIDY_ONLINE:
+        data.notice = (
+            f"Online tidy omitted above {MAX_TIDY_ONLINE:,} online readings. "
+            "For full rows, choose Export bundle > Time series (timeseries.csv) on each run."
+        )
+        data.about.append(("Online tidy", data.notice))
 
 
 def _series_label(descriptor: SeriesDescriptor, *fields: str | None) -> str:
@@ -91,10 +101,10 @@ def _frame(descriptor: SeriesDescriptor) -> str:
         return "Clock time"
     if view.frame == "anchor_relative":
         return f"Hours from {view.anchor_event_type}"
+    if origin.kind == "source_relative" and view.run_origin_kind != "declared":
+        return f"Source relative · {origin.data_source_id}"
     if view.run_origin_ts_utc is not None:
         return "Run relative"
-    if origin.kind == "source_relative":
-        return f"Source relative · {origin.data_source_id}"
     if origin.kind == "sample_collection":
         return f"Sample relative · {descriptor.acquisition.run_id}"
     return f"Native hours · {descriptor.acquisition.id}"
@@ -150,8 +160,10 @@ def _raw(
                     None,
                     None,
                     None,
+                    None,
+                    None,
                 )
-    for assay in _assay_rows(db, run):
+    for sample_id, repeat, assay in assay_export_rows(db, run):
         sample, hour, stamp, metric, _, unit, value, quality = assay[:8]
         method, key, description = assay[8], assay[11], assay[12]
         desc = SeriesDescriptor.model_validate_json(description) if description else None
@@ -170,11 +182,13 @@ def _raw(
             assay[16],
             assay[15],
             assay[17],
+            str(sample_id),
+            repeat,
         )
 
 
 def _comparison(
-    data: ExcelData, response: RunComparisonResponse, positions: dict[str, int]
+    db: Session, data: ExcelData, response: RunComparisonResponse, positions: dict[str, int]
 ) -> None:
     data.clock = response.alignment.mode == "absolute"
     data.about.extend(
@@ -192,7 +206,10 @@ def _comparison(
         ),
     )
     data.settings("Alignment", response.alignment.model_dump(mode="json"))
-    names = {str(r.id): r.name for r in response.runs}
+    names = {key: data.summary[i]["Run"] for key, i in positions.items()}
+    treatments = (
+        {t.id: t.label for t in response.treatments} if response.treatments is not MISSING else {}
+    )
     for warning in response.warnings:
         data.about.append(("Warning", warning.message))
     for missing in response.missing_series:
@@ -211,7 +228,12 @@ def _comparison(
             )
         )
     for item in response.at_time_results:
-        data.settings("At time", item.model_dump(mode="json", exclude_none=True))
+        label = (
+            names[item.run_id]
+            if isinstance(item, RunComparisonTimeResult)
+            else treatments[item.treatment_id]
+        )
+        data.settings(f"At time · {label}", item.model_dump(mode="json", exclude_none=True))
         if isinstance(item, RunComparisonTimeResult):
             data.summary[positions[item.run_id]][
                 label_with_unit(f"{item.metric_code} at {item.requested_hours:g} h", item.unit)
@@ -220,7 +242,32 @@ def _comparison(
         *(response.series if response.series is not MISSING else []),
         *response.assay_series,
     ]
-    _limit(sum(len(series.values) for series in series_list))
+    offline = sum(len(s.values) for s in response.assay_series)
+    _limit(data, sum(len(s.values) for s in series_list) - offline, offline)
+    manual = [
+        origin.entry_id
+        for s in response.assay_series
+        for origin in s.observation_origins
+        if origin.kind == "manual_entry"
+    ]
+    repeats = (
+        dict(
+            db.execute(
+                select(AssayResult.id, AssayResult.repeat_ordinal).where(
+                    AssayResult.run_id.in_(positions.keys()), AssayResult.id.in_(manual)
+                )
+            ).all()
+        )
+        if manual
+        else {}
+    )
+
+    def repeat(series: RunComparisonAssaySeries, i: int) -> int | None:
+        origin = series.observation_origins[i]
+        if origin.kind == "manual_entry":
+            return repeats.get(origin.entry_id)
+        return origin.repeat_ordinal if origin.kind == "assay_result" else None
+
     for series in series_list:
         index = positions[series.run_id]
         key = series.series_id
@@ -233,6 +280,11 @@ def _comparison(
                 )
             )
         kind = "Offline" if isinstance(series, RunComparisonAssaySeries) else "Online"
+        origins = series.observation_origins
+        sources = origins if isinstance(origins, list) else [origins]
+        probes = dict.fromkeys(
+            origin.column_name for origin in sources if origin.kind == "source_cell"
+        )
         column = data.column(
             kind,
             ExcelSeries(
@@ -240,7 +292,7 @@ def _comparison(
                 series.variable_name,
                 series.unit,
                 key,
-                _series_label(series.descriptor, series.variable_display_name),
+                _series_label(series.descriptor, *probes, series.variable_display_name),
                 series.original_point_count if series.downsampled else None,
             ),
         )
@@ -258,6 +310,8 @@ def _comparison(
                 None,
                 None,
                 None,
+                str(series.sample_ids[i]) if isinstance(series, RunComparisonAssaySeries) else None,
+                repeat(series, i) if isinstance(series, RunComparisonAssaySeries) else None,
             )
             for i, stamp in enumerate(series.timestamps)
         )
@@ -267,7 +321,6 @@ def _comparison(
         and response.treatment_series is not MISSING
     ):
         grids = {grid.panel_id: grid for grid in response.treatment_grids}
-        treatments = {t.id: t.label for t in response.treatments}
         for treatment in response.treatments:
             for run in treatment.run_ids:
                 data.summary[positions[str(run)]]["Treatment"] = treatment.label
@@ -284,6 +337,9 @@ def _comparison(
                         grid.panel.source_kind,
                         grid.panel.metric_code,
                         grid.panel.unit_symbol,
+                        grid.panel.method,
+                        grid.panel.basis,
+                        grid.panel.metric_version,
                         hour,
                         line.n[i],
                         line.mean[i],
@@ -316,7 +372,7 @@ def collect_excel(
         run_ids = [str(identity) for identity in selection]
     scope = resolve_series_scope(db, actor, run_ids, missing_code="not_found")
     if comparison is None:
-        _check_count(db, run_ids)
+        _check_count(data, db, run_ids)
     data.about.append(("Catalog fingerprint", scope.catalog_fingerprint))
     names = Counter(run.name for run in scope.runs)
     rows = {}
@@ -347,7 +403,7 @@ def collect_excel(
             data.events.append((label, event[1], event[2], event[6], event[9], event[3]))
     data.summary = list(rows.values())
     if isinstance(selection, PreparedStudy):
-        add_study(data, db, selection, rows)
+        add_study(data, db, selection, rows, multiple=False)
     else:
         for experiment, ids in experiments.items():
             definition = ExperimentResponseDefinition
@@ -368,9 +424,9 @@ def collect_excel(
                 experiment,
                 PreparedSelection(run_ids=ids, response_ids=responses or None),
             )
-            add_study(data, db, matrix, rows)
+            add_study(data, db, matrix, rows, multiple=len(experiments) > 1)
     if comparison:
-        _comparison(data, comparison, {key: i for i, key in enumerate(run_ids)})
+        _comparison(db, data, comparison, {key: i for i, key in enumerate(run_ids)})
     else:
         fingerprints = unit_evidence_fingerprints(db)
         data.about.append(

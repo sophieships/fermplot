@@ -33,6 +33,7 @@ export function DownloadExcel({
               timeout: 300_000,
             });
       downloadFile(file.blob, file.filename ?? 'fermplot.xlsx');
+      if (file.notice) toast.warning(file.notice, { duration: 12000 });
     } catch (error) {
       toast.error(`Could not download Excel. ${getApiErrorMessage(error)}`);
     } finally {

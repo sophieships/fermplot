@@ -108,10 +108,17 @@ class ExcelData:
         self.events: list[tuple[Any, ...]] = []
         self.comparison: list[tuple[Any, ...]] = []
         self.clock = False
+        self.notice: str | None = None
+        self.about.append(
+            (
+                "Occurrence",
+                "Counts within each column only. Match samples and repeats using Offline tidy.",
+            )
+        )
         self.columns: dict[str, dict[ExcelSeries, int]] = {"Online": {}, "Offline": {}}
         spool.execute("""CREATE TABLE readings (
             kind, series, frame, hours, stamp, value, quality, source, reason,
-            reported, reported_unit, censoring
+            reported, reported_unit, censoring, sample_id, repeat
         )""")
 
     def settings(self, name: str, value: object) -> None:
@@ -127,7 +134,7 @@ class ExcelData:
     def column(self, kind: str, series: ExcelSeries) -> int:
         columns = self.columns[kind]
         number = columns.setdefault(series, len(columns))
-        if number >= 16384 - 4:
+        if number >= 16384 - (5 if kind == "Offline" else 4):
             raise Refusal(
                 RefusalKind.TOO_LARGE,
                 "excel_column_limit",
@@ -136,7 +143,7 @@ class ExcelData:
         return number
 
     def add(self, rows: Iterable[tuple[Any, ...]]) -> None:
-        self.spool.executemany("INSERT INTO readings VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        self.spool.executemany("INSERT INTO readings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
 
     def _readings(
         self, book: Workbook, kind: str, names: list[str], notices: list[tuple[str, str]]
@@ -154,82 +161,110 @@ class ExcelData:
             headings.append(f"{title} · S{i + 1}")
             self.about.append((f"{kind} S{i + 1}", f"{title} — {col.identity}"))
         axes = ["Frame", "Time (h)", "Timestamp (UTC)", "Occurrence"]
+        offline = kind == "Offline"
+        if offline:
+            axes.append("Sample")
         positions = {index: position for position, index in enumerate(ordered, len(axes))}
         wide = Sheet(book, f"{kind} wide", [*axes, *headings], notices)
-        tidy = Sheet(
-            book,
-            f"{kind} tidy",
-            [
-                "Run",
-                "Metric",
-                "Unit",
-                "Frame",
-                "Time (h)",
-                "Occurrence",
-                "Value",
-                "Quality",
-                "Sample or source row",
-                "Unavailable reason",
-                "Series",
-                "Timestamp (UTC)",
-                "Sampling",
-                "Original count",
-                "Treatment",
-                *(
-                    ["Reported value", "Reported unit", "Censoring", "Text value"]
-                    if kind == "Offline"
-                    else []
-                ),
-            ],
-            notices,
+        tidy = (
+            None
+            if self.notice is not None and not offline
+            else Sheet(
+                book,
+                f"{kind} tidy",
+                [
+                    "Run",
+                    "Metric",
+                    "Unit",
+                    "Frame",
+                    "Time (h)",
+                    "Occurrence",
+                    "Value",
+                    "Quality",
+                    "Sample" if offline else "Source row",
+                    "Unavailable reason",
+                    "Series",
+                    "Timestamp (UTC)",
+                    "Sampling",
+                    "Original count",
+                    "Treatment",
+                    *(
+                        [
+                            "Sample ID",
+                            "Repeat number",
+                            "Reported value",
+                            "Reported unit",
+                            "Censoring",
+                            "Text value",
+                        ]
+                        if kind == "Offline"
+                        else []
+                    ),
+                ],
+                notices,
+            )
         )
-        # A sample with no relative time cannot share a row with another sample on that axis.
         rows = self.spool.execute(
             """
             SELECT frame, CASE WHEN ? THEN stamp ELSE hours END AS coordinate,
-                   CASE WHEN (CASE WHEN ? THEN stamp ELSE hours END) IS NULL THEN rowid END,
+                   sample_id,
                    series, hours, stamp, value, quality, source, reason,
-                   reported, reported_unit, censoring
-            FROM readings WHERE kind=? ORDER BY 1,2,3,series,rowid
+                   reported, reported_unit, censoring, sample_id, repeat
+            FROM readings WHERE kind=? ORDER BY 1,2,
+                CASE WHEN NOT ? AND hours IS NULL THEN stamp END,3,series,repeat,rowid
         """,
-            (self.clock, self.clock, kind),
+            (self.clock, kind, self.clock),
         )
         bad = 0
         for (frame, coordinate, _), group in groupby(rows, key=lambda row: row[:3]):
             pivot: list[dict[int, object]] = []
             clock = None
+            source = None
             for index, points in groupby(group, key=lambda row: row[3]):
                 col = columns[index]
                 for n, row in enumerate(points):
-                    hours, stamp, value, quality, source, reason, reported, unit, censoring = row[
-                        4:
-                    ]
+                    (
+                        hours,
+                        stamp,
+                        value,
+                        quality,
+                        source,
+                        reason,
+                        reported,
+                        unit,
+                        censoring,
+                        sample_id,
+                        repeat,
+                    ) = row[4:]
                     instant = EPOCH + stamp * MICROSECOND if stamp is not None else None
                     if self.clock or coordinate is None:
                         clock = instant
-                    tidy.append(
-                        [
-                            names[col.run],
-                            col.metric,
-                            col.unit,
-                            frame,
-                            hours,
-                            n + 1,
-                            value,
-                            quality,
-                            source,
-                            reason,
-                            f"S{index + 1}",
-                            instant,
-                            "downsampled" if col.original_count is not None else None,
-                            col.original_count,
-                            self.summary[col.run].get("Treatment"),
-                            reported if not isinstance(reported, str) else None,
-                            unit,
-                            censoring,
-                            reported if isinstance(reported, str) else None,
-                        ]
-                    )
+                    if tidy:
+                        tidy.append(
+                            [
+                                names[col.run],
+                                col.metric,
+                                col.unit,
+                                frame,
+                                hours,
+                                n + 1,
+                                value,
+                                quality,
+                                source,
+                                reason,
+                                f"S{index + 1}",
+                                instant,
+                                "downsampled" if col.original_count is not None else None,
+                                col.original_count,
+                                self.summary[col.run].get("Treatment"),
+                                sample_id,
+                                repeat,
+                                reported if not isinstance(reported, str) else None,
+                                unit,
+                                censoring,
+                                reported if isinstance(reported, str) else None,
+                            ]
+                        )
                     if quality == "bad":
                         bad += 1
                         continue
@@ -246,7 +281,13 @@ class ExcelData:
             for occurrence, values in enumerate(pivot, 1):
                 if values:
                     wide.append(
-                        [frame, None if self.clock else coordinate, clock, occurrence],
+                        [
+                            frame,
+                            None if self.clock else coordinate,
+                            clock,
+                            occurrence,
+                            *([source] if offline else []),
+                        ],
                         values.items(),
                     )
         self.about.append((f"{kind} wide · bad readings omitted", bad))
@@ -277,6 +318,9 @@ class ExcelData:
                     "Source",
                     "Metric",
                     "Unit",
+                    "Method",
+                    "Basis",
+                    "Metric version",
                     "Time (h)",
                     "n",
                     "Mean",

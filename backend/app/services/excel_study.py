@@ -26,7 +26,12 @@ def label_with_unit(name: str, unit: str | None) -> str:
 
 
 def add_study(
-    data: ExcelData, db: Session, matrix: PreparedStudy, rows: dict[UUID, dict[str, Any]]
+    data: ExcelData,
+    db: Session,
+    matrix: PreparedStudy,
+    rows: dict[UUID, dict[str, Any]],
+    *,
+    multiple: bool,
 ) -> None:
     data.about.extend(
         [
@@ -45,7 +50,8 @@ def add_study(
                 f"Filtered out · {exclusion.run_name}",
                 exclusion.reason.model_dump(mode="json", exclude_none=True),
             )
-    labels = {item.id: item.label for item in matrix.responses}
+    scope = f" · {matrix.experiment_name} ({matrix.experiment_id})" if multiple else ""
+    labels = {item.id: item.label + scope for item in matrix.responses}
     symbols = dict(
         db.execute(
             select(Unit.id, Unit.symbol).where(
@@ -105,17 +111,15 @@ def add_study(
             )
             if cell.evidence:
                 data.settings(
-                    f"{member.name} · {label} · window",
+                    f"{row['Run']} · {label} · window",
                     cell.evidence.window.model_dump(mode="json", exclude_none=True),
                 )
                 for reason, count in cell.evidence.resolver_exclusions.items():
                     if count:
                         data.exclusions.append(
-                            (member.name, cell.evidence.metric_name, str(reason), count)
+                            (row["Run"], cell.evidence.metric_name, str(reason), count)
                         )
             if scalar and not isinstance(scalar, RetainedBalanceResult):
                 for reason, count in scalar.accounting.model_dump().items():
                     if count and reason != "included":
-                        data.exclusions.append(
-                            (member.name, label, reason.replace("_", " "), count)
-                        )
+                        data.exclusions.append((row["Run"], label, reason.replace("_", " "), count))
