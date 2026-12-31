@@ -14,6 +14,7 @@ import json
 import re
 from copy import deepcopy
 from pathlib import Path
+from statistics import fmean
 
 import pytest
 
@@ -79,6 +80,10 @@ def _assert_published(response):
         ],
     } == PUBLISHED
     assert {term["denominator_df"] for term in fit["terms"]} == {residual["df"]}
+    # The printed means round to two decimals; the readings give them exactly.
+    assert [cell["estimate"] for cell in fit["cells"]] == pytest.approx(
+        [fmean(cell["readings"]) for cell in BATTERY_LIFE["design"]["cells"]]
+    )
     assert [cell["units"] for cell in fit["cells"]] == [
         len(cell["readings"]) for cell in BATTERY_LIFE["design"]["cells"]
     ]

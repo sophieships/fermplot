@@ -6,7 +6,7 @@ import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 import { openStudyResults, serveStudyResults } from './study-results-harness';
 
 interface PublishedExample {
-  design: { cells: { levels: string[]; readings: number[] }[] };
+  design: { factors: string[]; cells: { levels: string[]; readings: number[] }[] };
   published: {
     terms: { factors: string[]; df: number; f_statistic: string; p_value: string }[];
     residual: { sum_of_squares: string; df: number; standard_deviation: string };
@@ -30,9 +30,12 @@ function expectPrinted(text: string, book: string) {
   expect(Number(text).toPrecision(figures)).toBe(Number(book).toPrecision(figures));
 }
 
-/** Reads each body row of a table as its text under each column heading. */
+/** Reads each body row of a table as its text under each heading that a reader can see. */
 function readTable(table: HTMLElement) {
-  const [headings, ...rows] = within(table)
+  const headings = within(table)
+    .getAllByRole('columnheader')
+    .map((heading) => heading.textContent);
+  const [, ...rows] = within(table)
     .getAllByRole<HTMLTableRowElement>('row')
     .map((row) => [...row.cells].map((cell) => cell.textContent));
   return rows.map((row) => Object.fromEntries(headings.map((name, index) => [name, row[index]])));
@@ -60,7 +63,7 @@ it('shows the published results of the battery life experiment', async () => {
   const cells = readTable(panel.getByRole('table', { name: 'Cell means' }));
   expect(cells).toHaveLength(published.cell_means.length);
   for (const [index, { levels, mean }] of published.cell_means.entries()) {
-    expect(Object.values(cells[index]).slice(0, levels.length)).toEqual(levels);
+    expect(design.factors.map((factor) => cells[index][factor])).toEqual(levels);
     expect(cells[index].Units).toBe(String(design.cells[index].readings.length));
     const [value, unit] = cells[index].Mean.split(' ');
     expectPrinted(value, mean);
