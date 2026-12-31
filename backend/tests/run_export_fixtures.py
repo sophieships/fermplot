@@ -25,7 +25,7 @@ from app.models.domain import (
     Workspace,
 )
 from app.schemas.auth import Principal
-from app.services.acquisitions import ensure_source_segment
+from app.services.acquisitions import CoordinateFrame, ensure_source_segment
 from app.services.measurement_channels import write_generation_channels
 from app.services.run_export import iter_run_bundle
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -105,6 +105,7 @@ class ExportRun:
         code: str = "od_600",
         unit: str = "AU",
         column: str | None = None,
+        coordinate_frame: CoordinateFrame = "absolute_utc",
         display: str | None = None,
         quality: str = "good",
         reason: str | None = None,
@@ -123,7 +124,7 @@ class ExportRun:
             source,
             channel_key=column,
             channel_kind="parser_column",
-            coordinate_frame="absolute_utc",
+            coordinate_frame=coordinate_frame,
             acquisition_id=joins.acquisition_id if joins else None,
             declared_native_origin=(
                 self.db.get_one(Acquisition, joins.acquisition_id).native_origin if joins else None

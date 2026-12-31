@@ -25,6 +25,8 @@ _Avoid_.
 
 - **Run:** one fermentation in one vessel, belonging to one workspace and zero or one home
   experiment. _Avoid_: experiment, batch, trial.
+- **Seed train:** runs connected by inoculations. A seed source is the run, vial, or cell
+  bank that directly inoculated another run. Each vessel keeps its own clock.
 - **Organism / Strain:** cultured species keyed by NCBI Taxonomy ID; free-text strain
   (e.g., `CHO-K1`) requires an organism first.
 - **Operation mode:** bioreactor regime (`batch`, `fed_batch`, `continuous`, `perfusion`).

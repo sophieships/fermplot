@@ -1,7 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { type ApiFetchStub, inTurn, type RecordedRequest, refusal } from '@/__tests__/fetch-stub';
+import {
+  type ApiFetchStub,
+  deferredReply,
+  inTurn,
+  type RecordedRequest,
+  refusal,
+} from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets } from '@/__tests__/fixtures/run';
 import { preloadRunsTable } from '@/features/runs/__tests__/runs-table-preload';
@@ -207,6 +213,7 @@ describe('runs filter builder', () => {
     expect(options.map((option) => option.textContent)).toEqual([
       'Status',
       'Experiment',
+      'Seed source',
       'Started',
       'Flagged points',
       'Program',
@@ -218,6 +225,64 @@ describe('runs filter builder', () => {
       'Campaign',
       'Tag',
     ]);
+  });
+
+  it('retains a readable seed label when other filters hide all matches', async () => {
+    const api = serve();
+    api.on('get', FACETS, ({ query }) =>
+      query.has('seed_source')
+        ? emptyFacets
+        : {
+            total: 1,
+            facets: {
+              ...emptyRunFacets,
+              seed_source: {
+                buckets: [
+                  {
+                    label: 'Flask A · 11111111',
+                    value: '11111111-2222-4333-8444-555555555555',
+                    count: 1,
+                  },
+                ],
+                missing_count: 0,
+              },
+            },
+          }
+    );
+    await renderRuns('seed_source=11111111-2222-4333-8444-555555555555&site=missing');
+    await waitFor(() =>
+      expect(screen.getByTestId('filter-chip-seed-source')).toHaveTextContent('Flask A · 11111111')
+    );
+  });
+
+  it.each([
+    ['Unknown source', emptyFacets],
+    ['Source unavailable', refusal(403, 'Denied')],
+  ] as const)('distinguishes a pending seed lookup from %s', async (label, answer) => {
+    const lookup = deferredReply<typeof emptyFacets>();
+    const api = serve();
+    api.on('get', FACETS, ({ query }) => (query.has('seed_source') ? emptyFacets : lookup.promise));
+    await renderRuns('seed_source=11111111-2222-4333-8444-555555555555');
+    const chip = await screen.findByTestId('filter-chip-seed-source');
+    expect(chip).toHaveTextContent('Loading source…');
+    lookup.resolve(answer);
+    await waitFor(() => expect(chip).toHaveTextContent(label));
+    if (answer instanceof Response) {
+      api.on('get', FACETS, {
+        total: 1,
+        facets: {
+          ...emptyRunFacets,
+          seed_source: {
+            buckets: [
+              { label: 'Seed vessel', value: '11111111-2222-4333-8444-555555555555', count: 1 },
+            ],
+            missing_count: 0,
+          },
+        },
+      });
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(chip).toHaveTextContent('Seed vessel'));
+    }
   });
 
   it('offers the populated scale buckets and filters by the chosen one', async () => {

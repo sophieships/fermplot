@@ -50,7 +50,8 @@ from app.services.csv_safety import (
     FORMULA_TRIGGERS,
     SafeCsvWriter,
 )
-from app.services.run_detail import run_detail_read
+from app.services.notes import export_notes
+from app.services.run_detail import export_run_detail
 from app.services.run_export_sources import (
     Source,
     SourceSelection,
@@ -321,11 +322,12 @@ def _iter_members(
         yield from _drain(buffer)
 
         if "metadata" in include:
-            _write_json(
-                archive,
-                "run.json",
-                run_detail_read(db, actor, run).model_dump(mode="json", by_alias=True),
-            )
+            detail = export_run_detail(db, actor, run).model_dump(mode="json", by_alias=True)
+            if actor.delegated is None and (
+                notes := list(export_notes(db, run.workspace_id, run.id))
+            ):
+                detail["notes"] = notes
+            _write_json(archive, "run.json", detail)
             yield from _write_json_array(
                 archive,
                 buffer,
@@ -639,6 +641,11 @@ def _assay_projection() -> ColumnElement[bool]:
 
 
 def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
+    for _, _, row in assay_export_rows(db, run):
+        yield row
+
+
+def assay_export_rows(db: Session, run: Run) -> Iterator[tuple[UUID, int | None, tuple[Any, ...]]]:
     catalog = scientific_catalog_fingerprint(db)
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
@@ -685,7 +692,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
                 catalog_fingerprint=catalog,
                 view=view,
             )
-        yield (
+        row = (
             sample.sample_code,
             sample.sample_time_hours,
             sample.sample_ts_utc,
@@ -711,6 +718,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             if result.value_json is not None
             else None,
         )
+        yield sample.id, result.repeat_ordinal, row
 
 
 def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:

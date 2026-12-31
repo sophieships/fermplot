@@ -5739,36 +5739,6 @@
     ],
     "tests/test_run_discovery.py": [
       {
-        "rule": "invalid-argument-type",
-        "startColumn": 31,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 31,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 31,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 31,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 31,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
         "rule": "no-matching-overload",
         "startColumn": 33,
         "endColumn": 68,

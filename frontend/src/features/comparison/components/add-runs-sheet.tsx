@@ -3,9 +3,7 @@ import { useQueries } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
-import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -30,7 +28,6 @@ import type { RunListItem } from '@/lib/api/endpoints/runs';
 import type { components } from '@/lib/api/generated/openapi';
 import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
-import { formatDuration } from '@/lib/run-utils';
 import { RUN_STATUS_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import {
@@ -41,6 +38,7 @@ import {
 } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CohortTreatment } from '../lib/compare-treatments';
+import { ResultRow, ResultsSkeleton } from './add-runs-results';
 import type { CohortRun } from './cohort-strip';
 import { EmptyRunLibrary } from './compare-states';
 
@@ -51,12 +49,19 @@ const UNGROUPED = 'No experiment';
 
 interface FilterState {
   status: RunListItem['status'] | typeof ANY;
+  seedSource: string;
   program: string;
   site: string;
   experiment: string;
 }
 
-const NO_FILTERS: FilterState = { status: ANY, program: ANY, site: ANY, experiment: ANY };
+const NO_FILTERS: FilterState = {
+  status: ANY,
+  seedSource: ANY,
+  program: ANY,
+  site: ANY,
+  experiment: ANY,
+};
 
 interface ExperimentGroup {
   key: string | null;
@@ -98,6 +103,7 @@ export function AddRunsSheet({
   const query = useMemo(
     () => ({
       ...(filters.status === ANY ? {} : { status: [filters.status] }),
+      ...(filters.seedSource === ANY ? {} : { seed_source: filters.seedSource }),
       ...(filters.site === ANY ? {} : { site: filters.site }),
       ...(filters.program === ANY ? {} : { program: filters.program }),
       ...(filters.experiment === ANY ? {} : { experiment_id: filters.experiment }),
@@ -270,6 +276,12 @@ export function AddRunsSheet({
                 value,
                 label: meta.label,
               }))}
+            />
+            <FilterSelect
+              label="Seed source"
+              value={filters.seedSource}
+              onChange={(value) => changeFilter('seedSource', value)}
+              options={facets.seedSource}
             />
             <FilterSelect
               label="Program"
@@ -481,69 +493,5 @@ function FilterSelect({
         ))}
       </SelectContent>
     </Select>
-  );
-}
-
-function ResultRow({
-  run,
-  factorValues,
-  checked,
-  atCap,
-  disabled,
-  onToggle,
-  onSwapIn,
-}: {
-  run: RunListItem;
-  factorValues?: string;
-  checked: boolean;
-  atCap: boolean;
-  disabled: boolean;
-  onToggle: (checked: boolean) => void;
-  onSwapIn: () => void;
-}) {
-  const duration = formatDuration(run.duration_hours ?? undefined);
-  const full = atCap && !checked;
-  return (
-    <label
-      className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"
-      data-testid="run-result-row"
-    >
-      <Checkbox
-        className="shrink-0"
-        aria-label={run.name}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={(next) => (full ? onSwapIn() : onToggle(next === true))}
-      />
-      <span className="flex min-w-0 flex-1 flex-col gap-px overflow-hidden">
-        <span className="truncate text-sm font-medium">{run.name}</span>
-        <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
-          <span className="truncate">
-            {[run.program, run.site].filter(Boolean).join(' · ') || 'No program'}
-          </span>
-          {duration !== '--' && <span className="shrink-0 tabular-nums">· {duration}</span>}
-        </span>
-        {factorValues && (
-          <span className="wrap-break-word text-xs text-muted-foreground">{factorValues}</span>
-        )}
-      </span>
-      <StatusBadge status={run.status} className="shrink-0" />
-    </label>
-  );
-}
-
-function ResultsSkeleton() {
-  return (
-    <div aria-hidden="true" data-testid="add-runs-skeleton">
-      {[0, 1, 2, 3, 4].map((row) => (
-        <div key={row} className="flex min-h-[50px] items-center gap-2.5 border-b border-border/70">
-          <span className="size-4 shrink-0 rounded bg-muted" />
-          <span className="flex flex-1 flex-col gap-1.5">
-            <span className="block h-[11px] w-40 rounded bg-muted" />
-            <span className="block h-[9px] w-28 rounded bg-muted" />
-          </span>
-        </div>
-      ))}
-    </div>
   );
 }
