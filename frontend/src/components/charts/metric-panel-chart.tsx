@@ -10,7 +10,7 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NotePins } from '@/components/notes/note-pins';
 import {
   DropdownMenu,
@@ -252,10 +252,17 @@ export function MetricPanel({
     trackCursor(event);
   }
 
+  const plotRef = useRef<HTMLDivElement>(null);
   const inspecting = cursorHours !== null && !!onInspect;
-  useEffect(() => {
-    if (!inspecting) return;
-    const clear = () => cursorRef.current?.(null);
+  useLayoutEffect(() => {
+    const plot = plotRef.current;
+    if (!inspecting || !plot) return;
+    // Focus can scroll the plot into view before Home, then deliver the scroll event afterward.
+    const anchor = plot.getBoundingClientRect();
+    const clear = () => {
+      const box = plot.getBoundingClientRect();
+      if (box.left !== anchor.left || box.top !== anchor.top) cursorRef.current?.(null);
+    };
     window.addEventListener('scroll', clear, true);
     return () => window.removeEventListener('scroll', clear, true);
   }, [inspecting]);
@@ -411,6 +418,7 @@ export function MetricPanel({
         )}
         <div
           className="mt-1 focus-visible:ring-2 focus-visible:ring-ring"
+          ref={plotRef}
           role="img"
           tabIndex={onInspect ? 0 : undefined}
           aria-describedby={onInspect ? controlsId : undefined}

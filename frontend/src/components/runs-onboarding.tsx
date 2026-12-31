@@ -1,6 +1,5 @@
 import { IconChartLine, IconUpload } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,6 +16,7 @@ import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
+import { toast } from '@/lib/toast';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 
