@@ -17,9 +17,10 @@ export function limitedCandidate(
   limit: Pick<Candidate['limits'][number], 'lower' | 'upper' | 'verdict'>
 ): Candidate {
   const prediction = { ...intervals, support, runs: 1 as const, block: null };
+  const wide: [number, number] = [4, 6];
   return {
     ...setting,
-    prediction,
+    prediction: { ...prediction, estimate: 5, confidence: wide, prediction: wide, one_sided: wide },
     limits: [
       {
         response_id: '381737ce-0f38-4152-9bd9-7ce83fd316d7',

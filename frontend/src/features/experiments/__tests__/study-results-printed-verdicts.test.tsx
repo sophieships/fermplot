@@ -228,6 +228,14 @@ it.each<EquivalenceCase>([
     ['-0.0758', '-0.121544', '-0.03006', '0.05002', 'Not shown equivalent'],
   ],
   [
+    'around an estimate just clear of no change',
+    'log',
+    [0.8, 1.25],
+    [1.00003, 0.97, 1.031, 0.0021],
+    'equivalent',
+    ['1.00003', '0.97', '1.031', '0.0021', 'Equivalent'],
+  ],
+  [
     'whose log leaves a ratio margin at its upper end',
     'log',
     [0.5, 2.76],

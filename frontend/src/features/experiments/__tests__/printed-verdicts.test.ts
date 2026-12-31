@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
 import { comparisonFormatter } from '@/lib/format-measurement';
-import { limitText } from '../components/results-effects-candidate';
+import { boundsText, limitText } from '../components/results-effects-candidate';
 import { verdict as equivalenceVerdict } from '../components/results-effects-equivalence';
 import { formatPValue } from '../lib/effects-display';
 import {
@@ -63,11 +63,7 @@ it.each<
     const format = comparisonFormatter(
       predictionComparisons({ prediction: limit.prediction, limit })
     );
-    expect([
-      format(estimate),
-      bounds.map((bound) => format(bound)).join(' to '),
-      limitText(limit),
-    ]).toEqual(texts);
+    expect([format(estimate), boundsText(bounds, null, format), limitText(limit)]).toEqual(texts);
   }
 );
 
@@ -99,14 +95,6 @@ it.each<EquivalenceCase>([
     [0.49996, 0.31996, 0.67996, 0.4999],
     'not_shown_equivalent',
     ['0.49996', '0.32', '0.68', '0.4999', 'Not shown equivalent'],
-  ],
-  [
-    'around an estimate just clear of no change',
-    'log',
-    [0.8, 1.25],
-    [1.00003, 0.97, 1.031, 0.0021],
-    'equivalent',
-    ['1.00003', '0.97', '1.031', '0.0021', 'Equivalent'],
   ],
   [
     'just clear of no change within a ratio margin',
