@@ -1,4 +1,4 @@
-story = "We ran E. coli in R03 (V01), started feeding at about 8 h and induced with IPTG just before 12 h. Our German reader has already applied the dilution factors."
+story = "We ran E. coli in R03 (V01), started feeding at about 8 h and induced with IPTG just before 12 h. Our German reader has already applied the dilution factors. The OD600 readings are in absorbance units (AU)."
 job = "To help assess the inoculum, give me the apparent growth rate from the two corrected OD600 readings at 2 and 6 h, using natural logs, in 1/h."
 seed = 3101
 model = "ecoli_recombinant"
@@ -6,7 +6,7 @@ scale_l = 2
 duration_h = 24
 feed_start_h = 8
 sample_jobs = [
-  { metric = "Pre-feed growth rate", method = "log_slope", inputs = ["OD 600"], window_h = [2, 6], unit = "1/h", tolerance = 0.0002 },
+  { metric = "Pre-feed growth rate", method = "log_slope", inputs = ["OD 600 (AU)"], window_h = [2, 6], unit = "1/h", tolerance = 0.0002 },
 ]
 left_out = [{ file = "OD-Korrektur.csv", at = "C2:C15", reason = "dilution already applied" }]
 
@@ -18,7 +18,7 @@ columns = ["Temperature (C)", "DO (%)", "pH", "Feed Delivered (kg)"]
 [files."OD-Korrektur.csv"]
 kind = "offline"
 style = "od"
-columns = ["OD 600"]
+columns = ["OD 600 (AU)"]
 
 [metrics]
 "OD 600" = "od_600"
