@@ -30,6 +30,7 @@ from app.models.domain import (
 )
 from app.schemas.runs import RunComparisonRequest
 from app.services import series_queries
+from app.services.run_comparison import ComparisonRevisionMismatch
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import create_assay_result
 from app.services.scientific_catalog import (
@@ -508,14 +509,19 @@ def test_comparison_pins_inputs_and_has_a_deterministic_fingerprint(guarded_data
             side_effect=AssertionError("A mismatched comparison must not read scientific rows")
         )
         monkeypatch.setattr(series_queries, "read_channel_series", selector)
-        with scientific_read_session(engine) as reader, pytest.raises(HTTPException) as mismatch:
+        with (
+            scientific_read_session(engine) as reader,
+            pytest.raises(ComparisonRevisionMismatch) as mismatch,
+        ):
             runs_endpoint.compare_runs(
                 request=MagicMock(spec=Request), comparison=request, actor=actor, db=reader
             )
-        assert mismatch.value.status_code == 409
-        assert mismatch.value.detail["current_revisions"] == [
-            {"run_id": str(run_id), "data_revision": "1"}
-        ]
+        assert mismatch.value.status == 409
+        assert mismatch.value.detail == {
+            "code": "comparison_revision_mismatch",
+            "current_revisions": [{"run_id": str(run_id), "data_revision": "1"}],
+            "current_catalog_fingerprint": catalog,
+        }
         selector.assert_not_called()
     finally:
         engine.dispose()

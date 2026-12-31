@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints.runs import (
-    _run_summary_from_model,
     list_run_facets,
     list_runs,
 )
@@ -30,6 +29,7 @@ from app.main import app
 from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
+from app.services.run_comparison import run_summary_from_model
 from app.services.run_discovery import RunDiscoveryFilters, apply_run_discovery_filters
 from tests.database_synchronization import _count_statements
 from tests.factories.run_discovery import create_run_discovery_fixture
@@ -187,7 +187,7 @@ def test_discovery_rejects_non_finite_scale_bounds(bound: float):
 
 
 def test_model_summary_treats_malformed_discovery_values_as_missing():
-    summary = _run_summary_from_model(
+    summary = run_summary_from_model(
         Run(
             id=uuid4(),
             workspace_id=uuid4(),
