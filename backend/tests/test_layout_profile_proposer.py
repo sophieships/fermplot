@@ -141,15 +141,17 @@ def test_a_restarting_clock_offers_each_series_of_the_column_that_explains_it() 
     assert drafted == profile(find, [HOURS, SERIES_KEY, value()], series="V2")
 
 
-def test_a_clock_only_two_columns_explain_offers_the_pair_unreadable() -> None:
-    """A composite key is shown with the restarts it explains, and refused as an answer."""
-    question = propose(NESTED).questions[0]
-    offered = {option.id: option.explains for option in question.options}
-
-    refusal = _refusal(NESTED, {question.id: "2+1"})
-
-    assert (question.kind, offered["2+1"], offered["2"], offered["1"]) == ("series", 3, 3, 1)
-    assert refusal.code == "layout_answer_unreadable"
+def test_a_site_and_a_vessel_together_separate_the_restarts() -> None:
+    draft = propose(NESTED)
+    (question,) = draft.questions
+    assert [o.label for o in question.options] == [
+        "Site + Vessel = A · 1",
+        "Site + Vessel = A · 2",
+        "Site + Vessel = B · 1",
+        "Site + Vessel = B · 2",
+    ]
+    result = execute(NESTED, answer(draft, {question.id: "group2"}), timezone=None)
+    assert [r["row_index"] for r in result["raw_records"]] == [5, 6]
 
 
 def test_late_fraction_rules_out_grouping_beyond_the_displayed_evidence() -> None:

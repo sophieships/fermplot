@@ -4,7 +4,13 @@ import csv
 import io
 
 from app.core.layout_profile.across import time_row
-from app.core.layout_profile.column_names import SAMPLE_NAME, UNIT_NAME, VESSEL_NAME
+from app.core.layout_profile.column_names import (
+    SAMPLE_NAME,
+    UNIT_NAME,
+    VESSEL_NAME,
+    metadata,
+    summary,
+)
 from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.sections import looks_valued, title_key
 from app.core.layout_profile.units import marks_units_row
@@ -14,8 +20,11 @@ from app.core.layout_profile.vessels import vessel_label
 def needs_layout_review(header: list[str], text: str) -> bool:
     """Check the bounded upload sample before preselecting the plain time-series reader."""
     names = [cell.strip() for cell in header]
-    if any(
-        VESSEL_NAME.fullmatch(name) or SAMPLE_NAME.fullmatch(name) or UNIT_NAME.fullmatch(name)
+    if summary(names) or any(
+        metadata(name)
+        or VESSEL_NAME.fullmatch(name)
+        or SAMPLE_NAME.fullmatch(name)
+        or UNIT_NAME.fullmatch(name)
         for name in names
     ):
         return True

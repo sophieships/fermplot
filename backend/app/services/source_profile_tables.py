@@ -63,7 +63,7 @@ def unreviewed_block(layout: LayoutProfile, selected: set[str]) -> bool:
 
 def requires_series_review(layout: LayoutProfile) -> bool:
     """Return whether a different file needs its own approved column assignments."""
-    if layout.header.unnamed or layout.quality is not None:
+    if layout.positional():
         return True
     headers = layout.read_header()
     if _repeated_measurements(layout, headers):

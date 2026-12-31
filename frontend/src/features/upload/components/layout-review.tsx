@@ -260,7 +260,11 @@ export function LayoutReview({
             answers={review.answers}
             onAnswer={(key, id) => {
               const target = question.options.find((option) => option.id === id)?.table;
-              if (target && id === 'down')
+              if (
+                target &&
+                (id === 'down' ||
+                  (id.startsWith('rows') && target.header_row !== inspection.data?.header_row))
+              )
                 review.choose({ sheet: target.sheet ?? null, headerRow: target.header_row });
               else review.answer(key, id);
             }}

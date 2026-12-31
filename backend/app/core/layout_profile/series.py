@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import combinations
 
 from app.core.layout_profile.cells import is_missing, moment, read_time
 from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding
+from app.core.layout_profile.joint_keys import combined
 from app.core.layout_profile.proposal import Cell, Option, Question
 
 MAX_CANDIDATES = 12
-MAX_PAIRED = 6
+_GROUP = re.compile(r"^(?:site|block|strain|replicate)(?:[ _-]?(?:id|no|number))?$", re.I)
 EVIDENCE_BREAKS = 5
 _NO_MARKERS: frozenset[str] = frozenset()
 
@@ -84,18 +85,24 @@ def series_question(
     header: Sequence[str],
     labels: Collection[int],
 ) -> Question | None:
-    """Return the series question a file's clock breaks raise, or None when they raise none.
-
-    A restart always raises it, and so does a ``labels`` column whose few values change.
-    Repeated times raise it only when a candidate column splits the clocks into series
-    without a break; otherwise they are read as written. Each option names a key column
-    and the series it selects; keys grammar 1 cannot express, a column that splits only
-    some breaks or a pair of columns, are offered without fields, with the number of
-    breaks each explains.
-    """
+    """Ask about named groups, clock restarts and repeated times separated by a key."""
     sequences = _sequences(rows, clocks, decimal, tag)
     breaks = _breaks(sequences, rows, lambda _: None)
     restart = any(b.restart for b in breaks)
+    identifiers = [
+        i for i, h in enumerate(header) if VESSEL_NAME.fullmatch(h) or _GROUP.fullmatch(h)
+    ]
+    group = [i for i in identifiers if len({r[i] for r in rows.values()}) > 1] or identifiers[:1]
+    if (
+        group
+        and (restart or len(group) > 1)
+        and all(r[i].strip() for r in rows.values() for i in group)
+    ):
+        local = _breaks(sequences, rows, lambda r: tuple(r[c].strip() for c in group))
+        starts = sorted({b.row for b in local if b.restart})
+        zero = {i for readings in sequences.values() for i, t, _ in readings if t == 0}
+        if zero.issuperset(starts) and (starts or (len(group) > 1 and not local)):
+            return combined(rows, header, group, starts)
     distinct = {c: list(dict.fromkeys(rows[i][c].strip() for i in rows)) for c in candidates}
     named = {
         c
@@ -139,10 +146,6 @@ def series_question(
             }
             options.append(Option(f"{c}:{key}", f"{header[c]} = {key}", sets, explained))
     if not viable:
-        paired = [pair for pair in combinations(pool[:MAX_PAIRED], 2) if clean(pair)]
-        for a, b in paired:
-            explained = _explains(breaks, rows, [a, b])
-            options.append(Option(f"{a}+{b}", f"{header[a]} + {header[b]}", {}, explained))
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, _explains(breaks, rows, [c])))
     options.append(

@@ -94,7 +94,15 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
     groups = {}
     for position, role in values.items():
         groups.setdefault(f"Column {role['time_column'] + 1}", []).append(position)
-    if len({tuple(names[p] for p in positions) for positions in groups.values()}) == 1:
+    blank = {
+        p for p, h in enumerate(names) if not h and not any(t.strip() for _, t in sheet.cells(p))
+    }
+    ordered = sorted(clocks)
+    separate = all(
+        any(left < p < right for p in blank)
+        for left, right in zip(ordered, ordered[1:], strict=False)
+    )
+    if separate or len({tuple(names[p] for p in positions) for positions in groups.values()}) == 1:
         return _offer(draft, sheet, values, groups)
     return draft
 

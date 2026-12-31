@@ -8,6 +8,7 @@ from datetime import date
 from typing import Any, get_args
 
 from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, read_time, read_value
+from app.core.layout_profile.column_names import INSTRUMENT
 from app.core.layout_profile.columns import (
     Elapsed,
     ElapsedHms,
@@ -183,7 +184,7 @@ def type_time(
         decimal: The file's decimal separator.
         unit_cell: Its units-row cell, when the file has a units row.
     """
-    if not cells:
+    if not cells or INSTRUMENT.search(header):
         return None
     shown = tuple(Cell(index + 1, position, text) for index, text in cells[:EVIDENCE_CELLS])
     for form in _FORMATS:
@@ -200,6 +201,11 @@ def type_time(
     )
     stamped = STAMP_NAME.search(header) is not None
     if all(is_number(text, decimal) for _, text in cells):
+        if not named and not stamped and position == 0 and header_unit(header) in {"h", "d", "min"}:
+            numbers = [read_value(text, decimal) for _, text in cells]
+            named = bool(
+                len(numbers) > 1 and numbers[0] < numbers[-1] and numbers == sorted(numbers)
+            )
         if named and not stamped:
             return _elapsed(header, unit_cell, cells, decimal, shown)
         return _encodings(cells, decimal, shown) if stamped else None

@@ -28,7 +28,14 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
-from app.core.layout_profile.sections import Section, looks_valued, named_header, sections
+from app.core.layout_profile.sections import (
+    STAMP_NAME,
+    TIME_NAME,
+    Section,
+    looks_valued,
+    named_header,
+    sections,
+)
 from app.core.layout_profile.units import marks_units_row
 from app.core.layout_profile.workbook_cells import shown
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
@@ -77,6 +84,8 @@ class Sheet:
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
     calendar: int | None = None
+    end_row: int | None = None
+    tables: tuple[tuple[int, int], ...] = ()
 
     records: UnreadRows | None = None
     omitted: tuple[tuple[int, str], ...] = ()
@@ -113,6 +122,19 @@ def _decoded(data: bytes) -> tuple[Encoding, str]:
 
 def _delimiter(lines: list[str]) -> tuple[Delimiter, int]:
     sample = [line for line in lines[:SAMPLE_LINES] if line.strip()]
+    if len(lines) > SAMPLE_LINES and not any(
+        TIME_NAME.search(s) or STAMP_NAME.search(s) for s in sample
+    ):
+        start = next(
+            (
+                i
+                for i in range(SAMPLE_LINES, len(lines))
+                if TIME_NAME.search(lines[i]) or STAMP_NAME.search(lines[i])
+            ),
+            None,
+        )
+        if start is not None:
+            sample = lines[start : start + SAMPLE_LINES]
     best: tuple[int, int, Delimiter] | None = None
     for name, char in DELIMITERS.items():
         widths = Counter(len(loose_cells(line, char)) for line in sample)
@@ -273,6 +295,21 @@ def _unnamed(
     return Sheet(container, -1, unnamed_header(width), None, rows)
 
 
+def _tables(lines: list[str], char: str) -> tuple[tuple[int, int], ...]:
+    tops = []
+    previous_blank = True
+    for i, line in enumerate(lines[:-1]):
+        row = loose_cells(line, char)
+        if (not tops or previous_blank) and named_header(row) and not _data_like(row):
+            below = loose_cells(lines[i + 1], char)
+            if len(row) == len(below) and _data_like(below):
+                tops.append(i)
+        previous_blank = not any(s.strip() for s in row)
+    if len(tops) < 2 or len({lines[i].strip() for i in tops}) != len(tops):
+        return ()
+    return tuple(zip(tops, [*(i - 1 for i in tops[1:]), len(lines)], strict=True))
+
+
 def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
 
@@ -295,6 +332,10 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     across = _across(lines, char, container, width) if header_row is None else None
     if across is not None:
         return across
+    tables = _tables(lines, char)
+    choices = tables if header_row is None else ()
+    if tables and header_row is None:
+        header_row = tables[0][0] + 1
     if header_row is None:
         unnamed = _unnamed(lines, char, width, container)
         if unnamed is not None:
@@ -314,7 +355,8 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     parts = sections(matches, len(lines), trimmed, units_index is not None)
     if parts:
         header_index = parts[0].header
-    rows = data_rows(lines, header_index, char, width, parts[0].end if parts else None)
+    end = dict(tables).get(header_index)
+    rows = data_rows(lines, header_index, char, width, parts[0].end if parts else end)
     header = tuple(cell.strip() for cell in next(rows)[1] or ())
     units = None
     if units_index is not None:
@@ -323,4 +365,14 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     axis = any(
         loose_cells(line, char)[:2] == ["X_Dimension", "Time"] for line in lines[:header_index]
     )
-    return Sheet(container, header_index, header, units, body, sections=parts, time_axis=axis)
+    return Sheet(
+        container,
+        header_index,
+        header,
+        units,
+        body,
+        sections=parts,
+        time_axis=axis,
+        end_row=end,
+        tables=choices,
+    )

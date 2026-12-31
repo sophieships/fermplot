@@ -16,10 +16,11 @@ from app.core.layout_profile.cells import (
     is_missing,
     moment,
 )
-from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
+from app.core.layout_profile.columns import SeriesKeyColumn, TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
+from app.core.layout_profile.joint_keys import Keys
 from app.core.layout_profile.refusal import (
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
@@ -73,6 +74,14 @@ class _Execution:
         self.values = [index for index in profile.positions("value") if index not in unread]
         self.identifier_positions = profile.positions("identifier")
         self.key_position = next(iter(profile.positions("series_key")), None)
+        self.keys = next(
+            (
+                Keys(c)
+                for c in profile.columns
+                if isinstance(c, SeriesKeyColumn) and (c.parts or c.restarts)
+            ),
+            None,
+        )
         self.tag_position = next(iter(profile.positions("tag")), None)
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
@@ -136,7 +145,7 @@ class _Execution:
         self.unread.require_texts()
 
     def series_key(self, index: int, cells: Sequence[Cell]) -> str | None:
-        """Return the row's series key, None without one, checking its identifier columns."""
+        """Validate identifiers before filtering series."""
         for position in self.identifier_positions:
             text = cell_text(cells[position])
             if is_missing(text, self.missing):
@@ -165,7 +174,7 @@ class _Execution:
                 text,
                 "series_key",
             )
-        return text.strip()
+        return self.keys.read(index, cells, text.strip()) if self.keys else text.strip()
 
     def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
         key = self.series_key(index, cells)
@@ -446,11 +455,7 @@ class _Execution:
 
 
 def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
-    """Return the table the profile's container finds in the file.
-
-    Raises:
-        LayoutRefusal: When the container's rules refuse the file.
-    """
+    """Read the selected table, preserving physical cell addresses."""
     if profile.header.across is not None:
         return read_across(data, profile)
     container = profile.container
@@ -468,16 +473,7 @@ def execute(
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
 ) -> ParseResult:
-    """Read all raw records or refuse the file, naming the rule and the cell.
-
-    Args:
-        data: File bytes.
-        profile: Validated layout.
-        timezone: IANA zone for naive timestamps.
-        origin_ts_utc: Run origin, if known.
-        origin_kind: Whether the origin was declared or derived.
-        max_records: Maximum readings before refusal.
-    """
+    """Read the profile at its declared origin, retaining the source of each value."""
     try:
         execution = _Execution(profile, read_file(data, profile), timezone, max_records)
         execution.run()

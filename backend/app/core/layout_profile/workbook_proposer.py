@@ -228,6 +228,13 @@ def _drafted(
         if repeats:
             candidate = cells.chosen(repeats[0].header)
     table = _read(cells, chosen.name, candidate, parts.facts)
+    if not repeats and any(
+        other.timed
+        and other.header_row > candidate.last_row + 1
+        and not cells.filled(other.header_row - 1)
+        for other in chosen.candidates
+    ):
+        table = replace(table, end_row=candidate.last_row + 1, trailing=(), stray=frozenset())
     if repeats:
         body = tuple((row, values) for row, values in table.rows if row < repeats[0].end)
         table = replace(table, rows=body, sections=repeats, trailing=())

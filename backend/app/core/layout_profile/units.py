@@ -20,7 +20,7 @@ TIME_UNITS: dict[str, ElapsedUnit] = {
     **dict.fromkeys(("d", "day", "days"), "d"),
 }
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")
-_WORD = re.compile(r"[A-Za-z]{2,}")
+_WORD = re.compile(r"[A-Za-z]{2,}|(?<![a-zA-Z/])(?:h|d)(?![a-zA-Z])")
 UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
 
 

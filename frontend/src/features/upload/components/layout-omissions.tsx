@@ -20,6 +20,12 @@ export function LayoutOmissions({
       ? pairs.flatMap((pair: unknown) => (Array.isArray(pair) ? [pair[1]] : []))
       : []
   );
+  for (const value of Object.values(fields)) {
+    const role = asRecord(value);
+    if (role?.role === 'series_key' && Array.isArray(role.parts)) {
+      for (const part of role.parts) used.add(part);
+    }
+  }
   const utc = fields['header.utc_pair'];
   if (Array.isArray(utc)) used.add(utc[0]);
   const excluded = headers.flatMap((name, position) => {

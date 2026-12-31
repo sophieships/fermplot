@@ -93,6 +93,10 @@ class SheetTable:
         self.header_index, self.left, self.groups = (
             (0, 0, None) if profile.header.unnamed else self._find_header(profile)
         )
+        if (end := profile.header.end_row) is not None:
+            self.sections = SectionRead(
+                self.header_index, min(self.total_rows, end), (), frozenset()
+            )
         for row in range(self.header_index, self.header_index + self.header_rows):
             for position in range(len(self.find)):
                 self._checked(row, position, "header")
@@ -342,11 +346,8 @@ class SheetTable:
     def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[Cell] | None]]:
         """Yield each data row's sheet index with its cells, or None for a blank row.
 
-        A row ``unread_rows`` names yields its cells' text, unchecked, and so does every row
-        at the positions ``unselected`` leaves unread in it, which under a series key depend
-        on the row's key cell, checked first; a key that is a missing marker reads as another
-        series' key. A row holding an error value or a formula with
-        no cached value is not blank, read or not.
+        A skipped row yields unchecked text. Check series keys before values. Uncached
+        formulas and error cells always count as content.
 
         Raises:
             LayoutRefusal: At the first row with content outside the profile's columns, or

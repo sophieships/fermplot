@@ -20,6 +20,12 @@ def time_questions(typings: dict[int, TimeTyping]) -> Iterator[Question]:
         choices = [(p, choice) for p, typing in group.items() for choice in typing.choices]
         options = []
         for option_id in dict.fromkeys(choice.id for _, choice in choices):
+            if (
+                option_id == "unread"
+                and len(typings) == 1
+                and any(c.id == "elapsed_hms" and c.column is not None for _, c in choices)
+            ):
+                continue
             same = [(p, choice) for p, choice in choices if choice.id == option_id]
             sets = {f"columns.{p}": c.column for p, c in same if c.column is not None}
             counts = [c.explains for _, c in same if c.explains is not None]

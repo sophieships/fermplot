@@ -7,6 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from app.core.layout_profile.cells import CellRejected, is_missing, read_time
+from app.core.layout_profile.column_names import SAMPLE_NAME, SAMPLE_TYPE
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.grammar import UNREAD_TEXT_CHARS, UNREAD_TEXTS
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
@@ -205,14 +206,28 @@ def _asked(
     return _question(sheet, untimed, timed, sheet.trailing, unread) if untimed else None
 
 
-_REJECTED = re.compile(r"^(?:rejected|invalid|rejet[ée]e?|verworfen|ungültig)\b", re.I)
+_REJECTED = re.compile(
+    r"^(?:rejected|invalid|rejet[ée]e?|verworfen|ungültig|repeat(?:ed)? injection)\b", re.I
+)
+
+
+_CONTROL = re.compile(
+    r"^(?:blank|standard|control|std|negative control|positive control)(?:[ _-]*\d+)?$", re.I
+)
 
 
 def _rejected(sheet: Sheet) -> Question | None:
     for p, header in enumerate(sheet.header):
-        if header.casefold() not in {"status", "validation", "approval", "freigabe"}:
+        control = bool(SAMPLE_TYPE.fullmatch(header) or SAMPLE_NAME.fullmatch(header))
+        if not control and header.casefold() not in {
+            "status",
+            "validation",
+            "approval",
+            "freigabe",
+        }:
             continue
-        entries = [(i, t.strip()) for i, t in sheet.cells(p) if _REJECTED.match(t.strip())]
+        match = _CONTROL if control else _REJECTED
+        entries = [(i, t.strip()) for i, t in sheet.cells(p) if match.match(t.strip())]
         labels = sorted({t for _, t in entries})
         if (
             not labels
@@ -222,12 +237,17 @@ def _rejected(sheet: Sheet) -> Question | None:
             continue
         options = (
             Option(
-                "reject",
-                f"Leave out {len(entries)} rejected rows",
+                "controls" if control else "reject",
+                f"Leave out {len(entries)} reference rows"
+                if control
+                else f"Leave out {len(entries)} rejected rows",
                 {"unread_rows": {"column": p, "texts": labels}},
             ),
-            Option("keep", "Include the rejected rows", {"unread_rows": None}),
         )
+        if control:
+            options += (
+                Option("keep", "These labels name experimental samples", {"unread_rows": None}),
+            )
         evidence = tuple(Cell(i + 1, p, t) for i, t in entries[:EVIDENCE_ROWS])
         return Question("", "unread_rows", (p,), options, evidence)
     return None

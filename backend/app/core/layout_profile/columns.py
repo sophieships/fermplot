@@ -117,6 +117,11 @@ class SeriesKeyColumn(GrammarModel):
 
     role: Literal["series_key"]
 
+    parts: tuple[Annotated[int, Field(ge=0)], ...] = Field(default=(), exclude_if=lambda v: not v)
+    restarts: tuple[Annotated[int, Field(ge=0)], ...] = Field(
+        default=(), exclude_if=lambda v: not v
+    )
+
 
 class TagColumn(GrammarModel):
     """In a long table, the column that names each row's channel."""

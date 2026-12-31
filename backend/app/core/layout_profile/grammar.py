@@ -13,6 +13,7 @@ from app.core.layout_profile.columns import (
     Column,
     NumberFormat,
     Selection,
+    SeriesKeyColumn,
     TimeColumn,
     ValueColumn,
 )
@@ -60,6 +61,7 @@ class Header(GrammarModel):
 
     unnamed: bool = Field(default=False, exclude_if=lambda v: not v)
     across: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    end_row: int | None = Field(default=None, ge=2, exclude_if=lambda v: v is None)
     utc_pair: tuple[int, int, bool] | None = Field(default=None, exclude_if=lambda v: v is None)
     repeat: bool = Field(default=False, exclude_if=lambda v: not v)
 
@@ -121,11 +123,7 @@ class UnreadRows(GrammarModel):
 
 
 class LayoutProfile(GrammarModel):
-    """A closed, frozen description of one export's layout.
-
-    ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
-    is the position of its time column in that list.
-    """
+    """One role per header cell, with value columns pointing to their clocks."""
 
     grammar_version: int = Field(ge=1, le=1)
     container: Container
@@ -140,6 +138,17 @@ class LayoutProfile(GrammarModel):
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
     target: Literal["timeseries", "samples"]
+
+    def positional(self) -> bool:
+        return (
+            self.header.unnamed
+            or self.header.end_row is not None
+            or self.header.utc_pair is not None
+            or self.quality is not None
+            or any(
+                isinstance(c, SeriesKeyColumn) and bool(c.restarts or c.parts) for c in self.columns
+            )
+        )
 
     def read_block(self) -> ReadBlock | None:
         """Return the block a reading reads: the selected series', else the first by marker."""
@@ -168,14 +177,12 @@ class LayoutProfile(GrammarModel):
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Return unread cells for the supplied series names.
-
-        With value labels, keep each requested value column and its time column readable,
-        including shared time columns. With a series key, still check the key, identifier,
-        and unread-row cells of other rows.
-        """
+        """Keep the series key, identifiers and exclusion labels readable on other rows."""
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
+            column = self.columns[key]
+            if isinstance(column, SeriesKeyColumn) and (column.parts or column.restarts):
+                return Selection()
             checked = {key, *self.positions("identifier")}
             if self.unread_rows is not None:
                 checked.add(self.unread_rows.column)
@@ -264,6 +271,11 @@ class LayoutProfile(GrammarModel):
             column = self.columns[index]
             if isinstance(column, ValueColumn) and column.time_column not in times:
                 raise ValueError(f"value column {index} names column {column.time_column}: no time")
+        for c in self.columns:
+            if isinstance(c, SeriesKeyColumn) and any(
+                i >= len(find) or self.columns[i].role != "unread" for i in c.parts
+            ):
+                raise ValueError("check the other columns of the vessel key")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
         if (
@@ -421,13 +433,7 @@ def parse_profile(text: str | bytes) -> LayoutProfile:
 
 
 def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
-    """Return the profile read for the one series ``select`` names.
-
-    Raises:
-        ValidationError: When the value columns declare labels and none is ``select``,
-            when no read block names ``select``, or when the profile has no series key,
-            series labels or blocks.
-    """
+    """Read just the named series."""
     document = profile.model_dump()
     if profile.blocks and profile.blocks.source == "sheets":
         document["container"]["sheet"] = select
@@ -435,12 +441,7 @@ def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
 
 
 def require_splittable(profile: LayoutProfile) -> None:
-    """Verify that ``profile`` can be split into multiple timeseries.
-
-    Raises:
-        LayoutRefusal: ``layout_profile_invalid`` when ``profile`` does not target
-            timeseries, already selects a series, or defines no series key, labels, or blocks.
-    """
+    """Reject profiles without a usable series key."""
     if profile.target != "timeseries":
         problem = f"A {profile.target} layout_profile is not split into series"
     elif profile.series is not None:

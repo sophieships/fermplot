@@ -9,7 +9,7 @@ from typing import Literal
 from app.core.layout_profile.across import grid_matrix, time_row
 from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import LayoutRefusal
-from app.core.layout_profile.sections import looks_valued
+from app.core.layout_profile.sections import looks_valued, named_header
 from app.core.layout_profile.sniff import (
     DATA_RUN,
     DATA_SHARE,
@@ -23,7 +23,6 @@ from app.core.layout_profile.workbook_headers import combine
 from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
 from app.core.layout_profile.xlsx_parts import SheetKind
 
-HEADER_ROWS_SEARCHED = 60
 TIMED_ROWS = 20
 FEW_ROWS = 40
 HeaderRows = Literal[1, 2]
@@ -215,7 +214,14 @@ class SheetCells:
                 next_header = next(
                     (n for n in range(data[-1] + 1, self.height) if self.filled(n)), None
                 )
-                if next_header is not None and self.grid.rows[next_header] == self.grid.rows[top]:
+                if next_header is not None and (
+                    self.grid.rows[next_header] == self.grid.rows[top]
+                    or (
+                        next_header > data[-1] + 1
+                        and named_header([shown(v) for v in self.grid.rows[next_header]])
+                        and named_header([shown(v) for v in self.grid.rows[top]])
+                    )
+                ):
                     short = False
             if not run or not like[0] or sum(like) < len(run) - (len(run) == DATA_RUN) or short:
                 return None
@@ -268,10 +274,10 @@ class SheetCells:
         return found if len(header) < len(self.filled(below)) else found[::-1]
 
     def candidates(self) -> tuple[Candidate, ...]:
-        """Return each table whose header starts within the sheet's first rows, top down."""
+        """Return the sheet's tables in row order, including those below notes."""
         found: list[Candidate] = []
         row = 0
-        while row < min(HEADER_ROWS_SEARCHED, self.height):
+        while row < self.height:
             block = self._block(row)
             if not block:
                 row += 1
@@ -279,7 +285,7 @@ class SheetCells:
             found.extend(block)
             row = max(candidate.last_row for candidate in block) + 1
         if not any(c.timed for c in found):
-            for top in range(min(HEADER_ROWS_SEARCHED, self.height)):
+            for top in range(self.height):
                 first = self.grid.rows[top]
                 left = time_row(first)
                 if left is None or not all(looks_valued(shown(v)) for v in first[left + 1 :]):
