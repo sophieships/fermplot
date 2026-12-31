@@ -81,6 +81,7 @@ export interface RunsListParams {
   operation_mode?: string;
   campaign?: string;
   seed?: number;
+  seed_source?: string;
   tag?: readonly string[];
   sort?: RunSortField;
   order?: RunSortOrder;
@@ -133,6 +134,13 @@ export interface RunDataParams {
 }
 
 export const runsAPI = {
+  seedTrain: () => openapiRequest('get', '/api/seed-links', {}),
+  editSeedLinks: (runId: string, body: Schemas['SeedLinkChange'], key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/seed-links', {
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      body,
+    }),
+
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     openapiRequest(
       'get',

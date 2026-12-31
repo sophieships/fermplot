@@ -12,6 +12,7 @@ import {
   RequestAccessSchema,
 } from '@/lib/validation/auth.schema';
 import { UuidSchema } from '@/lib/validation/common.schema';
+import { oidcResult } from '../auth-session';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import { parseRequest } from '../parse-request';
@@ -35,7 +36,7 @@ export const authAPI = {
     openapiRequest(
       'get',
       '/api/auth/me',
-      {},
+      oidcResult() === 'linked' ? { params: { query: { include_oidc: true } } } : {},
       {
         ...config,
         workspaceId,

@@ -50,12 +50,19 @@ const UNGROUPED = 'No experiment';
 
 interface FilterState {
   status: RunListItem['status'] | typeof ANY;
+  seedSource: string;
   program: string;
   site: string;
   experiment: string;
 }
 
-const NO_FILTERS: FilterState = { status: ANY, program: ANY, site: ANY, experiment: ANY };
+const NO_FILTERS: FilterState = {
+  status: ANY,
+  seedSource: ANY,
+  program: ANY,
+  site: ANY,
+  experiment: ANY,
+};
 
 interface ExperimentGroup {
   key: string | null;
@@ -97,6 +104,7 @@ export function AddRunsSheet({
   const query = useMemo(
     () => ({
       ...(filters.status === ANY ? {} : { status: [filters.status] }),
+      ...(filters.seedSource === ANY ? {} : { seed_source: filters.seedSource }),
       ...(filters.site === ANY ? {} : { site: filters.site }),
       ...(filters.program === ANY ? {} : { program: filters.program }),
       ...(filters.experiment === ANY ? {} : { experiment_id: filters.experiment }),
@@ -269,6 +277,12 @@ export function AddRunsSheet({
                 value,
                 label: meta.label,
               }))}
+            />
+            <FilterSelect
+              label="Seed source"
+              value={filters.seedSource}
+              onChange={(value) => changeFilter('seedSource', value)}
+              options={facets.seedSource}
             />
             <FilterSelect
               label="Program"

@@ -30,6 +30,7 @@ from sqlalchemy.sql.elements import Case
 from app.core.elapsed import elapsed_hours, project_instant
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.elapsed import elapsed_hours_sql
+from app.db.note_pins import rebase_time_pins
 from app.db.results import affected_rows
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
@@ -37,11 +38,10 @@ from app.models.domain import (
     DataSourceOriginProvenance,
     ProcessPhase,
     Run,
-    RunEvent,
     RunOriginKind,
     Sample,
 )
-from app.services.run_frame_hours import sample_instant
+from app.services.run_event_times import project_events
 from app.services.run_origin_sample_hours import refuse_disagreeing_sample_hours
 
 logger = logging.getLogger(__name__)
@@ -275,6 +275,7 @@ def rebase_timestamp_measurements(
     session: Session,
     run: Run,
     origin_ts_utc: datetime,
+    previous: datetime | None,
 ) -> int:
     """Restate elapsed hours from the absolute instant every affected point already carries.
 
@@ -297,6 +298,8 @@ def rebase_timestamp_measurements(
         origin_ts_utc,
     )
     sample_hours = elapsed_hours_sql(Sample.sample_ts_utc, origin_ts_utc)
+    if previous is not None and previous != origin_ts_utc:
+        session.execute(rebase_time_pins(run.id, elapsed_hours(previous, origin_ts_utc)))
     points = session.execute(
         _REBASE_CHANNELS,
         {"sources": _run_sources(session, run.id).absolute, "origin": origin_ts_utc},
@@ -442,14 +445,6 @@ def refresh_run_temporal_boundaries(
     return result
 
 
-def _project_events(session: Session, run: Run, origin: datetime) -> None:
-    hours = RunEvent.import_source["hours"].as_float()
-    for event, value in session.execute(
-        select(RunEvent, hours).where(RunEvent.run_id == run.id, hours.is_not(None))
-    ):
-        event.event_ts_utc = sample_instant(value, None, origin)
-
-
 def synchronize_derived_run_origin(
     session: Session,
     run: Run,
@@ -475,14 +470,14 @@ def synchronize_derived_run_origin(
     if previous is None:
         refuse_disagreeing_sample_hours(session, run.id, candidate)
     if previous is None or advanced:
-        _project_events(session, run, candidate)
+        project_events(session, run, candidate)
         run.origin_ts_utc = candidate
         run.origin_kind = RunOriginKind.DERIVED.value
 
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
         raise ValueError(f"Run {run.id} has no origin after timestamp synchronization")
-    rows_rebased = rebase_timestamp_measurements(session, run, origin) if advanced else 0
+    rows_rebased = rebase_timestamp_measurements(session, run, origin, previous) if advanced else 0
     if previous is None:
         rows_rebased += affected_rows(
             session.execute(
@@ -513,12 +508,13 @@ def declare_run_origin(
     if origin is None:
         raise ValueError("A declared run origin must be a timestamp")
     session.execute(select(Run.id).where(Run.id == run.id).with_for_update()).scalar_one()
-    changed = _as_utc(run.origin_ts_utc) != origin or run.origin_kind != RunOriginKind.DECLARED
+    previous = _as_utc(run.origin_ts_utc)
+    changed = previous != origin or run.origin_kind != RunOriginKind.DECLARED
     if changed:
-        _project_events(session, run, origin)
+        project_events(session, run, origin)
     run.origin_ts_utc = origin
     run.origin_kind = RunOriginKind.DECLARED.value
-    rows_rebased = rebase_timestamp_measurements(session, run, origin)
+    rows_rebased = rebase_timestamp_measurements(session, run, origin, previous)
     rows_rebased += project_relative_frame_timestamps(session, run)
     refresh_run_temporal_boundaries(session, run)
     return RunOriginResult(origin, changed, rows_rebased)
