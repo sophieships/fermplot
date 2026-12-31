@@ -40,6 +40,12 @@ VESSEL = ["Time (h)", "Temp (°C)", "pH"]
 VESSEL_PROFILE = sheet_profile(VESSEL, [HOURS, value(), value()])
 VESSEL_ROWS = [[hour, round(36.5 + hour / 20, 2), round(7.2 - hour / 100, 2)] for hour in range(40)]
 CASES = {
+    "multi_batch": (
+        "long.csv",
+        b"Time (h),pH\n" + b"".join(f"{i / 60},7.1\n".encode() for i in range(5000)),
+        parse_profile(json.dumps(document(["Time (h)", "pH"], [HOURS, value()]))),
+        "UTC",
+    ),
     "csv": ("export.csv", stress_bytes("controller_semicolon_german.csv"), GERMAN, "Europe/Berlin"),
     "xlsx": ("Run 7.xlsx", one_sheet([VESSEL, *VESSEL_ROWS]), VESSEL_PROFILE, "UTC"),
 }
@@ -424,3 +430,16 @@ def test_an_expired_staged_file_is_not_found_to_inspect_or_preview(
     not_found = {"detail": {"code": "not_found"}}
     assert (inspection.status_code, inspection.json()) == (404, not_found)
     assert (preview.status_code, preview.json()) == (404, not_found)
+
+
+def test_a_preview_counts_readings_across_batches_and_keeps_the_last_cell(previewing, client):
+    data = b"Time (h),pH\n" + b"".join(f"{i},7.2\n".encode() for i in range(5000))
+    staged = _staged(client, previewing, "controller.csv", data)
+    layout = document(["Time (h)", "pH"], [HOURS, value()])
+
+    shown = _previewed(client, previewing, staged, layout, "UTC")
+    (series,) = shown["series"]
+    assert series["record_count"] == 5000
+    assert (series["first"]["row"], series["last"]["row"]) == (2, 5001)
+    assert series["last"]["time_hours"] == 4999
+    assert [cell["row"] for cell in shown["accounting"]["selected_sample"]] == [2, 2, 3, 3, 4, 4]
