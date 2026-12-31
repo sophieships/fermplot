@@ -70,7 +70,7 @@ from app.core.layout_profile.refusal import (
     listed_rows,
 )
 from app.core.layout_profile.review_sample import needs_layout_review
-from app.core.layout_profile.sample_groups import unique_assay_rows
+from app.core.layout_profile.sample_groups import row_questions, unique_assay_rows
 from app.core.layout_profile.samples import SAMPLE_CODE_CHARS, preview_samples, read_samples
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -190,5 +190,6 @@ __all__ = [
     "split_lines",
     "survey_workbook",
     "trailing_unit",
+    "row_questions",
     "unique_assay_rows",
 ]
