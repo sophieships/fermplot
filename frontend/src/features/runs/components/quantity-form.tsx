@@ -20,7 +20,14 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { formulaDraft, type Operand, withFormula } from '@/lib/quantity-formula';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import { balanceSpec, inputFor, isBalance, isGrowth, type Method } from '../lib/quantity-inputs';
+import {
+  balanceSpec,
+  inputFor,
+  isBalance,
+  isGrowth,
+  type Method,
+  seriesLabel,
+} from '../lib/quantity-inputs';
 import { QuantityPhase } from './quantity-phase';
 import { type Bounds, QuantityPlot, resolvedBounds } from './quantity-plot';
 import { QuantityRepair } from './quantity-repair';
@@ -437,6 +444,14 @@ export function QuantityForm({
       {!isBalance(method) && !growth && !titer && (
         <FormulaFields
           draft={formula}
+          series={series.map((s) => ({
+            input: inputFor(s, runId),
+            name: seriesLabel(s).slice(0, 100),
+            method: 'last:v1',
+            unit_id: s.unit_id,
+            quality,
+            window: { kind: 'all' },
+          }))}
           choices={operands}
           basis={item.unit_id}
           name={copy?.name ?? item.name}

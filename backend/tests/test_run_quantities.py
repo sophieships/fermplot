@@ -4,10 +4,17 @@ import zipfile
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import AnalysisRun, ResponseJob, Run, ScientificInputManifest
+from app.models.domain import (
+    AnalysisRun,
+    MeasurementChannel,
+    ResponseJob,
+    Run,
+    ScientificInputManifest,
+)
 from app.workers.response_control import QUANTITY_KIND
 from tests.response_fixtures import (
     _put_responses,
@@ -20,6 +27,7 @@ from tests.response_fixtures import (
 )
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
+from tests.unit_resolution_support import seen_channel
 
 pytestmark = pytest.mark.integration
 
@@ -225,3 +233,96 @@ def test_calculated_number_retains_both_inputs(retained_study, monkeypatch):
     )
     assert history.status_code == 200, history.text
     assert history.json()["entries"][0]["science"]["scalar"]["calculated"] == result["calculated"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "options", "expected"),
+    [
+        ("linear:v1", dict(factor=2, factor_unit="1", intercept=1), 7),
+        ("series_difference:v1", {}, 0),
+    ],
+)
+def test_calculated_series_preview(retained_study, monkeypatch, operation, options, expected):
+    study = retained_study
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
+    spec = _spec(study.catalogue)
+    unit = spec["output"]["unit_id"]
+    if not options:
+        options = {
+            "right": {
+                "name": "Partner",
+                "method": "last:v1",
+                "unit_id": unit,
+                "input": spec["input"],
+                "quality": ["good"],
+                "window": {"kind": "all"},
+            }
+        }
+    spec["formula"] = {
+        "operation": operation,
+        "left_name": "Titer",
+        "input_unit_id": unit,
+        **options,
+    }
+    preview = study.client.post(f"/api/runs/{study.run_id}/quantities/preview", json=spec)
+    assert preview.status_code == 200, preview.text
+    result = preview.json()["value"]["result"]
+    assert result["value"] == expected
+    assert [row["hours"] for row in result["calculated"]["series"]] == [0, 1]
+
+
+def test_calibration_recomputes_from_a_corrected_source(retained_study, monkeypatch):
+    study = retained_study
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
+    path = f"/api/runs/{study.run_id}/quantities"
+    spec = _spec(study.catalogue)
+    spec["formula"] = {
+        "operation": "linear:v1",
+        "left_name": "Product",
+        "input_unit_id": spec["output"]["unit_id"],
+        "factor": 2,
+        "factor_unit": "1",
+        "intercept": 1,
+    }
+    preview = study.client.post(path + "/preview", json=spec).json()
+
+    def publish(command):
+        response = study.client.post(path, json=command, headers={"Idempotency-Key": str(uuid4())})
+        assert response.status_code == 200, response.text
+        claim = claim_response(study.engine, QUANTITY_KIND)
+        assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+        return study.client.get(path).json()[0]
+
+    row = publish(
+        {"action": "declare", "name": "Dilution", "spec": spec, "review": preview["review"]}
+    )
+    bundle = study.client.get(f"/api/runs/{study.run_id}/export?include=metadata")
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        (exported,) = json.loads(archive.read("run.json"))["quantities"]
+    assert (
+        exported["published"]["value"]["result"]["calculated"]
+        == preview["value"]["result"]["calculated"]
+    )
+    with Session(study.engine) as db:
+        channel = db.scalars(select(MeasurementChannel).filter_by(run_id=study.run_id)).one()
+        point = dict(
+            data_source_id=str(channel.data_source_id),
+            column_name=channel.column_name,
+            row_index=channel.row_index[1],
+        )
+    changed = study.client.post(
+        "/api/curation/measurements/edit-value",
+        json={
+            "point": point,
+            **seen_channel(channel.data_source_id, channel.column_name),
+            "reason": "Correct transcription",
+            "value_numeric": 5,
+            "change_reason": "correction",
+        },
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert changed.status_code == 200, changed.text
+    assert "run_changed" in study.client.get(path).json()[0]["published"]["stale_reasons"]
+    fresh = publish({"action": "recompute", "current_job_id": row["job_id"]})
+    assert fresh["published"]["value"]["result"]["value"] == 11
+    assert fresh["published"]["stale_reasons"] == []

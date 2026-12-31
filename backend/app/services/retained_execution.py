@@ -371,7 +371,16 @@ def _stream_scalar_snapshot(
         resolver_exclusions=dict(exclusions),
         censoring_bounds=censoring,
         result=scalar_formula.calculate(
-            spec, units, metric.quantity_kind, result, partner, a, b, censoring
+            spec,
+            units,
+            metric.quantity_kind,
+            result,
+            partner,
+            a,
+            b,
+            acquisition,
+            partner_acquisition,
+            censoring,
         )
         if spec.formula
         else RetainedScalarResult.from_result(result),

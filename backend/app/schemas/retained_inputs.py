@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, JsonValue, field_validator, model_validator
+from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from app.core.assay_rows import Censoring
 from app.core.quality import MeasurementQuality
@@ -322,6 +322,9 @@ class RetainedRateContext(_RetainedModel):
 
 
 class FormulaReading(Closed):
+    model_config = ConfigDict(frozen=False)
+
+    instant: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
     hours: FiniteFloat | None
     value: FiniteFloat | None
     sample: UUID | None
@@ -329,10 +332,12 @@ class FormulaReading(Closed):
 
 
 class CalculationEvidence(Closed):
+    model_config = ConfigDict(frozen=False)
     formula: str
     left: list[FormulaReading]
     right: list[FormulaReading]
     omitted: int
+    series: list[FormulaReading] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class RetainedScalarResult(_RetainedModel, ResponseModel):
@@ -387,7 +392,10 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
             formula=evidence.formula,
             left=[],
             right=[],
-            omitted=evidence.omitted + len(evidence.left) + len(evidence.right),
+            omitted=evidence.omitted
+            + len(evidence.left)
+            + len(evidence.right)
+            + len(evidence.series or []),
         )
         return self.model_copy(update={"calculated": summary})
 

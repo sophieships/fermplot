@@ -6,6 +6,7 @@ export type FormulaDraft = {
   operation: Formula['operation'] | '';
   right?: Operand | null;
   factor: string;
+  intercept: string;
   factorUnit: NonNullable<Formula['factor_unit']>;
   leftName: string;
   outputId?: string;
@@ -14,6 +15,7 @@ export type FormulaDraft = {
 export function formulaDraft(formula?: Formula | null, outputId?: string): FormulaDraft {
   return {
     operation: formula?.operation ?? '',
+    intercept: formula?.intercept?.toString() ?? '0',
     factor: formula?.factor?.toString() ?? '',
     factorUnit: formula?.factor_unit ?? '1',
     right: formula?.right,
@@ -60,7 +62,10 @@ export function withFormula(
     errors.push('Choose an input with a catalog unit for this calculation.');
     return spec;
   }
-  const scale = operation === 'scale:v1';
+  const linear = operation === 'linear:v1';
+  if (linear && (!draft.intercept.trim() || !Number.isFinite(Number(draft.intercept))))
+    errors.push('Enter a finite intercept.');
+  const scale = operation === 'scale:v1' || linear;
   if (scale && (!factor.trim() || !Number.isFinite(Number(factor))))
     errors.push('Enter a finite factor.');
   if (!scale && !right) errors.push('Choose the second quantity.');
@@ -71,6 +76,7 @@ export function withFormula(
     output: { unit_id: outputId, dimensionless: false },
     formula: {
       operation,
+      ...(linear ? { intercept: Number(draft.intercept) } : {}),
       left_name: leftName,
       input_unit_id: basis,
       right: scale ? null : right,

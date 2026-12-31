@@ -18,6 +18,7 @@ class Outcome(StrEnum):
 class ReasonCode(StrEnum):
     """Closed stable codes explaining every non-value outcome."""
 
+    SERIES_LIMIT = "series_limit"
     CALCULATION_CENSORED = "calculation_censored"
     ZERO_DIVISOR = "zero_divisor"
     INSUFFICIENT_RATE_OBSERVATIONS = "insufficient_rate_observations"
@@ -79,6 +80,7 @@ class ReasonCode(StrEnum):
 
 
 REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
+    ReasonCode.SERIES_LIMIT: Outcome.INCOMPATIBLE,
     ReasonCode.CALCULATION_CENSORED: Outcome.MISSING,
     ReasonCode.ZERO_DIVISOR: Outcome.INCOMPATIBLE,
     ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS: Outcome.MISSING,

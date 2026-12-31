@@ -179,9 +179,18 @@ const CalculationSchema = z.discriminatedUnion('method', [
 
 const FormulaSchema = z
   .object({
-    operation: z.enum(['ratio:v1', 'sum:v1', 'difference:v1', 'scale:v1']),
+    operation: z.enum([
+      'ratio:v1',
+      'sum:v1',
+      'difference:v1',
+      'scale:v1',
+      'series_ratio:v1',
+      'series_difference:v1',
+      'linear:v1',
+    ]),
     left_name: Label.max(100),
     input_unit_id: UuidSchema,
+    intercept: z.number().finite().nullish(),
     factor: z.number().finite().nullish(),
     factor_unit: z.enum(['1', 'g/L per OD']).nullish(),
     right: z

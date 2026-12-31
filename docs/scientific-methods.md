@@ -90,7 +90,8 @@ In the following definitions x and y have the same reviewed unit. Division by ze
 | Operation | Definition |
 | --- | --- |
 | `sum:v1`, `difference:v1`, `ratio:v1` | x + y, x − y, x / y on two named summaries. |
-| `scale:v1` | f x on a summary. |
+| `scale:v1`, `linear:v1` | f x on a summary, f x + b on each reading. |
+| `series_ratio:v1`, `series_difference:v1` | x / y or x − y on exact sample or time pairs. |
 
 ## Reactor material balances
 
