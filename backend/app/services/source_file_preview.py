@@ -174,11 +174,16 @@ def _stated(unit_raw: str | None) -> str | None:
 
 
 def _withheld(
-    bound: ColumnResolution | None, units: UnitResolver, fingerprints: UnitFingerprints
+    bound: ColumnResolution | None,
+    units: UnitResolver,
+    fingerprints: UnitFingerprints,
+    file_symbol: str | None,
 ) -> str | None:
     if bound is None or bound.metric is None:
         return None
-    return channel_ineligibility_reason(bound.metric, bound, units, unit_fingerprints=fingerprints)
+    return channel_ineligibility_reason(
+        bound.metric, bound, units, unit_fingerprints=fingerprints, file_symbol=file_symbol
+    )
 
 
 def _preview_digest(
@@ -361,7 +366,9 @@ def _read_preview(
     bindings, conflicts = _bind(db, rules, producer, units, gathered)
     fingerprints = unit_evidence_fingerprints(db)
     withheld = {
-        name: conflicts[name].code if name in conflicts else _withheld(bound, units, fingerprints)
+        name: conflicts[name].code
+        if name in conflicts
+        else _withheld(bound, units, fingerprints, gathered[name].unit_raw)
         for name, bound in bindings.items()
     }
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}

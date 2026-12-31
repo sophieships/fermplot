@@ -71,7 +71,7 @@ describe('unit resolution', () => {
 
     expect(await screen.findByText('No unit assigned')).toBeInTheDocument();
     for (const text of [
-      'Resolved',
+      'Mapped unit',
       'Unknown unit',
       'Metric default',
       'File: mystery',
@@ -79,6 +79,10 @@ describe('unit resolution', () => {
       '°C',
     ])
       expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'upload a corrected file' })[0]).toHaveAttribute(
+      'href',
+      `/upload?run_id=${mapping.run_id}`
+    );
     expect(screen.queryByLabelText(/Dimensionless/)).not.toBeInTheDocument();
   });
 

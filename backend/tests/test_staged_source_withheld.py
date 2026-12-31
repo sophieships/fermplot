@@ -12,15 +12,17 @@ from app.db.database import engine
 from app.models.domain import MeasurementChannel, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.channel_eligibility_fixtures import channel_point_reasons
-from tests.layout_profile_fixtures import HOURS, profile, value
+from tests.layout_profile_fixtures import HOURS, document, profile, value
 from tests.unit_resolution_support import activate_ph_plan, create_run, run_data_admission
 from tests.upload_fixtures import (
     _approved_revision,
     _ingest,
+    _preview,
     _previewed,
     _promote,
     _promoted,
     _staged,
+    catalogue_admin,
     metric_rule,
 )
 from tests.upload_fixtures import (
@@ -143,3 +145,49 @@ def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(profil
     assert {row["binding"]["method"] for row in series} == {"profile"}
     expected = {column: reason for column, (_rule, reason) in RULED.items()}
     _assert_withheld_alike(client, profiling.admin["Authorization"], run_id, series, expected)
+
+
+@pytest.mark.parametrize(
+    ("column", "unit", "admitted"),
+    [
+        ("Sugar assay (g/L)", "g/L", True),
+        ("Sugar assay", "g/L", False),
+        ("Sugar assay (L)", "L", False),
+    ],
+)
+def test_reviewed_file_unit_on_a_new_metric_reaches_run_data(
+    profiling, client, column, unit, admitted
+):
+    headers = profiling.session()
+    data = f"Time (h),{column}\n0,2.5\n1,1.25\n".encode()
+    staged_id = _staged(client, headers, "sugar.csv", data)
+    catalogue_admin(profiling.admin)
+    created = client.post(
+        "/api/metrics",
+        headers=profiling.admin,
+        json={
+            "display_name": "Broth sugar",
+            "measurement_category": "offline_assay",
+            "quantity_kind": "concentration",
+            "species": "glucose",
+        },
+    )
+    assert created.status_code == 201, created.text
+    headers = profiling.session()
+    code = created.json()["code"]
+    layout = document(["Time (h)", column], [HOURS, value()])
+    channels = {column: metric_rule(code, unit)}
+    preview = _preview(client, headers, staged_id, layout, "UTC", channels=channels)
+    _, revision = _approved_revision(client, headers, staged_id, layout, channels=channels)
+    run_id = create_run("sugar")
+    response = _promote(client, headers, staged_id, run_id, source_profile_revision_id=revision)
+    assert response.status_code == 202, response.text
+    _ingest()
+
+    expected = (
+        ({code: [2.5, 1.25]}, []) if admitted else ({}, [(code, "unit_evidence_unreviewed", 2)])
+    )
+    assert run_data_admission(client, profiling.admin["Authorization"], run_id) == expected
+    assert preview.json()["series"][0]["withheld"] == (
+        None if admitted else "unit_evidence_unreviewed"
+    )

@@ -268,11 +268,17 @@ def _root_symbol(tree: list[_UnitTreeRow]) -> str:
     return next(row["symbol"] for row in tree if row["base_unit_id"] is None)
 
 
+def _tree_digests(trees: dict[UUID, list[_UnitTreeRow]]) -> dict[str, str]:
+    digests: dict[UUID, str] = {}
+    for tree in trees.values():
+        key = tree[0]["id"]
+        if key not in digests:
+            digests[key] = canonical_digest({"units": tree}, ASCII_COMPACT_STR)
+    return {str(unit_id): digests[tree[0]["id"]] for unit_id, tree in trees.items()}
+
+
 def unit_tree_fingerprints(db: Session) -> dict[str, str]:
-    return {
-        str(unit_id): canonical_digest({"units": tree}, ASCII_COMPACT_STR)
-        for unit_id, tree in _conversion_trees(db).items()
-    }
+    return _tree_digests(_conversion_trees(db))
 
 
 def metric_row_fingerprints(db: Session) -> dict[str, str]:
@@ -379,6 +385,12 @@ def _read_unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     return UnitFingerprints(
         fingerprints,
         adopt_canonical=adopted_units(db),
+        unit_trees=_tree_digests(trees),
+        reported_kinds={
+            str(row["id"]): row["quantity_kind"]
+            for row in metric_rows
+            if row["default_unit_id"] is None and row["quantity_kind"] is not None
+        },
         through_species=through_species,
         formulas=formulas,
         gas_flow_metric_ids={

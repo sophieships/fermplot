@@ -1,4 +1,5 @@
 import { IconChartLine, IconLoader2, IconRefresh } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
@@ -398,6 +399,17 @@ export function DataTab({
         )}
 
         <EligibilityExclusionNotice exclusions={availableExclusions} />
+        {(data.warnings.some((warning) => warning.code === 'unit_unresolved') ||
+          availableExclusions.some((entry) => entry.ineligibility_reason.includes('unit'))) && (
+          <Link
+            className="text-sm underline underline-offset-4"
+            to="/runs/$id"
+            params={{ id: runId }}
+            search={{ tab: 'mappings' }}
+          >
+            Review units in Mappings
+          </Link>
+        )}
         <EligibilityExclusionNotice
           exclusions={data.assay_eligibility_exclusions}
           noun="assay observations"

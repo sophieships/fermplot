@@ -437,6 +437,10 @@ describe('DataTab panel footnotes', () => {
     );
     await renderPanels();
     expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent('Glucose (grams/L)');
+    expect(screen.getByRole('link', { name: /Review units in Mappings/ })).toHaveAttribute(
+      'href',
+      `/runs/${RUN_ID}?tab=mappings`
+    );
   });
 });
 

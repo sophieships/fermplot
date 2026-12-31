@@ -53,6 +53,7 @@ def _stored_channel_reason(
     fingerprint: str | None,
     adopted_unit: str | None,
     gas_role: str | None,
+    reported_pin: str | None,
 ) -> tuple[str | None, bool]:
     evidence = channel.unit_evidence
     if gas_role is not None and not gas_flow_stamp_matches(
@@ -76,7 +77,8 @@ def _stored_channel_reason(
     ):
         return MAPPING_UNCONFIRMED, False
     pinned = (
-        _is_number(evidence, "schema_version", 1)
+        evidence is not None
+        and _is_number(evidence, "schema_version", 1)
         and fingerprint is not None
         and _astext(evidence, "catalogue_fingerprint") == fingerprint
         and _astext(evidence, "metric_id") == metric_id
@@ -84,7 +86,16 @@ def _stored_channel_reason(
         and _astext(evidence, "metric_version") == str(version)
         and unit_id is not None
         and _astext(evidence, "effective_unit_id") == unit_id
-        and _astext(evidence, "canonical_unit_id") == unit_id
+        and (
+            _astext(evidence, "canonical_unit_id") == unit_id
+            or (
+                _astext(evidence, "canonical_unit_id") is None
+                and (reviewed or evidence.get("mapping_confirmed") is True)
+                and channel.source_unit_id == channel.unit_id
+                and reported_pin is not None
+                and _astext(evidence, "reviewed_unit_pin") == reported_pin
+            )
+        )
     )
     absent = channel.unit_resolution in ("absent", "absent_default")
     if (
@@ -138,8 +149,13 @@ def stored_channel_ineligibility(
         if isinstance(unit_fingerprints, UnitFingerprints)
         else None
     )
+    reported_pin = (
+        unit_fingerprints.reported_unit_pin(metric_id, unit_id)
+        if isinstance(unit_fingerprints, UnitFingerprints) and unit_id is not None
+        else None
+    )
     constant, reviewable = _stored_channel_reason(
-        channel, fingerprint, adopting.get(metric_id), gas_role
+        channel, fingerprint, adopting.get(metric_id), gas_role, reported_pin
     )
     if constant == GAS_FLOW_UNCHECKED:
         return ChannelIneligibility(constant, ())

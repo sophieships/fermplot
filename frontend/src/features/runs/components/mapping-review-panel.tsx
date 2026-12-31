@@ -1,4 +1,5 @@
 import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
@@ -86,7 +87,7 @@ function UnitCell({
   children?: React.ReactNode;
 }): React.ReactElement {
   const labels: Record<string, string> = {
-    resolved: 'Resolved',
+    resolved: 'Mapped unit',
     absent: 'No unit assigned',
     absent_default: 'Metric default',
     explicit_unresolved: 'Unknown unit',
@@ -94,7 +95,9 @@ function UnitCell({
   const label = Object.hasOwn(labels, mapping.unit_resolution)
     ? labels[mapping.unit_resolution]
     : 'Unknown unit resolution';
-  const unresolved = mapping.unit_resolution === 'explicit_unresolved';
+  const unresolved = ['explicit_unresolved', 'absent', 'absent_default'].includes(
+    mapping.unit_resolution
+  );
   const unit = formatUnitSymbol(mapping.unit?.symbol);
 
   return (
@@ -108,7 +111,15 @@ function UnitCell({
       </div>
       {unresolved && (
         <div className="max-w-56 text-xs text-muted-foreground">
-          Resolve the unit before reprocessing this source.
+          Check the file unit before confirming. If missing or unknown,{' '}
+          <Link
+            className="underline underline-offset-4"
+            to="/upload"
+            search={{ run_id: mapping.run_id }}
+          >
+            upload a corrected file
+          </Link>
+          .
         </div>
       )}
       {children}

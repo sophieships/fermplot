@@ -12,6 +12,12 @@ Calculations withhold channels with missing readings identified during layout im
 See [import methods](import-methods.md) for coverage, number formats, date order,
 elapsed time and how omissions affect reported results.
 
+For a time series whose metric has no default unit, a confirmed mapping or a reviewed
+channel rule can retain readings in the file’s own unit. The symbol in the file must
+resolve to the selected unit and fit the metric’s quantity kind. The review applies
+only to that column and its recorded conversion tree. It does not change the metric
+catalog or convert values. An automatic match alone leaves the readings withheld.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
