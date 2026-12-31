@@ -12,12 +12,10 @@ from sqlalchemy import (
     ColumnElement,
     Connection,
     Engine,
-    Select,
     delete,
     exists,
     false,
     func,
-    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -25,14 +23,13 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
 from app.core.env import env_int
-from app.core.ingestion_status import INGESTION_FAILED, UploadedFileStatus
+from app.core.ingestion_status import UploadedFileStatus
 from app.core.layout_profile import LayoutRefusal, WorkbookContainer, parse_profile
 from app.core.listing import keyset_page
 from app.core.profiled_table import PARSER_VERSION
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     DataSource,
-    IngestionJob,
     SourceProfileRevision,
     StagedSourceFile,
     StagedSourceFileLayout,
@@ -52,6 +49,7 @@ from app.services.retained_storage import (
     retained_file_exclusion,
     storage_transaction,
 )
+from app.services.source_matches import active_source, matching_sources
 from app.services.source_profile_tables import reviewed_files, revision_layout
 
 logger = logging.getLogger(__name__)
@@ -291,30 +289,15 @@ def count_staged_files(db: Session, workspace_id: UUID, revision_id: UUID) -> in
     ).scalar_one()
 
 
-def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSource]:
-    return select(DataSource).where(
-        DataSource.workspace_id == workspace_id,
-        DataSource.checksum.in_(checksums),
-        DataSource.removed_at.is_(None),
-    )
-
-
-def active_source() -> ColumnElement[bool]:
-    """A source with no jobs or at least one job that did not fail."""
-    has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
-    has_live_job = exists().where(
-        IngestionJob.data_source_id == DataSource.id,
-        ~INGESTION_FAILED.sql(IngestionJob.status),
-    )
-    return or_(~has_job, has_live_job)
-
-
 def imported_series(db: Session, row: StagedSourceFile) -> ImportedSeriesRead | None:
     """Allow another split only if every prior source selected one series on the same axes."""
     layout = None
     labels: set[str] = set()
+    matched = matching_sources(row.workspace_id, {row.sha256})
     for source in db.scalars(
-        _matching_sources(row.workspace_id, {row.sha256}).where(active_source())
+        select(DataSource)
+        .join(matched, DataSource.id == matched.c.source_id)
+        .where(active_source())
     ):
         if source.parser_version != PARSER_VERSION or source.interpretation_options is None:
             return None
@@ -340,13 +323,15 @@ def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead
 def _ingested_matches(
     db: Session, workspace_id: UUID, checksums: set[str]
 ) -> dict[str, IngestedSourceRead]:
+    matched = matching_sources(workspace_id, checksums)
     matches = db.execute(
-        _matching_sources(workspace_id, checksums)
+        select(DataSource, matched.c.digest)
+        .join(matched, DataSource.id == matched.c.source_id)
         .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
         .add_columns(UploadedFile.status)
-        .ext(distinct_on(DataSource.checksum))
+        .ext(distinct_on(matched.c.digest))
         .order_by(
-            DataSource.checksum,
+            matched.c.digest,
             (UploadedFile.status == UploadedFileStatus.FAILED).asc().nulls_last(),
             DataSource.ingested_at.desc().nulls_last(),
             DataSource.created_at.desc(),
@@ -354,14 +339,13 @@ def _ingested_matches(
         )
     )
     return {
-        source.checksum: IngestedSourceRead(
+        digest: IngestedSourceRead(
             id=source.id,
             name=source.source_name or source.source_type,
             run_id=source.run_id,
             status=status,
         )
-        for source, status in matches
-        if source.checksum is not None
+        for source, digest, status in matches
     }
 
 
@@ -380,9 +364,8 @@ def staged_duplicates(
 ) -> dict[UUID, StagedDuplicate]:
     """Name each staged file whose bytes a data source holds, or an earlier staged file does."""
     digests = {row.sha256 for row in rows}
-    ingested = set(
-        db.scalars(_matching_sources(workspace_id, digests).with_only_columns(DataSource.checksum))
-    )
+    matched = matching_sources(workspace_id, digests)
+    ingested = set(db.scalars(select(matched.c.digest)))
     first = {
         sha256: staged_id
         for sha256, staged_id in db.execute(

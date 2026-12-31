@@ -219,9 +219,7 @@ def queue_plain_upload(
                 raise workspace_not_found()
             if run.timezone is None and interpretation.timezone is not None:
                 run.timezone = interpretation.timezone
-            duplicate = find_duplicate_datasource(
-                db, str(run.id), checksum, interpretation.fingerprint
-            )
+            duplicate = find_duplicate_datasource(db, run, checksum, interpretation.fingerprint)
             if duplicate is not None:
                 if duplicate.source_kind != staged.source_kind:
                     raise HTTPException(status_code=409, detail=_SOURCE_KIND_CONFLICT)
@@ -278,9 +276,7 @@ def queue_plain_upload(
             savepoint.rollback()
             if run is None or not is_duplicate_checksum_integrity_error(exc):
                 raise
-            duplicate = find_duplicate_datasource(
-                db, str(run.id), checksum, interpretation.fingerprint
-            )
+            duplicate = find_duplicate_datasource(db, run, checksum, interpretation.fingerprint)
             if duplicate is None:
                 raise Refusal(
                     RefusalKind.CONFLICT,

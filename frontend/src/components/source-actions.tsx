@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +18,7 @@ import {
   type SourceChange,
   type SourceImpact,
 } from '@/lib/api/endpoints/data-sources';
+import { type StagedSourceFileReceipt, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
 import { type ChangeReason, toRequiredChangeReasonPayload } from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
@@ -42,6 +43,7 @@ interface Props {
   filename: string;
   removed?: boolean;
   events?: boolean;
+  timeseries?: boolean;
   onChanged?: (revision: DataRevision) => void;
 }
 
@@ -103,7 +105,12 @@ function Impact({ data }: { data: SourceImpact }) {
   );
 }
 
-const labels = { remove: 'Take out of run', restore: 'Put back in run' };
+const labels = {
+  remove: 'Take out of run',
+  restore: 'Put back in run',
+  replace: 'Replace the earlier version',
+  keep_both: 'Keep both',
+};
 
 function Review({
   id,
@@ -111,8 +118,9 @@ function Review({
   filename,
   onChanged,
   change,
+  choose,
   close,
-}: Props & { change: SourceChange; close: () => void }) {
+}: Props & { change: SourceChange; choose: (next: SourceChange) => void; close: () => void }) {
   const { scopeKey } = useCurrentUser();
   const [reason, setReason] = useState<ChangeReason | null>(null);
   const [note, setNote] = useState('');
@@ -155,7 +163,7 @@ function Review({
       dataSourcesAPI.change(id, body, key)
     );
     if (receipt) {
-      toast.success(change.action === 'remove' ? 'File removed from run' : 'File restored');
+      toast.success('Run data updated');
       close();
     }
   }
@@ -178,6 +186,64 @@ function Review({
         {preview.error && <div role="alert">{getApiErrorMessage(preview.error)}</div>}
         {preview.data && (
           <>
+            {preview.data.comparison && (
+              <div className="space-y-2 text-sm">
+                <strong>Same columns and units</strong>
+                <div>
+                  {preview.data.comparison.same} unchanged · {preview.data.comparison.added} new ·{' '}
+                  {preview.data.comparison.changed_count} changed ·{' '}
+                  {preview.data.comparison.missing} missing
+                </div>
+                {preview.data.comparison.changed.length > 0 && (
+                  <details>
+                    <summary>
+                      Changed readings
+                      {preview.data.comparison.changed_count >
+                      preview.data.comparison.changed.length
+                        ? ' (first 200)'
+                        : ''}
+                    </summary>
+                    {preview.data.comparison.changed.map((cell) => (
+                      <div key={JSON.stringify(cell)}>
+                        {cell.column} at {cell.time} — {cell.old ?? 'missing'} →{' '}
+                        {cell.new ?? 'missing'}
+                      </div>
+                    ))}
+                  </details>
+                )}
+                {change.action === 'replace' && preview.data.comparison.left_behind.length > 0 && (
+                  <div>
+                    Stay with the earlier file — {preview.data.comparison.left_behind.join(', ')}
+                  </div>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={command.busy || command.uncertain}
+                  onClick={() =>
+                    choose({
+                      ...change,
+                      action: change.action === 'replace' ? 'keep_both' : 'replace',
+                    })
+                  }
+                >
+                  {change.action === 'replace' ? 'Keep both instead' : 'Replace instead'}
+                </Button>
+              </div>
+            )}
+            {preview.data.displaced?.map((file, index) => (
+              <div key={index}>
+                <strong>Taking out {file.filename}</strong>
+                <Impact data={file} />
+              </div>
+            ))}
+            {change.action === 'restore' && <strong>Putting back {filename}</strong>}
+            {change.action === 'replace' && preview.data.impact.alignments > 0 && (
+              <div>
+                Clock alignment stays with the earlier file. Check the replacement clock before
+                using it.
+              </div>
+            )}
             <Impact data={preview.data.impact} />
             <ChangeReasonField
               reason={reason}
@@ -203,6 +269,46 @@ function Review({
   );
 }
 
+function VersionPicker({ choose }: { choose: (next: SourceChange) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const stage = useReceiptCommand<StagedSourceFileReceipt>({
+    invalidate: [],
+    refusal: (error) =>
+      isAPIError(error) && error.status < 500 ? { error: getApiErrorMessage(error) } : null,
+  });
+  async function check(file: File) {
+    const receipt = await stage.run(
+      commandSignature('source_files.stage', [file.name, file.size, file.lastModified]),
+      (key) => sourceFilesAPI.stage(file, key)
+    );
+    if (receipt) choose({ action: 'replace', staged_file_id: receipt.result.id });
+  }
+  return (
+    <>
+      <input
+        ref={input}
+        hidden
+        type="file"
+        aria-label="New export"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void check(file);
+        }}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={stage.busy}
+        onClick={() => input.current?.click()}
+      >
+        Check newer file
+      </Button>
+      {stage.error && <div role="alert">{stage.error}</div>}
+    </>
+  );
+}
+
 export function SourceActions(props: Props) {
   const { principal } = useCurrentUser();
   const [change, setChange] = useState<SourceChange | null>(null);
@@ -213,7 +319,10 @@ export function SourceActions(props: Props) {
       <Button size="sm" variant="outline" onClick={() => setChange({ action })}>
         {labels[action]}
       </Button>
-      {change && <Review {...props} change={change} close={() => setChange(null)} />}
+      {!props.removed && props.timeseries && <VersionPicker choose={setChange} />}
+      {change && (
+        <Review {...props} choose={setChange} change={change} close={() => setChange(null)} />
+      )}
     </>
   );
 }

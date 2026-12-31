@@ -240,6 +240,7 @@ flowchart LR
   Confirmation repeats the checks, records the reason and advances the revision.
   Removed rows stay outside live tables until restored with their IDs and overrides.
   Uploads and jobs remain in history. A withdrawn file can be uploaded again.
+  Direct and folder uploads follow moves and replacements to the live source.
   Other imports or results keep a sample live. Each import records its fields so
   removal preserves shared fields and corrections. Reprocess legacy assays first.
   Without a derived zero, timestamped samples recover supplied hours. A returning
@@ -309,3 +310,15 @@ and served by nginx (routing `/api` to FastAPI and fallback paths to `index.html
 workspace data is fetched client-side through TanStack Query with per-resource revisioned
 key factories, generated OpenAPI response types, and shared receipt/idempotency hooks
 ([`frontend/README.md`](../frontend/README.md)).
+
+### Comparing daily exports
+
+A scientist can check a newer time-series file against an existing source. Matching
+requires the same interpretation, columns, metrics and units. The comparison uses each
+column's original instant or elapsed hour and its reported value before curation.
+Repeated times in one column cannot be paired unambiguously. The review counts
+additions, omissions and changes, and shows old and new values for the first 200 changes. Confirmation either
+keeps both acquisitions or withdraws the earlier generation and reapplies point edits,
+quality marks and deviation notes only to unchanged readings. Kept column mappings
+follow the interpretation. A declared clock alignment stays with the old source.
+Restoring a replaced file withdraws its replacement in the same command.

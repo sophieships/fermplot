@@ -102,6 +102,7 @@ def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
     )
     return SourceImpact(
         run_name=run.name,
+        filename=source.source_name,
         revision=str(run.data_revision),
         readings=db.scalar(
             select(func.sum(MeasurementChannel.point_count)).where(

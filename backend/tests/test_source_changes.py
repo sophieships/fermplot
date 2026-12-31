@@ -6,13 +6,22 @@ from uuid import uuid4
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import AssayResult, AuditLog, MeasurementChannel, Run, Sample
+from app.models.domain import (
+    AssayResult,
+    AuditLog,
+    CurationAction,
+    MeasurementChannel,
+    MeasurementPointOverride,
+    Run,
+    Sample,
+)
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership
 from tests.run_export_fixtures import _archive
 from tests.unit_resolution_support import (
+    choose_mapping_and_reprocess,
     create_run,
     ingest,
     ingest_session,
@@ -21,6 +30,7 @@ from tests.unit_resolution_support import (
     session_user,
     upload,
 )
+from tests.upload_fixtures import _approved_revision, _staged
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 CSV = "Timestamp,pH\n2026-07-01T07:00:00Z,6.8\n2026-07-01T08:00:00Z,6.9\n"
@@ -189,3 +199,173 @@ def test_delegated_credential_cannot_change_a_source(delegated):
             ).status_code
             == 403
         )
+
+
+def _seen_channel():
+    with SessionLocal() as db:
+        channel = db.query(MeasurementChannel).one()
+        return {
+            "measurement_type_id": str(channel.measurement_type_id),
+            "unit": channel.unit_symbol,
+        }
+
+
+def _remap(client, scientist, run_id, path):
+    choose_mapping_and_reprocess(
+        client,
+        scientist["Authorization"],
+        run_id,
+        "pH",
+        path.split("/")[3],
+        {"measurement_type_code": "od_600"},
+    )
+    with SessionLocal() as db:
+        return db.query(MeasurementChannel).one().measurement_type_id
+
+
+@pytest.mark.parametrize("action", ["replace", "keep_both"])
+def test_compare_growing_export_before_committing(client, scientist, action):
+    run_id = create_run("Daily")
+    path = _import(client, scientist, run_id)
+    metric = _remap(client, scientist, run_id, path)
+    points = [
+        {"data_source_id": path.split("/")[3], "column_name": "pH", "row_index": row}
+        for row in (0, 1)
+    ]
+    seen = _seen_channel()
+    for route, payload in (
+        ("edit-value", {**seen, "point": points[0], "value_numeric": 6.7, "reason": "Check"}),
+        ("deviation-note", {"points": [points[0]], "note": "Probe changed"}),
+    ):
+        _confirm(
+            client,
+            keyed(scientist),
+            f"/api/curation/measurements/{route}",
+            {**payload, "change_reason": "data_curation"},
+        )
+    corrected = client.post(
+        "/api/curation/measurements/mark-invalid",
+        headers=keyed(scientist),
+        json={"points": points, "reason": "Drift", "change_reason": "data_curation"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    updated = CSV.replace("6.9", "7.0") + "2026-07-01T09:00:00Z,7.1\n"
+    body = {
+        "action": action,
+        "staged_file_id": _staged(client, scientist, "new.csv", updated.encode()),
+    }
+    preview = client.post(path + "/preview", headers=scientist, json=body)
+    assert preview.status_code == 200, preview.text
+    diff = preview.json()["comparison"]
+    assert (diff["same"], diff["added"], diff["missing"]) == (1, 1, 0)
+    assert diff["changed_count"] == 1
+    assert [(point["old"], point["new"]) for point in diff["changed"]] == [(6.9, 7)]
+    with SessionLocal() as db:
+        assert db.query(MeasurementChannel).one().point_count == 2
+    assert len(diff["left_behind"]) == 1
+    confirm = {**body, "review": preview.json()["review"], "change_reason": "correction"}
+    headers = keyed(scientist)
+    result = _confirm(client, headers, path, confirm)
+    assert _confirm(client, headers, path, confirm).json() == result.json()
+    with SessionLocal() as db:
+        assert sorted(c.point_count for c in db.query(MeasurementChannel)) == (
+            [3] if action == "replace" else [2, 3]
+        )
+        current = db.query(MeasurementChannel).filter(MeasurementChannel.point_count == 3).one()
+        assert current.measurement_type_id == metric
+        overrides = db.query(MeasurementPointOverride).filter_by(
+            data_source_id=current.data_source_id
+        )
+        if action == "replace":
+            assert {(point.row_index, point.value, point.quality) for point in overrides} == {
+                (0, 6.7, None),
+                (0, None, "bad"),
+            }
+            note = (
+                db.query(CurationAction)
+                .filter(
+                    CurationAction.target_identity.contains(
+                        [{"primary": {"data_source_id": str(current.data_source_id)}}]
+                    ),
+                    CurationAction.action_type == "add_deviation_note",
+                )
+                .one()
+            )
+            assert note.note == "Probe changed"
+        else:
+            assert overrides.count() == 0
+    if action == "replace":
+        restore, _ = _review(client, scientist, path, "restore")
+        _confirm(client, keyed(scientist), path, restore)
+        with SessionLocal() as db:
+            assert str(db.query(MeasurementChannel).one().data_source_id) == path.split("/")[3]
+
+
+def test_remapped_edit_stays_with_old_export(client, scientist):
+    run = create_run("Remap")
+    path = _import(client, scientist, run)
+    seen = _seen_channel()
+    point = {"data_source_id": path.split("/")[3], "column_name": "pH", "row_index": 0}
+    _confirm(
+        client,
+        keyed(scientist),
+        "/api/curation/measurements/edit-value",
+        {
+            **seen,
+            "point": point,
+            "value_numeric": 6.7,
+            "reason": "Check",
+            "change_reason": "data_curation",
+        },
+    )
+    _remap(client, scientist, run, path)
+    updated = _staged(client, scientist, "v2.csv", CSV.replace("6.9", "7.0").encode())
+    body = {"action": "replace", "staged_file_id": updated}
+    preview = client.post(path + "/preview", headers=scientist, json=body)
+    assert preview.status_code == 200, preview.text
+    (skipped,) = preview.json()["comparison"]["left_behind"]
+    assert "pH" in skipped and "metric or unit changed" in skipped
+    _confirm(
+        client,
+        keyed(scientist),
+        path,
+        {**body, "review": preview.json()["review"], "change_reason": "correction"},
+    )
+    with SessionLocal() as db:
+        edit = db.query(CurationAction).filter_by(action_type="edit_value").one()
+        assert edit.target_identity
+        assert edit.target_identity[0]["primary"]["data_source_id"] == point["data_source_id"]
+        assert not db.query(MeasurementPointOverride).count()
+
+
+def test_folder_and_direct_upload_follow_replaced_bytes(client, scientist, source_preview_worker):
+    run = create_run("Daily upload")
+    csv = "Time (h),OD 600\n0,0.1\n1,0.2\n"
+    path = _import(client, scientist, run, csv)
+    admin = {"Authorization": ingest_session()}
+    old = _staged(client, admin, "original.csv", csv.encode())
+    _, revision = _approved_revision(client, admin, old)
+    for version in ("3", "4"):
+        updated = _staged(
+            client, scientist, f"v{version}.csv", csv.replace("0.2", "0." + version).encode()
+        )
+        body, _ = _review(client, scientist, path, "replace", staged_file_id=updated)
+        _confirm(client, keyed(scientist), path, body)
+        with SessionLocal() as db:
+            path = f"/api/data-sources/{db.query(MeasurementChannel).one().data_source_id}/change"
+    refused = upload(client, scientist["Authorization"], "daily.csv", csv, run)
+    assert refused.status_code == 409 and "v4.csv" in refused.text, refused.text
+    staged = client.get(f"/api/source-files/{old}", headers=admin).json()
+    assert staged["ingested_source"]["id"] == path.split("/")[3]
+    plan = client.post(
+        "/api/source-file-batches",
+        headers=keyed(admin),
+        json={
+            "source_profile_revision_id": revision,
+            "rows": [{"source_file_id": old, "run_id": run, "timezone": "UTC"}],
+        },
+    )
+    assert plan.status_code == 201, plan.text
+    batch = client.get(f"/api/source-file-batches/{plan.json()['result']['id']}", headers=admin)
+    (item,) = batch.json()["files"]
+    assert (item["status"], item["reason"]["code"]) == ("skipped", "duplicate_ingested")
