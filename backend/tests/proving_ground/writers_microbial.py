@@ -63,6 +63,7 @@ class Table:
 
     def save(self, sep=",", encoding="utf-8", comma=False, sheet=None, merge=False):
         if sheet:
+            self.points = [p.model_copy(update={"sheet": sheet}) for p in self.points]
             _workbook(self.path, self.rows, [], merge, title=sheet)
             return
         with self.path.open("w", encoding=encoding, newline="") as handle:

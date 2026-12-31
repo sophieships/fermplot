@@ -184,7 +184,7 @@ with its own layout and faults. The scale-up recipe gives vessel names and
 capacities in seed order. Export templates are synthetic. Vendor documentation
 informs the channel choices and export formats.
 
-For a sample calculation, give an inclusive `window_h` in elapsed hours and
+For each entry in `sample_jobs`, give an inclusive `window_h` in elapsed hours and
 `inputs` in simulator units. The key uses all draws in the window for `mean`
 and `peak`. Endpoint methods use the natural log of the ratio per hour
 (`log_slope`), the concentration change per hour (`productivity`), or the

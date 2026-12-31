@@ -293,11 +293,7 @@ def canonical(point: Point, source: Source):
 
 def generate(folder: Path, destination: Path) -> Truth:
     lab = load(folder)
-    scales = (
-        lab.scale_l
-        if isinstance(lab.scale_l, dict)
-        else {f"V{i + 1:02}": lab.scale_l for i in range(lab.vessels)}
-    )
+    scales = lab.scale_l if isinstance(lab.scale_l, dict) else dict.fromkeys(lab.names, lab.scale_l)
     runs = {v: simulate(lab, i, scale) for i, (v, scale) in enumerate(scales.items())}
     start = lab.start or START
     files = destination / "files"
@@ -314,7 +310,6 @@ def generate(folder: Path, destination: Path) -> Truth:
         )
         for vessel, run in runs.items()
         for target in lab.answers
-        if target.method == "harvest"
     ]
     omitted = []
     readings = {}
@@ -350,10 +345,10 @@ def generate(folder: Path, destination: Path) -> Truth:
             raise ValueError(f"No reading for {answer.vessel} {answer.metric} at harvest")
         if abs(round(answer.value, 3) - answer.value) > answer.tolerance:
             raise ValueError(f"Tolerance below instrument precision for {answer.metric}")
-    for target in lab.answers:
-        if target.method != "harvest":
-            from tests.proving_ground.microbial import sample_answer
+    if lab.sample_jobs:
+        from tests.proving_ground.microbial import sample_answer
 
+        for target in lab.sample_jobs:
             for vessel, run in runs.items():
                 answers.append(sample_answer(target, vessel, run.samples, readings))
     if set(omitted) != set(lab.left_out) or len(omitted) != len(lab.left_out):

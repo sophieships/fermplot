@@ -5,7 +5,7 @@ model = "ecoli_recombinant"
 scale_l = 2
 duration_h = 24
 feed_start_h = 8
-answers = [
+sample_jobs = [
   { metric = "Pre-feed growth rate", method = "log_slope", inputs = ["OD 600"], window_h = [2, 6], unit = "1/h", tolerance = 0.0002 },
 ]
 left_out = [{ file = "OD-Korrektur.csv", at = "C2:C15", reason = "dilution already applied" }]
@@ -19,3 +19,6 @@ columns = ["Temperature (C)", "DO (%)", "pH", "Feed Delivered (kg)"]
 kind = "offline"
 style = "od"
 columns = ["OD 600"]
+
+[metrics]
+"OD 600" = "od_600"

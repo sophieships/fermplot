@@ -4,7 +4,7 @@ import json
 import pytest
 
 from tests.proving_ground.generate import generate
-from tests.proving_ground.manifest import LABS
+from tests.proving_ground.manifest import LABS, load
 
 pytestmark = pytest.mark.synth
 
@@ -40,9 +40,8 @@ def test_microbial_jobs_have_plausible_answers_and_tank_inventories(tmp_path, na
         bench, pilot = [process[a.vessel]["trajectory"][0] for a in truth.answers]
         assert pilot["Vessel Volume (L)"] / bench["Vessel Volume (L)"] == pytest.approx(15)
     if name == "chemostat":
-        for answer in truth.answers:
-            assert answer.window_h is not None
-            start, end = answer.window_h
+        for answer, job in zip(truth.answers, load(LABS / name).sample_jobs, strict=True):
+            start, end = job.window_h
             rows = process[answer.vessel]["trajectory"]
             concentrations = [r["Glucose (g/L)"] for r in rows if start <= r["Time (h)"] <= end]
             assert max(concentrations) - min(concentrations) < answer.tolerance

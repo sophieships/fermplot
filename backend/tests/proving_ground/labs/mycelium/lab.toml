@@ -4,7 +4,7 @@ seed = 3105
 model = "streptomyces"
 scale_l = 5
 duration_h = 72
-answers = [
+sample_jobs = [
   { metric = "Peak viscosity", method = "peak", inputs = ["Viscosity (mPa.s)"], window_h = [0, 72], unit = "mPa.s", tolerance = 0.0005 },
 ]
 left_out = [{ file = "MYC.lvm", at = "C198", reason = "failed sensor" }]
@@ -18,3 +18,6 @@ columns = ["Torque (N.m)", "DO (%)"]
 kind = "offline"
 style = "viscosity"
 columns = ["Viscosity (mPa.s)", "Dry Cell Weight (g/L)"]
+
+[metrics]
+"Viscosity" = "broth_viscosity"

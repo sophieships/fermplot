@@ -5,7 +5,7 @@ model = "bacillus_secreted"
 scale_l = 4
 duration_h = 36
 feed_start_h = 7
-answers = [
+sample_jobs = [
   { metric = "Enzyme productivity", method = "productivity", inputs = ["Product Concentration (g/L)"], window_h = [21, 36], unit = "g/L/h", tolerance = 0.00007 },
 ]
 left_out = []
@@ -19,3 +19,7 @@ columns = ["DO.PV (%)", "pH.PV", "pH.SP"]
 kind = "offline"
 style = "enzyme"
 columns = ["Product Concentration (g/L)", "Protease Activity (AU/mL)"]
+
+[metrics]
+"DO.PV" = "do"
+"pH.PV" = "ph"

@@ -6,6 +6,7 @@ from statistics import fmean
 
 from scripts.synth_data.run_table import split_unit
 from tests.proving_ground.generate import Answer, Run
+from tests.proving_ground.manifest import Operand
 
 TIME = "Time (h)"
 DCW = "Dry Cell Weight (g/L)"
@@ -144,4 +145,23 @@ def sample_answer(target, vessel, samples, readings):
     value = calculate(draws)
     if abs(value - calculate(rounded)) > target.tolerance:
         raise ValueError(f"Tolerance below file precision for {target.metric}")
-    return Answer(**target.model_dump(), vessel=vessel, value=value)
+    calculation = {
+        "mean": "Arithmetic mean of the sampled concentrations",
+        "peak": "Maximum sampled value",
+        "log_slope": "Natural log of final over initial OD divided by elapsed hours",
+        "productivity": "Final minus initial concentration divided by elapsed hours",
+        "yield": "Ethanol gain divided by glucose consumed",
+    }[target.method]
+    rows = draws if target.method in {"mean", "peak"} else [draws[0], draws[-1]]
+    return Answer(
+        **target.model_dump(exclude={"window_h", "inputs", "method"}),
+        vessel=vessel,
+        value=value,
+        time=end,
+        calculation=calculation,
+        inputs=[
+            Operand(vessel=vessel, metric=split_unit(column)[0], time=row[TIME])
+            for column in target.inputs
+            for row in rows
+        ],
+    )

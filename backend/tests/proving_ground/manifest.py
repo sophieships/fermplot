@@ -99,8 +99,6 @@ class Target(Model):
     inputs: list[Text | Operand] = Field(default_factory=list)
     unit: Text
     tolerance: Annotated[float, Field(ge=0)]
-    method: Literal["harvest", "log_slope", "yield", "productivity", "peak", "mean"] = "harvest"
-    window_h: tuple[float, float] | None = None
 
     @property
     def column(self) -> str:
@@ -197,7 +195,17 @@ class Package(Recipe[Instrument]):
     steps: list[Job] = Field(default_factory=list)
 
 
+class SampleJob(Model):
+    metric: Text
+    unit: Text
+    tolerance: Annotated[float, Field(ge=0)]
+    method: Literal["log_slope", "yield", "productivity", "peak", "mean"]
+    inputs: list[Text]
+    window_h: tuple[float, float]
+
+
 class Lab(Recipe[Source]):
+    sample_jobs: list[SampleJob] = Field(default_factory=list)
     seed: NonNegativeInt
     model: Literal[
         "ecoli_recombinant",
@@ -222,7 +230,7 @@ class Lab(Recipe[Source]):
         if isinstance(self.scale_l, dict) and len(self.scale_l) != self.vessels:
             raise ValueError("Supply one scale per vessel")
         if (
-            not self.answers
+            not (self.answers or self.sample_jobs)
             or len(set(self.names)) != self.vessels
             or len(self.names) != self.vessels
         ):
@@ -247,19 +255,16 @@ class Lab(Recipe[Source]):
         for target in self.answers:
             if target.calculation:
                 raise ValueError("A calculation requires an independently supplied answer key")
-            if target.method != "harvest":
-                if (
-                    not target.window_h
-                    or not 0 <= target.window_h[0] < target.window_h[1] <= self.duration_h
-                ):
-                    raise ValueError("Choose an interval within the run")
-                if (
-                    len(target.inputs) != (2 if target.method == "yield" else 1)
-                    or not set(target.inputs) <= available
-                ):
-                    raise ValueError("Supply observed inputs for the calculation")
-            elif target.inputs or target.window_h or target.column not in available:
+            if target.column not in available:
                 raise ValueError(f"No source for {target.column}")
+        for job in self.sample_jobs:
+            if not 0 <= job.window_h[0] < job.window_h[1] <= self.duration_h:
+                raise ValueError("Choose an interval within the run")
+            if (
+                len(job.inputs) != (2 if job.method == "yield" else 1)
+                or not set(job.inputs) <= available
+            ):
+                raise ValueError("Supply observed inputs for the calculation")
         if any(item.file not in self.files for item in self.left_out):
             raise ValueError("Unknown source in left_out")
         return self

@@ -4,7 +4,7 @@ seed = 3107
 model = "chemostat"
 scale_l = 2
 duration_h = 96
-answers = [
+sample_jobs = [
   { metric = "Low D glucose", method = "mean", inputs = ["Glucose (g/L)"], window_h = [40, 48], unit = "g/L", tolerance = 0.0005 },
   { metric = "High D glucose", method = "mean", inputs = ["Glucose (g/L)"], window_h = [88, 96], unit = "g/L", tolerance = 0.0005 },
 ]

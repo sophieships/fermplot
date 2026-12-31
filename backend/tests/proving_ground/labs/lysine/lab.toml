@@ -4,7 +4,7 @@ seed = 3104
 model = "corynebacterium"
 scale_l = 3
 duration_h = 32
-answers = [
+sample_jobs = [
   { metric = "L-lysine productivity", method = "productivity", inputs = ["L-lysine (g/L)"], window_h = [0, 32], unit = "g/L/h", tolerance = 0.00004 },
 ]
 left_out = []

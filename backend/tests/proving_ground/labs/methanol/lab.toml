@@ -1,11 +1,12 @@
 story = "Our Pichia tank K11 (V01) switched from glycerol to methanol. We inoculated at 08:00 Berlin time on 25 October 2025. A new shift exported the second day in minutes from inoculation. The exhaust logger spans the repeated hour."
 job = "What was the highest residual methanol we actually sampled from 12 h to harvest, in g/L? The GC results already account for the 1:10 dilution. The balance shows cumulative delivery, not residual methanol."
+start = 2025-10-25T06:00:00Z
 seed = 3102
 model = "pichia_methanol"
 scale_l = 3
 duration_h = 48
 feed_start_h = 8
-answers = [
+sample_jobs = [
   { metric = "Peak sampled methanol", method = "peak", inputs = ["Methanol (g/L)"], window_h = [12, 48], unit = "g/L", tolerance = 0.0005 },
 ]
 left_out = []

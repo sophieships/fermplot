@@ -4,7 +4,7 @@ seed = 3103
 model = "yeast_ethanol"
 scale_l = 2
 duration_h = 36
-answers = [
+sample_jobs = [
   { metric = "Apparent ethanol yield", method = "yield", inputs = ["Ethanol (g/L)", "Glucose (g/L)"], window_h = [0, 24], unit = "g/g", tolerance = 0.00003 },
 ]
 left_out = [{ file = "RID-02.csv", at = "30", reason = "rejected injection" }]
