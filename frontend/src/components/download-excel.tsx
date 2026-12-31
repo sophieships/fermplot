@@ -30,7 +30,7 @@ export function DownloadExcel({
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(selection),
               cache: 'no-store',
-              timeout: 180_000,
+              timeout: 300_000,
             });
       downloadFile(file.blob, file.filename ?? 'fermplot.xlsx');
     } catch (error) {

@@ -36,7 +36,9 @@ def excel_download(
     name = "comparison" if isinstance(selection, RunComparisonRequest) else "runs"
     with closing(sqlite3.connect("")) as spool:
         data = ExcelData(spool, running_release() or request.app.version)
-        with scientific_read_session(bind, operation=route_template(request.scope)) as snapshot:
+        with scientific_read_session(
+            bind, operation=route_template(request.scope), timeout_ms=30_000
+        ) as snapshot:
             if isinstance(selection, tuple):
                 target, identity = TargetType.EXPERIMENT, selection[0]
                 name = f"experiment-{identity}"
@@ -48,15 +50,19 @@ def excel_download(
                     target, identity = TargetType.RUN, selection[0]
                     name = f"run-{identity}"
         path = data.save()
+    try:
         register_prepared_bundle(request, path)
-    filename = f"fermplot-{name}.xlsx"
-    record_export_audit(
-        bind,
-        request=request,
-        actor=actor,
-        target_type=target,
-        target_id=str(identity),
-        workspace_id=workspace,
-        parameters={"format": "xlsx", "filename": filename, "run_ids": ids},
-    )
-    return PreparedBundleResponse(path, media_type=XLSX, filename=filename, headers=NO_STORE)
+        filename = f"fermplot-{name}.xlsx"
+        record_export_audit(
+            bind,
+            request=request,
+            actor=actor,
+            target_type=target,
+            target_id=str(identity),
+            workspace_id=workspace,
+            parameters={"format": "xlsx", "filename": filename, "run_ids": ids},
+        )
+        return PreparedBundleResponse(path, media_type=XLSX, filename=filename, headers=NO_STORE)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise

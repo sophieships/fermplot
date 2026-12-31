@@ -144,7 +144,7 @@ export function ResultsExport({
           studyResultsAPI.exportMatrix(
             experimentId,
             { ...matrixParams(selection), format: 'xlsx' },
-            { timeout: 180_000 }
+            { timeout: 300_000 }
           )
         }
       />
