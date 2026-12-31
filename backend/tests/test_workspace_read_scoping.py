@@ -256,6 +256,11 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert mixed_comparison.status_code == 404
         assert mixed_comparison.json()["detail"] == {"code": "comparison_runs_not_found"}
         assert ids["company_run"] not in mixed_comparison.text
+        mixed_excel = client.post(
+            "/api/runs/export.xlsx", json=[ids["sandbox_run"], ids["company_run"]]
+        )
+        assert mixed_excel.status_code == 404
+        assert ids["company_run"] not in mixed_excel.text
 
         duplicate_comparison = client.post(
             "/api/runs/compare",

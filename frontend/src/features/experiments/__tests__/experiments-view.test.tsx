@@ -110,7 +110,10 @@ describe('Experiment library', () => {
     await screen.findByRole('link', { name: 'Experiment 51' });
     expect(lastListParams()).toEqual({ limit: '50', offset: '50' });
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search experiments' }), 'glucose');
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search experiments and notes' }),
+      'glucose'
+    );
 
     await waitFor(() =>
       expect(lastListParams()).toEqual({
@@ -122,7 +125,7 @@ describe('Experiment library', () => {
     await waitFor(() => expect(router.state.location.href).toBe('/experiments?search=glucose'));
     expect(router.history.length).toBe(1);
 
-    await user.clear(screen.getByRole('searchbox', { name: 'Search experiments' }));
+    await user.clear(screen.getByRole('searchbox', { name: 'Search experiments and notes' }));
 
     await waitFor(() => expect(lastListParams()).toEqual({ limit: '50', offset: '0' }));
   });
@@ -236,7 +239,7 @@ describe('Experiment library', () => {
     await waitFor(() => expect(lastListParams()).toEqual({ limit: '50', offset: '0' }));
     expect(router.state.location.href).toBe('/experiments');
     expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: 'Search experiments' })).toHaveValue('');
+    expect(screen.getByRole('searchbox', { name: 'Search experiments and notes' })).toHaveValue('');
   });
 
   it('shows the failure and retries on request', async () => {

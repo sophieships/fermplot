@@ -1,6 +1,7 @@
 """Column labels that distinguish measurements from units and sample metadata."""
 
 import re
+from collections.abc import Iterable
 
 VALUE_NAME = re.compile(
     r"(?:values?|werte?|val|reading|result|messwert|quantit[ée])(?:\s*[(\[].*[)\]])?", re.IGNORECASE
@@ -31,7 +32,7 @@ _STATUS = re.compile(
 _UNIT_TOKEN = re.compile(r"[%°/]|^(?:pH|rpm|vvm|s|min|h|[µmk]?g|m?l|[µmn]?m|au)$", re.I)
 
 
-def possible_key(header: str, cells: list[tuple[int, str]]) -> bool:
+def possible_key(header: str, cells: Iterable[tuple[int, str]]) -> bool:
     if _STATUS.fullmatch(header):
         return False
     if UNIT_NAME.fullmatch(header):

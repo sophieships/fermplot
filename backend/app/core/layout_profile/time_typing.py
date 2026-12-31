@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import re
+from array import array
 from dataclasses import dataclass
-from datetime import date
-from typing import Any, get_args
+from itertools import islice
+from typing import Any, Literal
 
-from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, read_time, read_value
+from app.core.layout_profile.cells import (
+    TIMESTAMP_PATTERNS,
+    CellRejected,
+    join_clock,
+    read_time,
+    read_value,
+)
 from app.core.layout_profile.columns import (
     Elapsed,
     ElapsedHms,
@@ -15,19 +22,24 @@ from app.core.layout_profile.columns import (
     Timestamp,
     TimestampFormat,
 )
-from app.core.layout_profile.proposal import Cell, QuestionKind
+from app.core.layout_profile.draft_rows import Filled, PackedColumn
+from app.core.layout_profile.numbers import ungroup
+from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
 from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME, TIMEISH
+from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
 
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
-_HMS = re.compile(r"(\d{1,7}):([0-5]\d):([0-5]\d)(?:\.\d+)?", re.ASCII)
-_FORMATS = get_args(TimestampFormat)
-_ORDER_LABELS = {
-    "dd.mm.yyyy hh:mm:ss": ("dd.mm.yyyy", "mm.dd.yyyy"),
-    "mm/dd/yyyy hh:mm:ss am/pm": ("dd/mm/yyyy", "mm/dd/yyyy"),
-    "mm/dd/yyyy hh:mm": ("dd/mm/yyyy", "mm/dd/yyyy"),
-}
+_HMS = re.compile(r"(\d{1,7}):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?", re.ASCII)
+_FORMATS: tuple[TimestampFormat, ...] = ("iso8601", *TIMESTAMP_PATTERNS)
+_DATE = re.compile(r"\d{1,4}[-./]\d{1,2}[-./]\d{2,4}(?:T00:00:00)?")
+_CLOCK = re.compile(r"\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)? *(?:[ap]m)?", re.I)
+_LOCAL_ORDERS = (
+    Timestamp(kind="timestamp", format="day_first"),
+    Timestamp(kind="timestamp", format="month_first"),
+)
+type Cells = list[tuple[int, str]] | Filled
 _Shown = tuple[Cell, ...]
 
 
@@ -81,13 +93,13 @@ def time_role(encoding: TimeEncoding) -> dict[str, Any]:
 def is_number(text: str, decimal: str) -> bool:
     """Return whether a non-missing cell reads as a finite number under ``decimal``."""
     try:
-        read_value(text, decimal)
+        read_value(ungroup(text, decimal), decimal)
     except CellRejected:
         return False
     return True
 
 
-def _fits(encoding: TimeEncoding, cells: list[tuple[int, str]], decimal: str) -> int:
+def _fits(encoding: TimeEncoding, cells: Cells, decimal: str) -> int:
     fitting = 0
     for index, text in cells:
         try:
@@ -100,29 +112,99 @@ def _fits(encoding: TimeEncoding, cells: list[tuple[int, str]], decimal: str) ->
     return fitting
 
 
-def _swapped_fits(form: TimestampFormat, cells: list[tuple[int, str]]) -> bool:
-    for _, text in cells:
-        match = TIMESTAMP_PATTERNS[form].fullmatch(text)
-        assert match is not None
-        try:
-            date(int(match["year"]), int(match["day"]), int(match["month"]))
-        except ValueError:
-            return False
-    return True
+def paired_values(sheet: Sheet, day: int, clock: int) -> Filled:
+    indices: array[int] = array("I")
+    column = PackedColumn(None)
+    for index, row in sheet.all_rows():
+        if row[day].strip() and row[clock].strip():
+            indices.append(index)
+            column.append(join_clock(row[day], row[clock]))
+    return Filled(indices, column)
 
 
-def _date_order(form: TimestampFormat, shown: _Shown) -> TimeTyping:
-    written = Timestamp(kind="timestamp", format=form)
-    day_label, month_label = _ORDER_LABELS[form]
-    day_first = form.startswith("dd")
-    day = Choice("day_first", f"Day first ({day_label})", time_role(written) if day_first else None)
-    month = Choice(
-        "month_first", f"Month first ({month_label})", None if day_first else time_role(written)
+def paired_clocks(sheet: Sheet) -> dict[int, int]:
+    """Match separate date and time columns only when their labels and values agree."""
+    dates = [
+        p
+        for p, name in enumerate(sheet.header)
+        if re.fullmatch("date|datum|dato|fecha", name, re.I)
+    ]
+    times = [
+        p
+        for p, name in enumerate(sheet.header)
+        if re.fullmatch(
+            r"(?:time|clock|uhrzeit|zeit|heure|hora|tid|klokkeslæt)(?:[ _]+(?:UTC|GMT))?",
+            name,
+            re.I,
+        )
+    ]
+    if len(dates) != 1 or len(times) != 1:
+        return {}
+    day, clock = dates[0], times[0]
+    if any(
+        _DATE.fullmatch(row[day].strip()) and _CLOCK.fullmatch(row[clock].strip())
+        for _, row in sheet.all_rows()
+    ):
+        return {day: clock}
+    return {}
+
+
+def decisive_date_order(cell: tuple[int, str]) -> Literal["day_first", "month_first"] | None:
+    """Return an order only when just one calendar reading is possible."""
+    left, right = (_fits(choice, [cell], ".") for choice in _LOCAL_ORDERS)
+    if left == right:
+        return None
+    return "day_first" if left else "month_first"
+
+
+def _dates(
+    cells: Cells,
+    decimal: str,
+    shown: _Shown,
+    clock: int | None,
+) -> TimeTyping | None:
+    def stamp(form: TimestampFormat) -> Timestamp:
+        return Timestamp(kind="timestamp", format=form, clock_column=clock)
+
+    def fits(form: TimestampFormat) -> int:
+        return _fits(stamp(form), cells, decimal)
+
+    if fits("iso8601") * 2 > len(cells):
+        return TimeTyping(stamp("iso8601"), evidence=shown)
+    formats: tuple[TimestampFormat, ...] = ("day_first", "month_first", "year_first")
+    counts = {order: fits(order) for order in formats}
+    best = max(counts.values())
+    if best * 2 <= len(cells):
+        return None
+    if counts["day_first"] and counts["month_first"]:
+        decisive = {order for cell in cells if (order := decisive_date_order(cell)) is not None}
+        if len(decisive) > 1:
+            return _encodings(cells, decimal, shown)
+    possible: list[TimestampFormat] = [order for order, n in counts.items() if n == best]
+    if possible == ["day_first", "month_first"] and all(
+        re.match(r"^0?(\d{1,2})[./-]0?\1[./-]", text) for _, text in cells
+    ):
+        possible = ["day_first"]
+    orders = {order: stamp(order) for order in possible}
+    legacy: tuple[tuple[TimestampFormat, TimestampFormat], ...] = (
+        ("dd.mm.yyyy hh:mm:ss", "day_first"),
+        ("mm/dd/yyyy hh:mm", "month_first"),
+        ("mm/dd/yyyy hh:mm:ss am/pm", "month_first"),
     )
-    return TimeTyping(None, "date_order", (day, month), shown, written)
+    for explicit, order in legacy:
+        if order in orders and fits(explicit) == len(cells):
+            orders[order] = stamp(explicit)
+    first = orders[possible[0]]
+    if len(possible) == 1:
+        return TimeTyping(first, evidence=shown)
+    choices = tuple(
+        Choice(order, order.replace("_", " ").capitalize(), time_role(time))
+        for order, time in orders.items()
+    )
+    return TimeTyping(None, "date_order", choices, shown, first)
 
 
-def _encodings(cells: list[tuple[int, str]], decimal: str, shown: _Shown) -> TimeTyping:
+def _encodings(cells: Cells, decimal: str, shown: _Shown) -> TimeTyping:
     choices = [Choice("unread", "Not a time column", UNREAD_OTHER)]
     counts = {
         "elapsed_hms": ("h:mm:ss", sum(_HMS.fullmatch(text) is not None for _, text in cells)),
@@ -134,18 +216,18 @@ def _encodings(cells: list[tuple[int, str]], decimal: str, shown: _Shown) -> Tim
     for key, (label, fitting) in counts.items():
         if fitting:
             choices.append(Choice(key, label, None, fitting))
-    choices.append(Choice("other", "A time grammar 1 does not read", None, 0))
+    choices.append(Choice("other", "Other time format", None, 0))
     return TimeTyping(None, "time_encoding", tuple(choices), shown)
 
 
 def _elapsed(
-    header: str, unit_cell: str | None, cells: list[tuple[int, str]], decimal: str, shown: _Shown
+    header: str, unit_cell: str | None, cells: Cells, decimal: str, shown: _Shown
 ) -> TimeTyping:
     stated = (header_unit(header), None if unit_cell is None else time_unit(unit_cell))
     named = {unit for unit in stated if unit is not None}
     if len(named) == 1:
         encoding = Elapsed(kind="elapsed", unit=named.pop())
-        if _fits(encoding, cells, decimal) < len(cells):
+        if _fits(encoding, cells, decimal) * 2 <= len(cells):
             return _encodings(cells, decimal, shown)
         return TimeTyping(encoding, evidence=shown)
     choices = tuple(
@@ -155,9 +237,31 @@ def _elapsed(
     return TimeTyping(None, "elapsed_unit", choices, shown, Elapsed(kind="elapsed", unit="h"))
 
 
-def _hms(matches: list[re.Match[str]], shown: _Shown) -> TimeTyping:
+def elapsed_parts(text: str) -> int:
+    """Zero in a two-part cell carries no evidence about the scale."""
+    text = text.strip()
+    if _HMS.fullmatch(text) is None or text.count(":") == 1 and not text.strip("0:"):
+        return 0
+    return text.count(":") + 1
+
+
+def _hms(header: str, cells: Cells, shown: _Shown) -> TimeTyping:
     encoding = ElapsedHms(kind="elapsed_hms")
-    if any(int(match[1]) >= 24 for match in matches):
+    two = all(t.count(":") == 1 for _, t in cells)
+    if two or any(elapsed_parts(t) == 2 for _, t in cells):
+        minutes = ElapsedHms(kind="elapsed_hms", minutes_first=True)
+        if two and (re.search(r"\bm{1,2}:ss\b", header, re.I) or header_unit(header) == "min"):
+            return TimeTyping(minutes, evidence=shown)
+        if two and (re.search(r"\bh{1,2}:mm\b", header, re.I) or header_unit(header) == "h"):
+            return TimeTyping(encoding, evidence=shown)
+        if not two:
+            encoding = ElapsedHms(kind="elapsed_hms", minutes_first=False)
+        choices = (
+            Choice("elapsed_hms", "Hours and minutes", time_role(encoding)),
+            Choice("elapsed_ms", "Minutes and seconds", time_role(minutes)),
+        )
+        return TimeTyping(None, "time_encoding", choices, shown, encoding)
+    if any(int(text.split(":")[0]) >= 24 for _, text in cells):
         return TimeTyping(encoding, evidence=shown)
     choices = (
         Choice("elapsed_hms", "Elapsed h:mm:ss", time_role(encoding)),
@@ -170,9 +274,10 @@ def _hms(matches: list[re.Match[str]], shown: _Shown) -> TimeTyping:
 def type_time(
     position: int,
     header: str,
-    cells: list[tuple[int, str]],
+    cells: Cells,
     decimal: str,
     unit_cell: str | None,
+    clock: int | None = None,
 ) -> TimeTyping | None:
     """Return what a column's non-missing cells say about its times, or None if not times.
 
@@ -182,26 +287,83 @@ def type_time(
         cells: Its non-missing cells, trimmed, with their zero-based lines.
         decimal: The file's decimal separator.
         unit_cell: Its units-row cell, when the file has a units row.
+        clock: Companion time-of-day column paired with this date.
     """
     if not cells:
         return None
-    shown = tuple(Cell(index + 1, position, text) for index, text in cells[:EVIDENCE_CELLS])
-    for form in _FORMATS:
-        encoding = Timestamp(kind="timestamp", format=form)
-        if _fits(encoding, cells[:1], decimal) and _fits(encoding, cells, decimal) == len(cells):
-            if form != "iso8601" and _swapped_fits(form, cells):
-                return _date_order(form, shown)
-            return TimeTyping(encoding, evidence=shown)
-    matches = [_HMS.fullmatch(text) for _, text in cells]
-    if all(matches):
-        return _hms([match for match in matches if match is not None], shown)
-    named = TIME_NAME.search(header) is not None
+    shown = tuple(Cell(index + 1, position, text) for index, text in islice(cells, EVIDENCE_CELLS))
+    if any(re.match(r"\d{1,4}[./-]\d{1,2}[./-]", t) for _, t in cells):
+        dates = _dates(cells, decimal, shown, clock)
+        if dates is not None:
+            return dates
+    matched = sum(_HMS.fullmatch(t) is not None for _, t in cells)
+    if matched == len(cells):
+        return _hms(header, cells, shown)
+    named = (
+        TIME_NAME.search(header) is not None
+        or (
+            header_unit(header) is not None
+            and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
+        )
+        or (
+            unit_cell is not None
+            and time_unit(unit_cell) is not None
+            and header.casefold().endswith(("time", "zeit", "tid"))
+        )
+    )
     stamped = STAMP_NAME.search(header) is not None
-    if all(is_number(text, decimal) for _, text in cells):
-        if named and not stamped:
-            return _elapsed(header, unit_cell, cells, decimal, shown)
-        return _encodings(cells, decimal, shown) if stamped else None
+    numbers = sum(is_number(text, decimal) for _, text in cells)
+    if header.casefold() == "tag" and not numbers:
+        return None
+    if numbers == len(cells):
+        if named or stamped:
+            second = Timestamp(kind="timestamp", format="unix_s")
+            millisecond = Timestamp(kind="timestamp", format="unix_ms")
+            for clock_time in (second, millisecond):
+                if _fits(clock_time, list(islice(cells, 1)), decimal) and _fits(
+                    clock_time, cells, decimal
+                ) == len(cells):
+                    return TimeTyping(clock_time, evidence=shown)
+            elapsed = _elapsed(header, unit_cell, cells, decimal, shown)
+            if stamped and all(
+                36526 <= read_value(ungroup(t, decimal), decimal) < 100000 for _, t in cells
+            ):
+                excel = Timestamp(kind="timestamp", format="excel_1900")
+                choices = (
+                    Choice("excel_1900", "Excel date number", time_role(excel)),
+                    *elapsed.choices,
+                )
+                if elapsed.time is not None:
+                    choices += (Choice("elapsed", "Elapsed time", time_role(elapsed.time)),)
+                return TimeTyping(None, "time_encoding", choices, shown, excel)
+            return elapsed
+        return None
+    if named and not stamped and 2 * numbers > len(cells) and not matched:
+        return _elapsed(header, unit_cell, cells, decimal, shown)
     timeish = sum(TIMEISH.fullmatch(text) is not None for _, text in cells)
     if timeish == len(cells) or (timeish and named):
         return _encodings(cells, decimal, shown)
     return None
+
+
+_TIME_KINDS: tuple[QuestionKind, ...] = ("time_encoding", "date_order", "elapsed_unit")
+
+
+def time_questions(typings: dict[int, TimeTyping]) -> list[Question]:
+    questions = []
+    for kind in _TIME_KINDS:
+        group = {p: typing for p, typing in typings.items() if typing.ask == kind}
+        if not group:
+            continue
+        choices = [(p, choice) for p, typing in group.items() for choice in typing.choices]
+        options = []
+        for option_id in dict.fromkeys(choice.id for _, choice in choices):
+            same = [(p, choice) for p, choice in choices if choice.id == option_id]
+            sets = {f"columns.{p}": c.column for p, c in same if c.column is not None}
+            counts = [c.explains for _, c in same if c.explains is not None]
+            explains = sum(counts) if counts else None
+            options.append(Option(option_id, same[0][1].label, sets, explains))
+        evidence = tuple(cell for typing in group.values() for cell in typing.evidence)
+        questions.append(Question("", kind, tuple(group), tuple(options), evidence, True))
+
+    return questions

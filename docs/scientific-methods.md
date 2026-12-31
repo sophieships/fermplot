@@ -6,6 +6,12 @@ design-of-experiments methods live in [`docs/statistical-methods.md`](statistica
 Authoritative input schemas, refusal codes, and edge-case rules live in the backend
 services and their `@pytest.mark.reference` tests.
 
+## Incomplete time-series imports
+
+Calculations withhold channels with missing readings identified during layout import.
+See [import methods](import-methods.md) for coverage, number formats, date order,
+elapsed time and how omissions affect reported results.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
@@ -99,8 +105,11 @@ consumed, and ratios of concentration differences are not yields.
   using prior harvest concentration at `final_harvest` and pre-harvest working volume
   `V_final`: `final_pre_harvest` (`/ (V_final · Δt)`), `culture_average` (adding back
   samples and partial harvests, `/ ∫ V(t) dt`), `production_phase` (from a chosen start
-  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
-  perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
+  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). The
+  `final_pre_harvest`, `production_phase` and `whole_cycle` variants add back product
+  removed in partial harvests during the calculation interval and exclude product
+  removed in analytical samples. Continuous and perfusion runs refuse.
+  `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
   `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all
   four variants, volumes after the last of these before `final_harvest` exclude the final

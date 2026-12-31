@@ -11,8 +11,10 @@ from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     Column,
+    NumberFormat,
     Selection,
     TimeColumn,
+    Timestamp,
     ValueColumn,
 )
 from app.core.layout_profile.grammar_model import GrammarModel
@@ -69,21 +71,6 @@ class Header(GrammarModel):
         return find
 
 
-class NumberFormat(GrammarModel):
-    decimal: Literal[".", ","]
-    missing: tuple[str, ...] = ()
-
-    @field_validator("missing")
-    @classmethod
-    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
-        if any(not marker or marker != marker.strip() for marker in missing):
-            raise ValueError("a missing marker is blank or has surrounding whitespace")
-        folded = Counter(marker.casefold() for marker in missing)
-        if any(count > 1 for count in folded.values()):
-            raise ValueError("missing markers repeat, ignoring case")
-        return tuple(sorted(missing))
-
-
 class Series(GrammarModel):
     """The one series a file is read for: a series key's value or a value column's label."""
 
@@ -132,7 +119,7 @@ class UnreadRows(GrammarModel):
         return text.strip() in self.texts
 
 
-class LayoutProfile(GrammarModel):
+class TableLayout(GrammarModel):
     """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
@@ -150,7 +137,6 @@ class LayoutProfile(GrammarModel):
     # Omit when None so profiles without optional fields keep their canonical digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
-    target: Literal["timeseries", "samples"]
 
     def read_block(self) -> ReadBlock | None:
         """Return the block a reading reads: the selected series', else the first by marker."""
@@ -179,12 +165,7 @@ class LayoutProfile(GrammarModel):
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Return unread cells for the supplied series names.
-
-        With value labels, keep each requested value column and its time column readable,
-        including shared time columns. With a series key, still check the key, identifier,
-        and unread-row cells of other rows.
-        """
+        """Keep series keys, identifiers and unread-row labels readable outside the selection."""
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
             checked = {key, *self.positions("identifier")}
@@ -201,6 +182,10 @@ class LayoutProfile(GrammarModel):
                 read.update((index, column.time_column))
         measured = (*self.positions("time"), *labels)
         return Selection(unread=frozenset(index for index in measured if index not in read))
+
+
+class LayoutProfile(TableLayout):
+    target: Literal["timeseries", "samples"]
 
     def _headers(self) -> list[tuple[str, tuple[str, ...]]]:
         own = [] if self.blocks is None else self.blocks.read
@@ -253,6 +238,11 @@ class LayoutProfile(GrammarModel):
             raise ValueError("record types require a delimited file")
         times = set(self.positions("time"))
         values = self.positions("value")
+        for column in self.columns:
+            if isinstance(column, TimeColumn) and isinstance(column.time, Timestamp):
+                clock = column.time.clock_column
+                if clock is not None and clock not in self.positions("unread"):
+                    raise ValueError("A separate clock must name a companion column")
         if not times:
             raise ValueError("no column has the time role")
         clocks = [

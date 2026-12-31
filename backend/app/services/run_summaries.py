@@ -196,6 +196,8 @@ def _series_key(part: ChannelStats) -> ChannelSeriesKey[UUID]:
 def _stored_summary(
     chunks: list[ChannelStats], all_bad: set[UUID], need_points: bool
 ) -> MetricSummary | None:
+    if any(part.import_gap for part in chunks):
+        return MetricSummary(0, 0, sum(part.channel.point_count for part in chunks), "import_gap")
     if any(part.eligibility.reviewed for part in chunks):
         return None
     eligible = [part for part in chunks if part.eligibility.reason is None]
@@ -369,6 +371,17 @@ def _summaries(
             return names, results, candidate
         columns.clear()
     return names, results, None
+
+
+def summarize_metric_columns(
+    db: Session,
+    actor: Principal,
+    visible: list[UUID],
+    requested: list[RunSummaryColumnSelection],
+) -> dict[tuple[str, str], MetricSummary]:
+    """Read selected channel summaries without scanning unrelated runs-list quality arrays."""
+    _, results, _ = _summaries(db, actor, visible, requested, [], {}, set())
+    return results
 
 
 def _single_unit(summaries: list[MetricSummary]) -> str | None:

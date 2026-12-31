@@ -26,6 +26,7 @@ import { ruleControls } from './layout-review-rules';
 import { LayoutReviewTable } from './layout-review-table';
 import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
 
+const LibraryReview = lazy(() => import('./library-review'));
 const LayoutReviewSplit = lazy(() =>
   import('./layout-review-split').then((module) => ({ default: module.LayoutReviewSplit }))
 );
@@ -39,7 +40,8 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
   if (review.choosing !== null) return 'Reading the chosen table…';
   if (draft.unknownQuestion) return 'Unknown layout question';
   if (!review.tableConfirmed) return 'Choose the table to read.';
-  if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
+  if (draft.unreadable !== null)
+    return `Cannot use “${draft.unreadable}”. Choose another option or edit the file.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
   return previewReason(review.rules) ?? (name.trim() ? null : 'Name the profile.');
 }
@@ -123,6 +125,21 @@ export function LayoutReview({
   const table = (
     <LayoutReviewTable review={review} inspection={inspection.data} requireSheet={requireSheet} />
   );
+  if (review.library?.length) {
+    return (
+      <Suspense fallback={<Skeleton className="h-40" />}>
+        <LibraryReview
+          items={review.library}
+          stagedId={stagedId}
+          timezone={timezone}
+          busy={busy}
+          blockedReason={blockedReason}
+          onUpload={onUpload}
+          onReview={() => review.route('new')}
+        />
+      </Suspense>
+    );
+  }
   if (extending) {
     const { match, extend } = opened;
     const next = match?.next_revision;
@@ -170,6 +187,7 @@ export function LayoutReview({
     return (
       <LayoutReviewMatch
         matches={opened.offer}
+        ambiguousDate={proposal?.questions.some((q) => q.kind === 'date_order') ?? false}
         busy={working}
         blockedReason={blockedReason}
         stagedId={stagedId}
@@ -275,6 +293,7 @@ export function LayoutReview({
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}
+          loadOmissions={preview.data.loadOmissions}
           zone={timezone}
           stale={stale}
           rule={ruleControls(review.rules, channels, working)}
