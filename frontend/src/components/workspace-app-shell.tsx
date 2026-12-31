@@ -2,19 +2,40 @@ import { lazy, Suspense } from 'react';
 import { AppSidebar } from '@/components/app-sidebar';
 import { BreadcrumbTitleProvider } from '@/components/breadcrumb-title-provider';
 import { DemoBanner } from '@/components/demo-banner';
-import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
-import { HelpModal } from '@/components/modals/help-modal';
-import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
-import { SettingsModal } from '@/components/modals/settings-modal';
+import {
+  KeyboardShortcutsProvider,
+  useKeyboardShortcuts,
+} from '@/components/keyboard-shortcuts-provider';
 import { SiteHeader } from '@/components/site-header';
 import { StaleCatalogueBanner } from '@/components/stale-catalogue-banner';
 import { Button } from '@/components/ui/button';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
+import { oidcMode } from '@/lib/auth-mode';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const SearchModal = lazy(() =>
   import('@/components/modals/search-modal').then((module) => ({ default: module.SearchModal }))
 );
+
+const WorkspaceModals = lazy(() => import('@/components/modals/workspace-modals'));
+
+function ModalRegistry() {
+  const { loadSearch, loadModals } = useKeyboardShortcuts();
+  return (
+    <>
+      {loadSearch && (
+        <Suspense fallback={null}>
+          <SearchModal />
+        </Suspense>
+      )}
+      {loadModals && (
+        <Suspense fallback={null}>
+          <WorkspaceModals />
+        </Suspense>
+      )}
+    </>
+  );
+}
 
 function WorkspaceStatus({
   title,
@@ -41,8 +62,16 @@ function WorkspaceStatus({
 }
 
 export function WorkspaceAppShell({ children }: { children: React.ReactNode }): React.ReactElement {
-  const { error, isAuthenticated, isLoading, isSwitching, isWorkspaceReady, retry, scopeKey } =
-    useCurrentUser();
+  const {
+    error,
+    isAuthenticated,
+    isLoading,
+    isSwitching,
+    isWorkspaceReady,
+    principal,
+    retry,
+    scopeKey,
+  } = useCurrentUser();
 
   let content: React.ReactNode = children;
   if (isLoading || isSwitching) {
@@ -53,6 +82,13 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
     content = <WorkspaceStatus title="Identity unavailable" onRetry={retry} />;
   } else if (!isAuthenticated) {
     content = <WorkspaceStatus title="Not signed in" />;
+  } else if (oidcMode() && principal?.workspaces.length === 0) {
+    content = (
+      <WorkspaceStatus
+        title="No workspace yet"
+        description="Ask your administrator to add you to a workspace, then refresh this page."
+      />
+    );
   } else if (!isWorkspaceReady) {
     content = (
       <WorkspaceStatus
@@ -82,12 +118,7 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
             </div>
           </SidebarInset>
         </BreadcrumbTitleProvider>
-        <KeyboardShortcutsModal />
-        <Suspense fallback={null}>
-          <SearchModal />
-        </Suspense>
-        <HelpModal />
-        <SettingsModal />
+        <ModalRegistry />
       </KeyboardShortcutsProvider>
     </SidebarProvider>
   );

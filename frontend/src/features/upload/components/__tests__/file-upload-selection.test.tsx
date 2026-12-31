@@ -175,6 +175,13 @@ describe('FileUpload selection', () => {
     expect(screen.queryByText('Uploading...')).toBeNull();
   });
 
+  it('groups system files without staging them', async () => {
+    await renderUpload();
+    await selectFiles('one.csv', '.DS_Store', 'Thumbs.db', '~$book.xlsx', '__MACOSX/copy.csv');
+    expect(screen.getByText('Skipped system files (4)')).toBeVisible();
+    expect(api.requestsTo('post', '/api/source-files')).toHaveLength(1);
+  });
+
   it('removes only the file asked for', async () => {
     await renderUpload();
     await selectFiles('one.csv', 'two.csv');
@@ -187,18 +194,18 @@ describe('FileUpload selection', () => {
 
   it('marks the drop zone while a file is dragged over it and adds the dropped file', async () => {
     await renderUpload();
-    expect(screen.getByText('Drag and drop a file here')).toBeInTheDocument();
+    expect(screen.getByText('Drop files, a folder or a ZIP here')).toBeInTheDocument();
 
     fireEvent.dragOver(dropZone());
     expect(screen.getByText('Release to drop files')).toBeInTheDocument();
     fireEvent.dragLeave(dropZone());
-    expect(screen.getByText('Drag and drop a file here')).toBeInTheDocument();
+    expect(screen.getByText('Drop files, a folder or a ZIP here')).toBeInTheDocument();
 
     fireEvent.dragOver(dropZone());
     fireEvent.drop(dropZone(), { dataTransfer: { files: [textFile('dropped.csv')] } });
     await settle();
 
-    expect(screen.getByText('Drag and drop a file here')).toBeInTheDocument();
+    expect(screen.getByText('Drop files, a folder or a ZIP here')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Selected Files:' })).toBeInTheDocument();
     expect(screen.getByText('dropped.csv')).toBeInTheDocument();
   });
@@ -212,15 +219,17 @@ describe('FileUpload without upload permission', () => {
 
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Browse for files' })).toBeDisabled();
-    expect(screen.queryByText('Drag and drop a file here')).toBeNull();
+    expect(screen.queryByText('Drop files, a folder or a ZIP here')).toBeNull();
   });
 
-  it('offers the browse label and drop zone when uploads are allowed', async () => {
+  it('offers the browse button and drop zone when uploads are allowed', async () => {
     await renderUpload();
 
-    expect(screen.queryByRole('button', { name: 'Browse for files' })).toBeNull();
-    expect(screen.getByText('Browse for files')).toBeInTheDocument();
-    expect(screen.getByText('Drag and drop a file here')).toBeInTheDocument();
+    const opened = vi.fn();
+    screen.getByLabelText('Browse for files').addEventListener('click', opened);
+    fireEvent.click(screen.getByRole('button', { name: 'Browse for files' }));
+    expect(opened).toHaveBeenCalledOnce();
+    expect(screen.getByText('Drop files, a folder or a ZIP here')).toBeInTheDocument();
   });
 
   it('ignores a dropped file', async () => {
@@ -238,17 +247,17 @@ describe('FileUpload without upload permission', () => {
 
     view.update({});
 
-    expect(screen.getByText('Drag and drop a file here')).toBeInTheDocument();
+    expect(screen.getByText('Drop files, a folder or a ZIP here')).toBeInTheDocument();
   });
 
   it('hides staging for files chosen before uploads were refused', async () => {
     const view = await renderUpload();
     await selectFiles('one.csv', 'two.csv');
-    expect(screen.getByRole('button', { name: 'Stage 2 files' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Files to import' })).toBeInTheDocument();
 
     view.update({ readOnlyReason: reason });
 
-    expect(screen.queryByRole('button', { name: 'Stage 2 files' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Files to import' })).toBeNull();
   });
 });
 

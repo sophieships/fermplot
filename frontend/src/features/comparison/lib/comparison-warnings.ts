@@ -32,6 +32,7 @@ export const COMPARISON_WARNING_LABELS: Record<RunComparisonWarningCode, string>
   missing_absolute_timestamps: 'No absolute timestamps',
   metadata_incomplete: 'Incomplete measurement metadata',
   missing_relative_time: 'No relative time',
+  import_gap: 'Readings left out during import',
   non_numeric_skipped: 'Non-numeric values skipped',
   no_curated_measurements: 'Run has no time-series measurements',
 };

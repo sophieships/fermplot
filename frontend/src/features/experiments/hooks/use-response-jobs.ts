@@ -66,6 +66,7 @@ export function useResponseJob(jobId: string | null, enabled: boolean) {
 
 const ErrorDetailSchema = z.object({
   code: z.string(),
+  metric_code: z.string().optional(),
   errors: z
     .array(z.object({ pointer: z.string(), code: z.string() }))
     .max(100)
@@ -85,7 +86,8 @@ const jobDiagnostics: Record<string, string> = {
 };
 const jobFailures: Record<string, string> = {
   ...SHARED_REFUSALS,
-  pilot_plan_inactive: 'No approved plan is active, so nothing can be computed.',
+  pilot_plan_inactive:
+    'Ask an administrator to activate a reviewed catalog plan before computing results.',
   pilot_plan_stale: 'The approved plan predates the current unit catalog.',
   pilot_plan_changed: 'The approved plan changed while the request was admitted. Try again.',
   experiment_not_editable: 'Only planned or active experiments accept a recompute.',
@@ -130,6 +132,7 @@ export function useResponseJobCommand({
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [metricCode, setMetricCode] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -154,6 +157,7 @@ export function useResponseJobCommand({
   const reset = useCallback(() => {
     setError(null);
     setDiagnostics([]);
+    setMetricCode(null);
     setConflict(false);
     setMessage(null);
   }, []);
@@ -232,6 +236,13 @@ export function useResponseJobCommand({
         fail('The server refused this selection. Reload the results and choose again.');
       } else if (isAPIError(failure) && failure.status < 500) {
         setPending(null);
+        if (detail?.metric_code) {
+          setMetricCode(detail.metric_code);
+          fail(
+            `${detail.metric_code} needs calculation approval from an installation administrator.`
+          );
+          return false;
+        }
         fail(
           (detail?.code && jobFailures[detail.code]) ??
             (command.kind !== 'cancel'
@@ -260,6 +271,7 @@ export function useResponseJobCommand({
     busy,
     error,
     diagnostics,
+    metricCode,
     conflict,
     message,
     pendingRetry: pendingSignature !== null,

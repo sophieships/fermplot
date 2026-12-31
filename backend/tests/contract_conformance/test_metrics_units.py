@@ -92,6 +92,7 @@ def test_catalogue_requests_for_a_missing_row_answer_not_found(catalogue_request
     addressed = [operation for operation in OPERATIONS if operation.path_parameters]
     bodies = {
         METRIC: {},
+        "POST /api/metrics/{code}/review": {"review_digest": "a" * 64, "absent_unit": "withhold"},
         UNIT: {"conversion_offset": 0},
         "PUT /api/metric-types/{metric_id}/quality-rules": {"quality_rules": []},
     }
@@ -108,7 +109,7 @@ def test_catalogue_requests_for_a_missing_row_answer_not_found(catalogue_request
 
 OVERFLOW = 1_000_000_000
 REFUSALS = [
-    ("POST /api/metrics", {"display_name": ""}, (422, "metric_code_empty")),
+    ("POST /api/metrics", {"display_name": "-"}, (422, "metric_code_empty")),
     (
         "POST /api/metrics",
         {"display_name": "Contract absent unit", "default_unit_id": UNKNOWN},
@@ -118,7 +119,7 @@ REFUSALS = [
     (UNIT, {"base_unit_id": UNKNOWN}, (404, "base_unit_not_found")),
 ]
 LONG_METHOD = {
-    "display_name": "",
+    "display_name": "-",
     "basis": "00000",
     "method": "000000000",
     "wavelength": 4.039784372389151e213,

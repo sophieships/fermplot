@@ -25,17 +25,19 @@ from app.services.species_conversion import load_species_rows
 from app.services.species_rules import composition
 
 
-def balance_response_metrics(db: Session, spec: ScientificSpecV2, pointer: str) -> dict[str, UUID]:
-    """Validate and lock the catalog metrics that the new definition will pin."""
+def balance_response_metrics(
+    db: Session, spec: ScientificSpecV2, pointer: str, *, lock: bool = True
+) -> dict[str, UUID]:
+    """Validate the catalog metrics and lock them when pinning a definition."""
     inputs = spec_inputs(spec)
+    query = (
+        select(MeasurementType)
+        .where(MeasurementType.id.in_({given.metric_id for given in inputs.values()}))
+        .order_by(MeasurementType.id)
+    )
     metrics = {
         metric.id: metric
-        for metric in db.scalars(
-            select(MeasurementType)
-            .where(MeasurementType.id.in_({given.metric_id for given in inputs.values()}))
-            .order_by(MeasurementType.id)
-            .with_for_update(read=True)
-        )
+        for metric in db.scalars(query.with_for_update(read=True) if lock else query)
     }
     paths = {
         key: f"{pointer}/{key}" if key not in spec.inputs else f"{pointer}/inputs/{key}"

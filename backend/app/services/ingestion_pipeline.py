@@ -791,7 +791,17 @@ class IngestionPipeline:
         normalization_failed = norm_metadata is not None and not norm_metadata.get(
             "unit_normalized", True
         )
-        quality = "suspect" if normalization_failed else "good"
+        questionable = (raw.raw_metadata or {}).get("questionable")
+        quality = "suspect" if normalization_failed or questionable else "good"
+        flags = None
+        if questionable:
+            flags = [
+                build_validation_flag(
+                    rule="source_quality",
+                    severity="warn",
+                    message="Instrument marked this reading questionable",
+                )
+            ]
 
         return NormalizedPoint(
             job_id=raw.job_id,
@@ -816,6 +826,7 @@ class IngestionPipeline:
             original_value=raw.value_numeric,
             value_condition=raw.value_condition,
             quality=quality,
+            validation_flags=flags,
             norm_metadata=norm_metadata,
         )
 
@@ -978,15 +989,33 @@ class IngestionPipeline:
             data_source.layout_signature = layout
             data_source.layout_fingerprint = fingerprint_layout(layout)
 
-        excel_rows = result["metadata"].get("accounting", {}).get("excel_time_rows")
+        accounting = result["metadata"].get("accounting", {})
         variables = result["metadata"].get("variables", [])
+        omitted = accounting.get("omitted_channels", [])
+        missing_metrics: set[str] = set()
+        if omitted:
+            resolver = MetricResolver(self._db)
+            missing_metrics = {
+                metric.code
+                for name in omitted
+                if (metric := resolver.resolve(name).metric) is not None
+            }
         self._record_step(
             job,
             step,
             t0,
             {
                 "rows_parsed": len(raw_records),
-                **({"excel_time_rows": excel_rows} if excel_rows is not None else {}),
+                **(
+                    {"omitted_channels": omitted, "omitted_metrics": sorted(missing_metrics)}
+                    if omitted
+                    else {}
+                ),
+                **{
+                    k: accounting[k]
+                    for k in ("excel_time_rows", "omissions", "source_marks")
+                    if k in accounting
+                },
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,
@@ -1357,13 +1386,15 @@ class IngestionPipeline:
                 rows,
                 key=lambda row: (row.time_hours is None, row.time_hours or 0.0),
             )
-            for row in sorted_rows:
-                row.validation_flags = None
             points = RulePoints.of(
                 [row.time_hours for row in sorted_rows],
                 [row.value_numeric for row in sorted_rows],
             )
-            row_flags: dict[int, list[ValidationFlag]] = {}
+            row_flags = {
+                p: list(row.validation_flags)
+                for p, row in enumerate(sorted_rows)
+                if row.validation_flags is not None
+            }
             for evaluation in engine.evaluate(points, mt, mt.quality_rules):
                 position = evaluation["point"]
                 row = sorted_rows[position]
@@ -1735,6 +1766,20 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(rows),
+                **(
+                    {
+                        "omissions": parsed.omissions,
+                        "omitted_metrics": sorted(
+                            {
+                                item["channel"]
+                                for group in parsed.omissions
+                                for item in group["items"]
+                            }
+                        ),
+                    }
+                    if parsed.omissions
+                    else {}
+                ),
                 **(
                     {"excel_time_rows": parsed.excel_time_rows}
                     if parsed.excel_time_rows is not None

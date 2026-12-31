@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ast
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -37,6 +39,7 @@ _CODE_SOURCES = (
     "core/layout_profile/cells.py",
     "core/layout_profile/container.py",
     "core/layout_profile/executor.py",
+    "core/layout_profile/joint_keys.py",
     "core/layout_profile/refusal.py",
     "core/layout_profile/samples.py",
     "core/layout_profile/unread_rows.py",
@@ -130,11 +133,14 @@ def _local_assignments(tree: ast.Module) -> dict[str, list[ast.expr]]:
     return assigned
 
 
-def _declared_codes() -> dict[str, set[str]]:
+def _declared_codes(
+    sources: tuple[str, ...] = _CODE_SOURCES, **http_positions: int
+) -> dict[str, set[str]]:
     """Collect every stable failure code the ingestion modules can produce."""
-    trees = {path: ast.parse((_APP / path).read_text()) for path in _CODE_SOURCES}
+    trees = {path: ast.parse((_APP / path).read_text()) for path in sources}
     constants = _string_constants(trees)
     positions = _code_parameter_positions(trees)
+    positions.update(http_positions)
 
     def resolve(
         node: ast.expr | None,
@@ -167,6 +173,9 @@ def _declared_codes() -> dict[str, set[str]]:
             codes.setdefault(value, set()).add(origin)
 
     for path, tree in trees.items():
+        # Route modules reuse names such as INVALID_REQUEST for different codes.
+        if http_positions:
+            constants.update(_string_constants({path: tree}))
         local = _local_assignments(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
@@ -176,6 +185,9 @@ def _declared_codes() -> dict[str, set[str]]:
                         for target in statement.targets
                     ):
                         record(resolve(statement.value, local), f"{path}:{node.name}")
+            elif isinstance(node, ast.Return) and path.startswith("api/source_file_"):
+                if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                    record({node.value.value}, path)
             elif isinstance(node, ast.Call):
                 for keyword in node.keywords:
                     if keyword.arg in _CODE_FIELDS:
@@ -292,3 +304,64 @@ def test_an_origin_refusal_names_ten_samples_and_counts_the_rest():
     assert "Sample 'S10' (id-10): 5.0 h supplied, 3.0 h from its timestamp." in message
     assert "S11" not in message
     assert "2 more samples disagree." in message
+
+
+def test_import_refusals_have_a_reason_and_a_next_step():
+    from app.core.layout_profile import refusal
+    from app.main import app
+
+    sources = tuple(
+        str(path.relative_to(_APP))
+        for folder in ("api", "api/endpoints", "services")
+        for pattern in (
+            "upload*.py",
+            "ingestion.py",
+            "source_file*.py",
+            "source_profile*.py",
+            "staged_source_files.py",
+        )
+        for path in (_APP / folder).glob(pattern)
+    )
+    codes = set(FAILURE_POLICIES) | set(
+        _declared_codes(sources, Refusal=1, BatchRefusal=0, coded_refusal=0)
+    )
+    codes.update(
+        value for name, value in vars(refusal).items() if name.isupper() and isinstance(value, str)
+    )
+
+    schema = app.openapi()
+    seen = set()
+
+    def visit(value):
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+        elif isinstance(value, dict):
+            ref = value.get("$ref")
+            if ref and ref not in seen:
+                seen.add(ref)
+                visit(schema["components"]["schemas"][ref.rsplit("/", 1)[1]])
+            code = value.get("properties", {}).get("code", {})
+            if "const" in code:
+                codes.add(code["const"])
+            codes.update(code.get("enum", ()))
+            for item in value.values():
+                visit(item)
+
+    for path, operations in schema["paths"].items():
+        if path.startswith(("/api/upload", "/api/source-", "/api/ingestions")):
+            visit(operations)
+    lib = _APP.parents[1] / "frontend/src/lib"
+    catalog = json.loads((lib / "import-messages.json").read_text())
+    catalog.update(json.loads((lib / "instrument-messages.json").read_text()))
+    assert sorted(codes - catalog.keys()) == []
+    for code, message in catalog.items():
+        reason, action = message.split("\n")
+        assert reason.strip() and action.strip(), code
+        assert not re.search(
+            r"\b(?:enter|type(?: in)?|substitute|fill in|replace with) "
+            r"(?!the recorded |the sample code from )"
+            r"|\b(?:use|try|put) (?:a ratio such as )?[-+]?\d",
+            action,
+            re.IGNORECASE,
+        ), f"{code}: never suggest an unrecorded value"

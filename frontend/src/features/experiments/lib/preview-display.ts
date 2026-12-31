@@ -9,7 +9,7 @@ import {
 } from '@/lib/validation/response-preview.schema';
 import { DIMENSIONLESS_UNSUPPORTED } from './response-drafts';
 
-export type PreviewRefusal = { text: string; reload: boolean };
+export type PreviewRefusal = { text: string; reload: boolean; metricCode?: string };
 export type PreviewRefusalDetail = z.infer<typeof PreviewRefusalSchema>['detail'];
 
 export const PREVIEW_CANCELLED = 'The preview was canceled. Nothing was computed.';
@@ -28,6 +28,8 @@ const REFUSAL_TEXT: Record<string, string> = {
   preview_validation_failed:
     'The server refused this draft definition. Review the fields and preview again.',
   preview_cancelled: PREVIEW_CANCELLED,
+  pilot_plan_inactive:
+    'Ask an administrator to activate a reviewed catalog plan before previewing.',
   preview_plan_changed:
     'The approved plan changed while the preview ran. Reload the experiment and preview again.',
   pilot_plan_stale:
@@ -53,6 +55,12 @@ export function previewRefusal(
   status: number,
   detail: PreviewRefusalDetail | null
 ): PreviewRefusal {
+  if (detail?.metric_code)
+    return {
+      text: `${detail.metric_code} needs calculation approval from an installation administrator.`,
+      metricCode: detail.metric_code,
+      reload: false,
+    };
   if (status === 429)
     return {
       text:
@@ -66,7 +74,7 @@ export function previewRefusal(
       detail && Object.hasOwn(REFUSAL_TEXT, detail.code)
         ? REFUSAL_TEXT[detail.code]
         : UNNAMED_REFUSAL,
-    reload: status === 409,
+    reload: status === 409 && detail?.code !== 'pilot_plan_inactive',
   };
 }
 

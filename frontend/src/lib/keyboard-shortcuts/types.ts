@@ -24,6 +24,9 @@ export interface KeyboardShortcut {
 export interface KeyboardShortcutsContextValue {
   shortcuts: KeyboardShortcut[];
   isModalOpen: (modalId: ModalId) => boolean;
+  loadSearch: boolean;
+  loadModals: boolean;
+  preloadModal: (modalId: ModalId) => void;
   openModal: (modalId: ModalId) => void;
   closeModal: (modalId: ModalId) => void;
   toggleModal: (modalId: ModalId) => void;

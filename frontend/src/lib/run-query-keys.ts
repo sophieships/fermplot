@@ -8,6 +8,12 @@ import { runDataQueryKey, runDataRunKey } from './run-data-query';
  * revision is a new key and the old one is dropped rather than refetched in place.
  */
 export const runKeys = {
+  followUps: (scopeKey: string, ids: readonly string[], experiment?: string) =>
+    ['follow-ups', scopeKey, ids, experiment] as const,
+  sheets: (scopeKey: string, ids: readonly string[]) => ['vessel-sheets', scopeKey, ids] as const,
+  setup: (scopeKey: string, runId?: string) => ['run-setup', scopeKey, runId] as const,
+  allStatusFacets: (scopeKey: string) => ['run-facets', scopeKey, 'all-statuses'] as const,
+  seedTrain: (scopeKey: string) => ['seed-train', scopeKey] as const,
   detail: (scopeKey: string, runId: string) => ['run', scopeKey, runId] as const,
   factCatalog: (scopeKey: string, catalog: string) =>
     ['run-fact-catalog', scopeKey, catalog] as const,
@@ -78,6 +84,10 @@ export const runKeys = {
   ) => ['analysis', scopeKey, runId, 'runs', page] as const,
   quantities: (scopeKey: string, runId: string, revision: DataRevision, catalog: string) =>
     ['run-quantities', scopeKey, runId, revision, catalog] as const,
+  quantityReadings: (scope: string, id: string, analysis: string, offset: number) =>
+    ['quantity-readings', scope, id, analysis, offset] as const,
+  quantityPhases: (scope: string, id: string, rev: DataRevision) =>
+    ['quantity-phases', scope, id, rev] as const,
   quantityInputs: (
     scopeKey: string,
     runId: string,

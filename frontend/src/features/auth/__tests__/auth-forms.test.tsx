@@ -5,6 +5,7 @@ import { signIn } from '@/__tests__/auth-form';
 import { refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { principalFixture } from '@/__tests__/fixtures/principal';
 import { renderAt } from '@/__tests__/memory-router';
+import { setAuthMode } from '@/lib/auth-mode';
 import { ForgotPasswordForm, RECEIVED_MESSAGE } from '../components/forgot-password-form';
 import { LoginForm } from '../components/login-form';
 import { RequestAccessForm } from '../components/request-access-form';
@@ -29,10 +30,16 @@ describe('LoginForm', () => {
 
   beforeEach(() => api.on('get', '/api/auth/demo', { available: false }));
 
+  it('warns about unsaved edits after a session expires', async () => {
+    await open('/login?expired=1');
+    expect(screen.getByRole('alert')).toHaveTextContent(/unsaved edits/i);
+  });
+
   it('submits the credentials, seeds the provider and goes to /runs in place of sign-in', async () => {
     api.on('post', '/api/auth/login', principal);
     const { router } = await open();
 
+    expect(screen.queryByRole('button', { name: /institution/ })).not.toBeInTheDocument();
     await fillAndSubmit();
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
@@ -42,6 +49,16 @@ describe('LoginForm', () => {
     });
     expect(signIn).toHaveBeenCalledWith(principal);
     expect(router.history.length).toBe(1);
+  });
+
+  it('offers a same-site institutional sign-in and keeps the administrator fallback', async () => {
+    setAuthMode('jwt', 'admin_password_only');
+    await open('/login?oidc=failed');
+    const button = screen.getByRole('button', { name: 'Sign in with your institution' });
+    expect(button.closest('form')).toHaveAttribute('method', 'post');
+    expect(button.closest('form')).toHaveAttribute('action', '/api/auth/oidc/start');
+    expect(screen.getByRole('button', { name: 'Administrator sign-in' })).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Institutional sign-in failed');
   });
 
   it('offers the demo when the server says it is available', async () => {
@@ -105,6 +122,7 @@ describe('LoginForm', () => {
     api.on('post', '/api/auth/login', principal);
     const { router } = await open(`/login?${search}`);
 
+    expect(screen.queryByRole('button', { name: /institution/ })).not.toBeInTheDocument();
     await fillAndSubmit();
 
     await waitFor(() => expect(router.state.location.href).toBe(destination));

@@ -54,7 +54,7 @@ const SPAN_UNITS: readonly [string, number][] = [
   ['min', 1 / 60],
 ];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const NUMERIC_DATE = /^(\d{1,2})[./](\d{1,2})[./](\d{4})\s+(.+)$/;
+const NUMERIC_DATE = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?:[ T]+(.+))?$/;
 
 export function asRecord(value: FieldValue | undefined): LayoutFields | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
@@ -100,6 +100,14 @@ function profileDocument(fields: LayoutFields): LayoutFields {
     { length: width },
     (_, position) => fields[`columns.${position}`] ?? null
   );
+  if (fields['header.unnamed']) {
+    const clock = columns.findIndex((role) => asRecord(role)?.role === 'time');
+    return {
+      ...document,
+      ...nested,
+      columns: columns.map((role) => role ?? { role: 'value', time_column: clock }),
+    };
+  }
   return { ...document, ...nested, columns };
 }
 
@@ -110,6 +118,7 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unreadable: string | null = null;
   let unknownQuestion = false;
   for (const question of proposal.questions) {
+    if (question.options[0]?.id === 'unplaced' && !fields.series) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;
       continue;
@@ -129,7 +138,13 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
             ? { [path]: option.sets[path] }
             : {};
       if (Object.keys(sets).length === 0) unreadable ??= option.label;
-      Object.assign(fields, sets);
+      for (const [path, value] of Object.entries(sets)) {
+        const role = asRecord(value);
+        fields[path] =
+          path.startsWith('columns.') && role?.series
+            ? { ...asRecord(fields[path]), ...role }
+            : value;
+      }
     }
   }
   const profile =
@@ -156,9 +171,16 @@ export function timeColumns(draft: LayoutDraft, proposal: LayoutProposal): Reado
 export function readDate(text: string, optionId: string): string | null {
   const match = NUMERIC_DATE.exec(text.trim());
   if (!match) return null;
-  const [day, month] = optionId === 'day_first' ? [match[1], match[2]] : [match[2], match[1]];
+  const [day, month, yearPart] =
+    optionId === 'year_first'
+      ? [match[3], match[2], match[1]]
+      : optionId === 'day_first'
+        ? [match[1], match[2], match[3]]
+        : [match[2], match[1], match[3]];
   const name = MONTHS[Number(month) - 1];
-  return name && Number(day) >= 1 ? `${Number(day)} ${name} ${match[3]}, ${match[4]}` : null;
+  if (!name || Number(day) < 1) return null;
+  const year = yearPart.length === 2 ? (Number(yearPart) < 30 ? '20' : '19') + yearPart : yearPart;
+  return `${Number(day)} ${name} ${year}${match[4] ? `, ${match[4]}` : ''}`;
 }
 
 function readNumber(text: string, decimal: string): number | null {

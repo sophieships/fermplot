@@ -2,12 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
-import { analysisChoices, responseAuthoring } from '@/__tests__/fixtures/response';
+import { analysisChoices, balanceResult, responseAuthoring } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
 import { ResponseHistory } from '../components/response-history';
 import { ReviewRuns } from '../components/review-runs';
-import { balanceResult, historyEntry, ids } from './study-results-fixtures';
+import { historyEntry, ids } from './study-results-fixtures';
 
 const HISTORY = '/api/experiments/{experiment_id}/responses/{response_id}/history';
 const DIFF = '/api/experiments/{experiment_id}/responses/{response_id}/diff';

@@ -36,6 +36,12 @@ interface RunsQueryState {
 function toQuery({ filters, page, sort, metricColumns }: RunsQueryState): RunsSearch {
   return {
     status: [...filters.status, ...filters.undeclaredStatus],
+    strain: filters.strain,
+    medium: filters.medium,
+    strain_medium_match:
+      filters.strain.length && filters.medium.length && filters.strainMediumMatch === 'or'
+        ? 'or'
+        : undefined,
     search: filters.searchQuery || undefined,
     started_after: filters.startedAfter || undefined,
     started_before: filters.startedBefore || undefined,
@@ -47,6 +53,7 @@ function toQuery({ filters, page, sort, metricColumns }: RunsQueryState): RunsSe
     organism: filters.organism || undefined,
     product: filters.product || undefined,
     campaign: filters.campaign || undefined,
+    seed_source: filters.seedSource || undefined,
     experiment_id: filters.experimentId || undefined,
     flagged: filters.flagged ? 'true' : undefined,
     page: page > FIRST_PAGE ? String(page) : undefined,
@@ -93,6 +100,9 @@ function initialFilters(search: RunsSearch): RunsFilterState {
   const status = Object.values(RunStatus).filter((value) => requested.has(value));
   return {
     status,
+    strain: [...new Set(search.strain?.filter(Boolean))],
+    medium: [...new Set(search.medium?.filter(Boolean))],
+    strainMediumMatch: search.strain_medium_match === 'or' ? 'or' : 'and',
     undeclaredStatus: [...requested].filter((value) => !declared.includes(value)),
     startedAfter: dateParam(search.started_after),
     startedBefore: dateParam(search.started_before),
@@ -105,6 +115,7 @@ function initialFilters(search: RunsSearch): RunsFilterState {
     organism: search.organism || '',
     product: search.product || '',
     campaign: search.campaign || '',
+    seedSource: search.seed_source || '',
     experimentId: experimentIdParam(search.experiment_id),
     flagged: search.flagged === 'true',
   };

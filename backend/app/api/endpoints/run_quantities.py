@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.admission import admitted_preparation, get_scientific_db
@@ -14,17 +14,19 @@ from app.auth import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
+from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.response_preview import PREVIEW_REQUEST_BYTES
 from app.schemas.run_quantities import (
     QuantityCommand,
     QuantityInputs,
     QuantityPreview,
     QuantityRead,
+    QuantityReadings,
 )
 from app.schemas.runs import RunCommandReceiptRead
-from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import command_body
 from app.services.quantity_inputs import quantity_inputs
+from app.services.quantity_readings import read_quantity_observations
 from app.services.run_commands import visible_run
 from app.services.run_quantities import preview_quantity, read_quantities, write_quantity
 
@@ -62,7 +64,7 @@ def list_run_quantities(
 def preview_run_quantity(
     request: Request,
     run_id: UUID,
-    spec: ScientificSpecV1,
+    spec: ResponseSpec,
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_scientific_db, scope="function"),
 ) -> QuantityPreview:
@@ -115,3 +117,21 @@ def get_quantity_inputs(
     db: Session = Depends(get_scientific_db, scope="function"),
 ) -> QuantityInputs:
     return quantity_inputs(db, actor, run_id, include_suspect)
+
+
+@router.get(
+    "/runs/{run_id}/quantities/readings",
+    response_model=QuantityReadings,
+    operation_id="run_quantity_readings",
+    dependencies=[Depends(require_workspace_viewer), Depends(admitted_preparation)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_quantity_readings(
+    request: Request,
+    run_id: UUID,
+    analysis_id: UUID,
+    offset: int = Query(0, ge=0, le=25000000),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> QuantityReadings:
+    return read_quantity_observations(db, active_workspace(actor).id, run_id, analysis_id, offset)

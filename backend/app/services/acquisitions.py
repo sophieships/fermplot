@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import String, func, select
 from sqlalchemy.orm import Session
 
+from app.core.layout_profile import column_letters
 from app.core.quality import MeasurementQuality
 from app.models.domain import Acquisition, AcquisitionSourceSegment, DataSource, Run
 
@@ -63,11 +64,12 @@ class ChannelTokenCollision(ValueError):
 
 
 def source_cell_origin(
-    source_id: UUID | str, row_index: int, column_name: str
+    source_id: UUID | str, row_index: int, column_name: str, source_row: str | None = None
 ) -> dict[str, str | int]:
     """Return source coordinates stable across ingestion generations."""
     return {
         "kind": "source_cell",
+        **({"cell": f"{column_letters(row_index)}{source_row}"} if source_row is not None else {}),
         "data_source_id": str(source_id),
         "row_index": row_index,
         "column_name": column_name,

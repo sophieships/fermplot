@@ -3,19 +3,21 @@ import { getRouteApi, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
+import { Notes } from '@/components/notes/notes';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isExperimentNotFound, useExperiment } from '@/hooks/use-experiment';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { pluralize } from '@/lib/count-label';
+import { dynamic } from '@/lib/dynamic';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { UuidSchema } from '@/lib/validation/common.schema';
-import { ExperimentActivity } from './components/experiment-activity';
 import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentCompletions } from './components/experiment-completions';
 import { ExperimentDesign } from './components/experiment-design';
@@ -33,6 +35,11 @@ import { ExperimentRunsSection } from './components/experiment-runs-section';
 import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { StudyResults } from './components/study-results';
 import { experimentDisplayName, experimentRunsLink } from './lib/experiment-utils';
+
+const ExperimentActivity = dynamic(
+  () => import('./components/experiment-activity').then((module) => module.ExperimentActivity),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
 
 const experimentRoute = getRouteApi('/_dashboard/experiments/$id');
 
@@ -63,14 +70,14 @@ function ExperimentDetailContent({
   captureId,
 }: {
   experimentId: string;
-  initialTab: 'results' | 'overview';
+  initialTab: 'results' | 'overview' | 'runs' | 'conditions';
   captureId?: string;
 }) {
   // A malformed id is a 422 server-side; it can name nothing, so it reads as not found
   // without a request.
   const validId = UuidSchema.safeParse(experimentId).success ? experimentId : null;
   const query = useExperiment(validId);
-  const [tab, setTab] = useState<string>(initialTab);
+  const [tab, setTab] = useState<string>(initialTab === 'conditions' ? 'design' : initialTab);
   const [bindingRequest, setBindingRequest] = useState(0);
   const experiment = isAccessRefusal(query.error) ? undefined : query.data;
 
@@ -119,6 +126,7 @@ function ExperimentDetailContent({
         titleAside={<ExperimentStatusBadge status={experiment.status} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Notes subject="experiment" id={experiment.id} />
             <ExperimentAuthoring experiment={experiment} />
             <ExperimentLifecycle experiment={experiment} />
             <ExperimentDuplicate experiment={experiment} />
@@ -218,6 +226,7 @@ function ExperimentDetailContent({
         <TabsContent value="design" forceMount hidden={tab !== 'design'} className="min-w-0">
           <ExperimentDesign
             experiment={experiment}
+            initialConditions={initialTab === 'conditions'}
             active={tab === 'design'}
             onAssignRuns={() => {
               setTab('runs');
@@ -245,7 +254,8 @@ function ExperimentDetailContent({
 export default function ExperimentDetailView({ experimentId }: { experimentId: string }) {
   const search = experimentRoute.useSearch({ shouldThrow: false });
   const captureId = UuidSchema.safeParse(search?.effectsCapture).data;
-  const initialTab = search?.tab === 'results' ? 'results' : 'overview';
+  const tab = search?.tab;
+  const initialTab = tab === 'runs' || tab === 'conditions' || tab === 'results' ? tab : 'overview';
   return (
     <PageContainer className="min-w-0">
       <ExperimentDetailContent

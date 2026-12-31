@@ -61,13 +61,15 @@ it('saves the readings shown as an approved profile and uploads under it', async
   await screen.findByRole('heading', { name: 'Review the layout' });
   const approve = approveButton();
   expect(approve).toHaveAccessibleDescription('Answer every question to read the file.');
+  expect(screen.getByText('01.11.2026 13:00:00 · 02.11.2026 13:10:00')).toBeVisible();
   expect(screen.getByText('1 Nov 2026, 13:00:00 · 2 Nov 2026, 13:10:00')).toBeInTheDocument();
   expect(screen.getByText('11 Jan 2026, 13:00:00 · 11 Feb 2026, 13:10:00')).toBeInTheDocument();
 
   await chooseDayFirst();
   await waitFor(() => expect(approve).toBeEnabled());
   const shown = within(screen.getByRole('region', { name: 'Readings' }));
-  expect(shown.getByText('7,05')).toBeVisible();
+  expect(screen.getByRole('table', { name: 'Source rows' })).toBeVisible();
+  expect(shown.getByRole('table')).toHaveTextContent('7,05');
   expect(shown.getByText('1 Nov 2026, 13:00 UTC')).toBeVisible();
   fireEvent.click(approve);
 
@@ -110,17 +112,43 @@ it('marks only the series run data would withhold, and still approves', async ()
   expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
 });
 
+it('explains how to repair a missing time column without offering a dead-end choice', async () => {
+  serveInspection(api, {
+    ...semicolon,
+    proposal: {
+      ...semicolon.proposal,
+      questions: [
+        {
+          id: 'time',
+          kind: 'time_column',
+          columns: [],
+          per_column: false,
+          evidence: [],
+          options: [
+            { id: 'none', label: 'No readable time', sets: {}, explains: null, table: null },
+          ],
+        },
+      ],
+    },
+  });
+  openReview();
+
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  expect(approve).toBeDisabled();
+  expect(approve).toHaveAccessibleDescription(/No time column recognized.*Time \(h\)/);
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(previewed(api)).toEqual([]);
+});
+
 it('names the answer no profile reads and previews nothing', async () => {
   openReview();
-  fireEvent.click(await screen.findByRole('radio', { name: /^Month first/ }));
-
-  expect(approveButton()).toHaveAccessibleDescription('No layout reads the file as “Month first”.');
+  expect(await screen.findByRole('radio', { name: /^Month first/ })).toBeDisabled();
   expect(previewed(api)).toEqual([]);
 });
 
 it.each([
   [{ row: 5, column: 'pH', value: '7,0x' }, ['Row', '5', 'Column', 'pH', 'Cell', '7,0x']],
-  [{ bound: 'rows', limit: 200000, found: 250000 }, ['Too large to preview', 'rows', '200,000']],
+  [{ bound: 'rows', limit: 200000, found: 250000 }, ['Too large to preview', 'Rows', '200,000']],
 ])('shows a preview refusal by what it names: %o', async (context, shown) => {
   api.on('post', PREVIEW, refused(context));
   openReview();
@@ -145,7 +173,7 @@ it('names the bound a file is over when its preview is refused as too large', as
   await chooseDayFirst();
 
   const alert = await screen.findByRole('alert');
-  for (const text of ['Too large to preview', 'Too big.', 'records', '200,000', '250,000']) {
+  for (const text of ['Too large to preview', 'Too big.', 'Records', '200,000', '250,000']) {
     expect(within(alert).getByText(text)).toBeVisible();
   }
   expect(approveButton()).toHaveAccessibleDescription('The file is too large to preview.');
@@ -208,6 +236,31 @@ const keyed: typeof semicolon = {
     ],
   },
 };
+
+it('keeps many vessel names in one list and previews only the selected vessel', async () => {
+  const series = keyed.proposal.questions[1];
+  const options = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'].map((key) => ({
+    id: '2:' + key,
+    label: 'Vessel = ' + key,
+    sets: { 'columns.2': { role: 'series_key' }, series: { select: key } },
+    explains: 1,
+    table: null,
+  }));
+  serveInspection(api, {
+    ...keyed,
+    proposal: {
+      ...keyed.proposal,
+      questions: [...semicolon.proposal.questions, { ...series, options }],
+    },
+  });
+  openReview();
+  await chooseDayFirst();
+  const selection = screen.getByRole('combobox', { name: 'Which series should be read?' });
+  expect(selection).toHaveValue('');
+  fireEvent.change(selection, { target: { value: '2:B4' } });
+  await waitFor(() => expect(approveButton()).toBeEnabled());
+  expect(previewed(api)[0].layout_profile.series).toEqual({ select: 'B4' });
+});
 
 it('holds Approve until one of several series is chosen', async () => {
   serveInspection(api, keyed);
@@ -332,10 +385,9 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
   openReview();
   const question = await screen.findByRole('group', { name: 'Rows with no time' });
 
-  fireEvent.click(within(question).getByRole('radio', { name: 'Read rows labelled BC12_Feed' }));
-  expect(approveButton()).toHaveAccessibleDescription(
-    'No layout reads the file as “Read rows labelled BC12_Feed”.'
-  );
+  expect(
+    within(question).getByRole('radio', { name: /^Read rows labelled BC12_Feed/ })
+  ).toBeDisabled();
   expect(previewed(api)).toEqual([]);
   fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
 

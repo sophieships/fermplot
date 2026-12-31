@@ -61,11 +61,17 @@ function exclusionLabel(exclusion: AssayOverlayExclusion): string {
 export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutionNoticeProps) {
   const columns = unresolvedColumns(warnings);
   const mixed = warnings.filter((warning) => warning.code === 'unit_mismatch');
-  if (columns.length === 0 && excludedAssays.length === 0 && mixed.length === 0) return null;
+  const gaps = warnings.filter((warning) => warning.code === 'import_gap');
+  if (!columns.length && !excludedAssays.length && !mixed.length && !gaps.length) return null;
 
   return (
     <Alert variant="warning" size="compact" data-testid="unit-resolution-notice">
       <AlertDescription className="block">
+        {gaps.map((warning) => (
+          <span key={warning.code} className="block">
+            {warning.message}
+          </span>
+        ))}
         {mixed.map((warning) => (
           <span className="block" key={warning.code}>
             Different stored units are plotted in separate series; values are not converted:{' '}

@@ -113,7 +113,7 @@ def assay_result_read(
         data_source_id=result.data_source_id,
         measurement_type_id=result.measurement_type_id,
         metric_code=metric.code,
-        metric_display_name=metric.name,
+        metric_display_name=metric.display_name,
         measurement_type_version=result.measurement_type_version,
         unit_id=result.unit_id,
         unit_symbol=unit.symbol if unit is not None else None,

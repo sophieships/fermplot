@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { makeQueryClient } from '@/lib/query-client';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
@@ -56,9 +57,67 @@ function servePinnedConflict() {
 }
 
 describe('CompareView', () => {
+  it('shows a failed recomputation beside the prior value until removal and refocus', async () => {
+    const user = userEvent.setup();
+    api.on('get', /\/quantities$/, []);
+    api.on('get', new RegExp(RUN_A + '/quantities$'), [
+      {
+        id: 'qty',
+        name: 'Harvest check',
+        state: 'failed',
+        failure: 'storage_refused',
+        published: {
+          stale_reasons: ['run_changed'],
+          value: {
+            spec: {
+              calculation: { method: 'last:v1' },
+              output: { dimensionless: false },
+              selection: { quality: ['good'] },
+            },
+            metric: 'Product',
+            unit: 'g/L',
+            window: { kind: 'all' },
+            doubling_time_hours: null,
+            result: {
+              outcome: 'value',
+              value: 8.2,
+              reason: null,
+              accounting: { included: 3 },
+              origin_ids: [],
+            },
+          },
+        },
+      },
+    ]);
+    await renderWithProviders(<CompareView />, {
+      url: `/analytics/compare?runs=${RUN_A},${RUN_B}`,
+      queryClient: makeQueryClient(),
+    });
+    await user.click(await screen.findByText('Declared run quantities'));
+    expect(await screen.findByText('Harvest check')).toBeVisible();
+    expect(screen.getByText(/storage allowance left for results/)).toBeVisible();
+    expect(screen.getByText(/Stale.*run data changed/)).toBeVisible();
+    expect(screen.getByText('8.2 g/L')).toBeVisible();
+    api.on('get', /\/quantities$/, []);
+    try {
+      await act(async () => focusManager.setFocused(true));
+      await waitFor(() => expect(screen.queryByText('Harvest check')).not.toBeInTheDocument());
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
   it('offers a viewer no way to save the comparison as an artifact', async () => {
     await renderView(<CompareView />, undefined, 'viewer');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Save as artifact' })).not.toBeInTheDocument();
+  });
+
+  it('hides saving for a technician when the workspace only supports artifact reads', async () => {
+    api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+    const { queryClient } = await renderView(<CompareView />, undefined, 'technician');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(screen.queryByRole('button', { name: 'Save as artifact' })).not.toBeInTheDocument();
   });
 

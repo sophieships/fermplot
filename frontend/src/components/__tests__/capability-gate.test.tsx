@@ -47,7 +47,7 @@ it('replaces the page with the shared notice when the capability is off', async 
   const notice = await screen.findByTestId('capability-unavailable');
   expect(screen.queryByText('Credential list')).toBeNull();
   expect(notice).toHaveTextContent('Agent credentials are not available in this workspace');
-  expect(notice).toHaveTextContent('capability_unavailable · agent_access');
+  expect(notice).toHaveTextContent('Ask your workspace administrator');
 });
 
 it.each([

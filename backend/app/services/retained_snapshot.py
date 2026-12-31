@@ -68,6 +68,7 @@ from app.services.scientific_rate_units import (
 from app.services.unit_conversion import normalize_value, units_share_dimension
 
 MAX_RECORD_BYTES = 4 * 1024**2
+_RUN_CLOCKS = {"absolute_utc", "sample_collection", "manual_entry"}
 ORIGIN_ADAPTER = TypeAdapter(ObservationOrigin)
 
 
@@ -81,6 +82,7 @@ class RetainedInputView:
     basis: SpecOutput
     root_factor: Fraction | None = None
     allow_left_censored: bool = False
+    review_product_limits: bool = False
 
 
 type InputView = ScientificSpecV1 | RetainedInputView
@@ -109,6 +111,7 @@ def eligibility(
     unit_ok = (base.c.canonical_unit_id == approval.canonical_unit_id) & source_ok
     return case(
         (base.c.projection, "projection_alias"),
+        (base.c.import_gap, "import_gap"),
         (base.c.unit_reason.is_not(None), base.c.unit_reason),
         (unit_ok.is_not(True), "source_unit_not_approved"),
         (base.c.source_unit_id.in_(log_incompatible), "log_unit_incompatible"),
@@ -212,7 +215,7 @@ def resolve_window(
         )
 
     frame = acquisition.native_origin if acquisition is not None else None
-    if frame is not None and frame.kind in {"absolute_utc", "sample_collection"}:
+    if frame is not None and frame.kind in _RUN_CLOCKS:
         instant_origin = run.origin_ts_utc
         if instant_origin is None:
             return incompatible()
@@ -410,7 +413,10 @@ class RecordContext:
         if exclusion is None and self.context_unresolved:
             exclusion = "context_unconsumed"
         balance = isinstance(self.spec, RetainedInputView)
-        balance_censoring = balance and self.spec.allow_left_censored and censoring == "left"
+        balance_censoring = balance and (
+            self.spec.review_product_limits
+            or (self.spec.allow_left_censored and censoring == "left")
+        )
         if exclusion is None and censoring is not None and not balance_censoring:
             exclusion = RESULT_CENSORED
         scalar_censoring = not balance and exclusion == RESULT_CENSORED
@@ -453,12 +459,12 @@ class RecordContext:
         evaluation_time = native
         frame = self.acquisition.native_origin.kind if self.acquisition else None
         if balance:
-            physical = frame in {"absolute_utc", "sample_collection", "manual_entry"}
+            physical = frame in _RUN_CLOCKS
             origin_ts = self.run.origin_ts_utc if physical else None
             evaluation_time = balance_hours(native, timestamp, origin_ts)
             fields["input_key"] = self.spec.key
         elif (
-            frame in {"absolute_utc", "sample_collection"}
+            frame in _RUN_CLOCKS
             and self.spec.selection.window.kind in {"phase", "event", "event_span"}
             and self.run.origin_ts_utc is not None
         ):
@@ -478,7 +484,7 @@ class RecordContext:
             canonical_value=RetainedNumber.encode(value),
             titer_partner=titer_partner,
             output_value=converted_value if exclusion is None else None,
-            censoring=censoring if scalar_censoring or balance_censoring else None,
+            censoring=censoring,
             censoring_limit=converted_value if scalar_censoring else None,
             native_time_hours=RetainedNumber.encode(native),
             evaluation_time_hours=RetainedNumber.encode(evaluation_time),

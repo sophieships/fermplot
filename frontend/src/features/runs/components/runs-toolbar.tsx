@@ -32,8 +32,8 @@ interface RunsToolbarProps {
   onGroupByChange: (groupBy: GroupingOption) => void;
   density: RunsDensity;
   onDensityChange: (density: RunsDensity) => void;
-  onExport: () => void;
-  exporting: boolean;
+  onExport: (format: 'csv' | 'xlsx') => void;
+  exporting: 'csv' | 'xlsx' | null;
   showExport: boolean;
   addColumn?: React.ReactNode;
 }
@@ -61,7 +61,7 @@ export function RunsToolbar({
         />
         <Input
           aria-label="Search runs"
-          placeholder="Search runs, programs, tags"
+          placeholder="Search runs, strains, media, notes"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
           className="h-8 pl-9"
@@ -112,22 +112,27 @@ export function RunsToolbar({
 
       {addColumn}
 
-      {showExport ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onExport}
-          disabled={exporting}
-          title="Exports every run matching the current filters to one CSV file."
-        >
-          {exporting ? (
-            <IconLoader2 aria-hidden="true" className="size-4 animate-spin" />
-          ) : (
-            <IconDownload aria-hidden="true" className="size-4" />
-          )}
-          {exporting ? 'Exporting CSV…' : 'Export CSV'}
-        </Button>
-      ) : null}
+      {showExport &&
+        (['csv', 'xlsx'] as const).map((format) => {
+          const label = format === 'csv' ? 'CSV' : 'Excel';
+          return (
+            <Button
+              key={format}
+              variant="secondary"
+              size="sm"
+              onClick={() => onExport(format)}
+              disabled={Boolean(exporting)}
+              title={`Exports every run matching the current filters to one ${label} file.`}
+            >
+              {exporting === format ? (
+                <IconLoader2 aria-hidden="true" className="size-4 animate-spin" />
+              ) : (
+                <IconDownload aria-hidden="true" className="size-4" />
+              )}
+              {exporting === format ? `Exporting ${label}…` : `Export ${label}`}
+            </Button>
+          );
+        })}
     </div>
   );
 }

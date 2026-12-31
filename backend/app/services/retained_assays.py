@@ -28,7 +28,7 @@ from app.services.retained_snapshot import (
     titer_unit,
 )
 from app.services.retained_storage import RetainedStorageError
-from app.services.scientific_eligibility import assay_ineligibility_reason
+from app.services.scientific_eligibility import assay_import_gap, assay_ineligibility_reason
 from app.services.unit_conversion import normalize_value, units_share_dimension
 
 
@@ -125,6 +125,7 @@ def assay_query(
             model.ingestion_job_id.label("job_id"),
             evidence["unit_resolution"].astext.label("unit_resolution"),
             nonnumeric.label("nonnumeric_kind"),
+            assay_import_gap().label("import_gap"),
             assay_ineligibility_reason(model, unit_fingerprints=unit_fingerprints).label(
                 "unit_reason"
             ),
@@ -140,22 +141,15 @@ def assay_query(
     )
 
 
-_TITER_PARTNER_METRICS = {
-    "cell_content": "dry_cell_weight",
-    "mass_fraction": "broth_density",
-}
-
-
 def titer_partner_approval(
     db: Session,
     spec: ScientificSpecV1,
     plan: PilotCataloguePlan,
 ) -> tuple[MeasurementType, PilotMetricApproval] | None:
     """Resolve the reviewed dry cell weight or broth density metric needed by a basis."""
-    basis = spec.input.titer_basis
-    if basis not in _TITER_PARTNER_METRICS or spec.input.density_kg_per_l is not None:
+    code = spec.input.partner_code
+    if code is None:
         return None
-    code = _TITER_PARTNER_METRICS[basis]
     metric = db.scalar(select(MeasurementType).where(MeasurementType.code == code))
     if metric is None or (
         (
@@ -276,7 +270,10 @@ class AssayInputs:
     def eligible_acquisitions(self) -> tuple[int, UUID | None]:
         """Count the acquisitions holding an admitted result, and name the only one."""
         candidates = (
-            select(self._base.c.acquisition_id).where(self._reason.is_(None)).distinct().subquery()
+            select(self._base.c.acquisition_id)
+            .where(self._reason.is_(None) | self._base.c.import_gap)
+            .distinct()
+            .subquery()
         )
         count = self._db.execute(select(func.count()).select_from(candidates)).scalar_one()
         sole = self._db.scalar(select(candidates.c.acquisition_id)) if count == 1 else None
@@ -289,8 +286,10 @@ class AssayInputs:
             return statement
         partner, approval = self._partner
         reference = titer_unit(context.units, self._partner_symbol)
-        if reference is None or not units_share_dimension(
-            context.units[approval.canonical_unit_id], reference
+        source = context.units[approval.canonical_unit_id]
+        if reference is None or (
+            (source.symbol, reference.symbol) != ("g/L", "kg/L")
+            and not units_share_dimension(source, reference)
         ):
             return statement
         fields = partner.c
@@ -329,9 +328,13 @@ class AssayInputs:
             return facts
         source = context.units[self._partner[1].canonical_unit_id]
         try:
-            value = normalize_value(
-                row.partner_values[0], source, titer_unit(context.units, self._partner_symbol)
-            )
+            measured = row.partner_values[0]
+            if (source.symbol, self._partner_symbol) == ("g/L", "kg/L"):
+                value = measured / 1000
+            else:
+                value = normalize_value(
+                    measured, source, titer_unit(context.units, self._partner_symbol)
+                )
         except OverflowError:
             return facts
         return TiterPartner(

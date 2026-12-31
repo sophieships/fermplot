@@ -35,15 +35,13 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.scientific_specs import dimensionless_pointer, event_selectors
+from app.services.balance.retained import ResponsePlanAdmission
 from app.services.cohort import active_cohort_runs
 from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, visible_job
-from app.services.pilot_catalogue_plans import (
-    plan_admission_refusal,
-    require_current_plan_catalogue,
-)
-from app.services.pilot_plan_selection import active_plan
+from app.services.pilot_catalogue_plans import approval_refusal
+from app.services.pilot_plan_selection import ActivePlan, active_plan
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
@@ -67,6 +65,7 @@ _REFUSAL_KINDS = {
     "preview_input_limit": RefusalKind.TOO_LARGE,
     "preview_payload_too_large": RefusalKind.TOO_LARGE,
     "preview_cancelled": RefusalKind.CLIENT_CLOSED,
+    "pilot_plan_inactive": RefusalKind.CONFLICT,
     "preview_plan_changed": RefusalKind.CONFLICT,
     "preview_context_changed": RefusalKind.CONFLICT,
     "preview_catalogue_changed": RefusalKind.CONFLICT,
@@ -155,6 +154,19 @@ def request_digest(request: ResponsePreviewRequest) -> str:
     return canonical_spec_digest(request.model_dump(mode="json"))
 
 
+def check_preview_plan(
+    db: Session, plan: ActivePlan, epoch: int, spec: ResponseSpec
+) -> ResponsePlanAdmission:
+    """Apply the same input, partner and output checks as a saved response."""
+    admission = ResponsePlanAdmission(db, plan.registration, epoch, strict=True)
+    if issue := admission.spec_refusal(spec):
+        fields = (
+            {"metric_code": admission.missing_code} if admission.missing_code is not None else {}
+        )
+        raise Refusal(RefusalKind.CONFLICT, issue[0], headers=NO_STORE, detail_fields=fields)
+    return admission
+
+
 def admit_preview(
     db: Session,
     actor: Principal,
@@ -201,15 +213,9 @@ def admit_preview(
         ) from exc
     plan = active_plan(db)
     if plan is None:
-        raise _conflict("preview_plan_changed")
+        raise approval_refusal(db, request.spec.input.metric_id, "pilot_plan_inactive")
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, plan.registration, epoch)
-    uncovered = plan_admission_refusal(
-        plan.registration.plan,
-        spec=request.spec,
-    )
-    if uncovered is not None:
-        raise _conflict(uncovered)
+    check_preview_plan(db, plan, epoch, request.spec)
     job_id = enqueue_unreceipted(
         db, actor, NewJob(kind=PREVIEW_JOB_KIND, max_attempts=_POLICY.max_attempts)
     )
@@ -320,7 +326,7 @@ def release_preview_payload(
     if plan is None or plan.registration.id != preview.plan_registration_id:
         return None, "preview_plan_changed"
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, plan.registration, epoch)
+    check_preview_plan(db, plan, epoch, ResponsePreviewRequest.model_validate(preview.request).spec)
     try:
         # Strict decoding from JSON, not from the driver's dict: JSONB gives back UUIDs and
         # timestamps as strings, which a strict model rejects.

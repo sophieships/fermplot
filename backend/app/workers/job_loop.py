@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from functools import partial
 from time import monotonic
@@ -63,6 +64,7 @@ class KindLoop:
         *,
         poll_seconds: float,
         wake: threading.Event | None = None,
+        slot: threading.Lock | None = None,
     ) -> None:
         """Run jobs until ``stopping`` is set; a database fault waits one poll and retries.
 
@@ -73,7 +75,8 @@ class KindLoop:
         idle = stopping if wake is None else wake
         while not stopping.is_set():
             try:
-                claimed = self.run_once()
+                with slot or nullcontext():
+                    claimed = not stopping.is_set() and self.run_once()
             except CONTROL_FAULTS:
                 logger.exception("A job pass failed in the database; retrying after the poll")
                 claimed = False

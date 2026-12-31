@@ -12,6 +12,7 @@ from app.schemas.retained_inputs import (
     RetainedObservation,
     RetainedScalarResult,
     RetainedWindow,
+    ScalarCensoringBounds,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.formula_units import compatible_result_unit
@@ -61,6 +62,54 @@ class Readings:
             yield record.model_copy(update={"input_key": side})
 
 
+def combined_limits(
+    left: ScalarResult,
+    first: ScalarCensoringBounds | None,
+    right: ScalarResult | None,
+    second: ScalarCensoringBounds | None,
+    operation: str,
+) -> ScalarCensoringBounds | None:
+    """Count consequential detection limits in each source's own basis."""
+    if first is None and second is None:
+        return None
+    lower = upper = 0
+    for result, bounds in ((left, first), (right, second)):
+        if result is None or bounds is None:
+            continue
+        x = result.value
+        if operation in {"sum:v1", "difference:v1", "ratio:v1", "scale:v1"} and x is not None:
+            if (
+                result.method == "max:v1"
+                and bounds.largest_left_limit is not None
+                and bounds.largest_left_limit <= x
+            ):
+                upper += bounds.right_count
+                continue
+            if (
+                result.method == "min:v1"
+                and bounds.smallest_right_limit is not None
+                and bounds.smallest_right_limit >= x
+            ):
+                lower += bounds.left_count
+                continue
+        lower += bounds.left_count
+        upper += bounds.right_count
+    return ScalarCensoringBounds(
+        left_count=lower, right_count=upper, largest_left_limit=None, smallest_right_limit=None
+    )
+
+
+def mark_summary(rows: list[FormulaReading], result: ScalarResult) -> None:
+    """Distinguish reviewed candidates from the reading or ties supplying the value."""
+    for i, row in enumerate(rows):
+        if row.reason is not None or result.value is None:
+            continue
+        if (result.method == "last:v1" and row.hours != result.time_hours) or (
+            result.method in {"min:v1", "max:v1"} and row.value != result.value
+        ):
+            rows[i] = row.model_copy(update={"reason": "not_selected_by_summary"})
+
+
 def arithmetic(operation: str, x: float, y: float) -> float | ReasonCode:
     """Apply one binary operation, never substituting for a zero denominator."""
     if operation == "ratio:v1":
@@ -86,6 +135,7 @@ def calculate(
     right: ScalarResult | None,
     a: Readings,
     b: Readings,
+    limits: ScalarCensoringBounds | None,
 ) -> RetainedScalarResult:
     """Combine two frozen summary values and retain the operands of the calculation."""
     formula = spec.formula
@@ -111,6 +161,9 @@ def calculate(
             }
         )
     description = f"{formula.left_name} ({x if x is not None else '—'} {unit}) {symbol} {rhs}"
+    mark_summary(a.rows, left)
+    if right:
+        mark_summary(b.rows, right)
     evidence = CalculationEvidence(
         formula=description, left=a.rows, right=b.rows, omitted=a.omitted + b.omitted
     )
@@ -123,6 +176,8 @@ def calculate(
         )
     else:
         outcome = arithmetic(formula.operation, x, y)
+    if limits and (limits.left_count or limits.right_count):
+        outcome = ReasonCode.CALCULATION_CENSORED
     reason = outcome if isinstance(outcome, ReasonCode) else None
     result = ScalarResult(
         left.run_id,

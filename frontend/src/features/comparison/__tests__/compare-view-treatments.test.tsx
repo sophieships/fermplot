@@ -85,6 +85,52 @@ describe('Compare treatment mean lines', () => {
     );
   });
 
+  it('plots all 48 runs after one page confirms the selection, without a second plot request', async () => {
+    fakeTimerUser();
+    const { respond, search } = treatmentCohort([12, 12, 12, 12]);
+    const nextPage = Promise.withResolvers<void>();
+    let pages = 0;
+    serveCompare(api, async (request) => {
+      if (request.group_by !== 'treatment' && ++pages > 1) await nextPage.promise;
+      return respond(request);
+    });
+    await renderView(<CompareView />, search);
+    try {
+      await screen.findByTestId('echarts');
+      expect(plotted().means).toHaveLength(4);
+      expect(compared(api)).toHaveLength(3);
+      expect(compared(api).at(-1)?.run_ids).toHaveLength(48);
+    } finally {
+      nextPage.resolve();
+    }
+    await waitFor(() => expect(pages).toBe(4));
+    await settleChart();
+    expect(compared(api)).toHaveLength(5);
+  });
+
+  it('keeps the completed plot when the second page of metrics fails and retries', async () => {
+    const user = fakeTimerUser();
+    const { respond, search } = treatmentCohort([7, 6]);
+    const secondPage = Promise.withResolvers<never>();
+    let pages = 0;
+    serveCompare(api, (request) => {
+      if (request.group_by !== 'treatment' && ++pages === 2) return secondPage.promise;
+      return respond(request);
+    });
+    await renderView(<CompareView />, search);
+    const chart = await screen.findByTestId('echarts');
+    secondPage.reject(new TypeError('Failed to fetch'));
+
+    const notice = await screen.findByTestId('comparison-refresh-error');
+    expect(chart).toBeInTheDocument();
+    await user.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(pages).toBe(4));
+    await settleChart();
+    expect(notice).not.toBeInTheDocument();
+    expect(chart).toBeInTheDocument();
+    expect(compared(api)).toHaveLength(5);
+  });
+
   it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
     const user = fakeTimerUser();
     const { grouped, respond, search } = treatmentCohort([4, 4, 4, 4, 4, 2, 2, 2, 2]);
@@ -208,6 +254,9 @@ describe('Compare treatment mean lines', () => {
     ).toThrow('mean must contain 2 points');
     await renderView(<CompareView />, search);
     expect(within(await screen.findByTestId('treatment-strip')).getByText('n = 1')).toBeVisible();
+    expect(screen.getByTestId('treatment-strip')).toHaveTextContent(
+      'One run per treatment · Spread unavailable'
+    );
     expect(plotted().means).toHaveLength(1);
     expect(plotted().bands).toHaveLength(0);
   });
@@ -263,6 +312,38 @@ describe('Compare treatment mean lines', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
   });
 
+  it('links a missing planned value and an unbound run to their assignment tabs', async () => {
+    const { grouped, search } = serveTreatments(api, [2, 1, 1]);
+    for (const run of grouped.runs) run.experiment_id = RUN_A;
+    const [complete, incomplete, unbound] = grouped.treatments!;
+    complete.factor_values = [
+      {
+        factor_name: 'Temperature',
+        factor_id: RUN_B,
+        factor_version_id: RUN_A,
+        unit_id: null,
+        unit_symbol: null,
+        dimensionless: true,
+        value_numeric: '37',
+        value_categorical: null,
+      },
+    ];
+    incomplete.kind = 'incomplete_planned_values';
+    unbound.kind = 'no_binding';
+    await renderView(<CompareView />, search);
+    const reasons = within(await screen.findByRole('list', { name: 'Runs shown separately' }));
+    expect(reasons.getByText('Setpoint 2 · No planned value for Temperature')).toBeVisible();
+    expect(reasons.getByRole('link', { name: 'Set planned values' })).toHaveAttribute(
+      'href',
+      `/experiments/${RUN_A}?tab=conditions`
+    );
+    expect(reasons.getByText('Setpoint 3 · No planned unit assigned')).toBeVisible();
+    expect(reasons.getByRole('link', { name: 'Assign run' })).toHaveAttribute(
+      'href',
+      `/experiments/${RUN_A}?tab=runs`
+    );
+  });
+
   it('shows two contributors for the missing assay and three for the channel in overlay', async () => {
     const { search } = serveTreatments(api, [3, 1], { withAssay: true });
     await renderView(<CompareView />, `${search}&view=overlay`);
@@ -272,9 +353,10 @@ describe('Compare treatment mean lines', () => {
     );
     fireEvent.mouseMove(overlay, { clientX: 60, clientY: 120 });
     const card = within(await screen.findByTestId('metric-hover-card'));
-    expect(card.getByText(/mean ± 1 SD, n = 2 runs/)).toBeVisible();
-    expect(card.getByText(/mean ± 1 SD, n = 3 runs/)).toBeVisible();
-    expect(card.getByText('n = 1 run')).toBeVisible();
+    expect(card.getByText(/mean ± 1 SD, n = 2 of 3/)).toBeVisible();
+    expect(card.getByText(/mean ± 1 SD, n = 3 of 3/)).toBeVisible();
+    expect(card.getByText('n = 1 of 1')).toBeVisible();
+    expect(card.getByText('n = 0 of 1')).toBeVisible();
     expect(plotted().bands).toHaveLength(2);
     expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
   });
