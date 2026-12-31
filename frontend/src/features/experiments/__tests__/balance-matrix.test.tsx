@@ -48,7 +48,10 @@ it.each(['not_supplied', 'samples', 'channel'] as const)(
 );
 
 it.each([
-  [null, 'Sample share unavailable'],
+  [
+    null,
+    'Analytical samples excluded because draw records are incomplete · Sample share unavailable',
+  ],
   [0, 'Sample share 0 %'],
   [0.125, 'Sample share 12.5 %'],
 ] as const)('displays a retained analytical sample share of %s', (share, text) => {
