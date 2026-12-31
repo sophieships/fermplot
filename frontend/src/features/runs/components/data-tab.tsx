@@ -42,7 +42,6 @@ import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { useSlotColor } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
 import { dynamic } from '@/lib/dynamic';
-import { isChunkLoadError, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { defaultSelection, MAX_PLOTTED_METRICS, presetForSelection } from '@/lib/metric-presets';
 import {
@@ -54,7 +53,6 @@ import {
   seriesCanUseRunAnnotations,
   seriesClockOriginMs,
   seriesColorSlots,
-  seriesCoordinateKey,
 } from '@/lib/series-identity';
 import { processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
@@ -70,6 +68,7 @@ const RunGasPanels = dynamic(
 );
 
 interface DataTabProps {
+  draft?: boolean;
   runId: string;
   dataRevision: DataRevision;
   hasGasSource: RunDetail['has_gas_source'];
@@ -80,6 +79,7 @@ interface DataTabProps {
 }
 
 export function DataTab({
+  draft = false,
   runId,
   dataRevision,
   hasGasSource,
@@ -132,7 +132,6 @@ export function DataTab({
   const ingestion = useActiveRunIngestion(runId, () => onDataRevisionObserved?.());
   const phases = data?.phases;
   const events = data?.events;
-  const [exportError, setExportError] = useState<string | null>(null);
   const [tableSlot, setTableSlot] = useState<number | null>(null);
 
   const metrics = useMemo(() => {
@@ -279,72 +278,6 @@ export function DataTab({
     if (groups.length > 1) setVisibleWindow(null);
   }, [groups.length]);
 
-  const exportPanel = useCallback(
-    async (slot: number) => {
-      const panel = panels[slot];
-      const group = panel
-        ? groups.find((entry) => entry.key === seriesCoordinateKey(panel.descriptor))
-        : null;
-      const panelDomain = group ? groupDomains.get(group.key) : undefined;
-      if (!panel || !panelDomain) return;
-      const panelOrigin = seriesClockOriginMs(panel.descriptor);
-      const annotations = seriesCanUseRunAnnotations(panel.descriptor);
-      try {
-        setExportError(null);
-        // Dynamic import: the export module pulls in ECharts, and a static import would put it
-        // back in the page chunk.
-        const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
-        const provenance = data && {
-          series_representation: data.series_representation,
-          series_descriptors: panel.descriptors,
-          input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
-          catalog_fingerprint: data.catalog_fingerprint,
-        };
-        exportMetricPanelChart({
-          runName,
-          provenance: provenance ?? undefined,
-          chart: {
-            metricName: panel.name,
-            unit: panel.unit,
-            points: panel.chartPoints,
-            gapSpans: panel.gapSpans,
-            assayPoints: panel.assayPoints,
-            flaggedPoints: panel.flaggedPoints,
-            events: annotations ? markers : [],
-            productionBand: annotations ? band : null,
-            xDomain: panelDomain,
-            xMode: panelOrigin === null ? 'relative' : plot.xMode,
-            clockOriginMs: panelOrigin,
-            slot: colorSlots.series.get(panel.code) ?? slot,
-            yScale: plot.logMetrics.has(panel.metricCode) ? 'log' : 'linear',
-          },
-        });
-      } catch (err) {
-        logError(err, { runId, metric: panel.code, operation: 'exportPanel' });
-        // The chunk URL is hashed and a deploy has replaced it, so "try again" cannot work.
-        setExportError(
-          isChunkLoadError(err)
-            ? // eslint-disable-next-line no-restricted-syntax -- a stale code chunk, not a query; Retry cannot fix it.
-              'The export tools could not be loaded. Reload the page and try again.'
-            : 'The panel could not be exported. Try again; if it keeps failing, reload the page.'
-        );
-      }
-    },
-    [
-      panels,
-      groups,
-      groupDomains,
-      data,
-      runId,
-      runName,
-      markers,
-      band,
-      plot.xMode,
-      plot.logMetrics,
-      colorSlots,
-    ]
-  );
-
   if (loading) return <DataTabSkeleton />;
   if (error && !data) return <LoadError error={error} onRetry={reload} />;
   if (!data) {
@@ -479,8 +412,6 @@ export function DataTab({
           </p>
         )}
 
-        {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
-
         {selectedCodes.length === 0 && (availableCodes.length > 0 || unavailable.length > 0) ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
@@ -507,9 +438,16 @@ export function DataTab({
             )}
           </EmptyState>
         ) : domain === null ? (
-          <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />
+          <RunDataEmptyState
+            draft={draft}
+            failedJobId={ingestion.failedJobId}
+            runId={runId}
+            hasVariables={data.variables.length > 0}
+            withheld={availableExclusions.length > 0 || availableAssayExclusions.length > 0}
+          />
         ) : plot.layoutMode === 'overlay' ? (
           <RunOverlayChart
+            runName={runName}
             data={data}
             variables={overlayVariables}
             assayResults={overlay.results.filter((result) =>
@@ -543,7 +481,22 @@ export function DataTab({
                       productionBand={seriesCanUseRunAnnotations(group.descriptor) ? band : null}
                       slotColor={slotColor}
                       seriesSlots={colorSlots.series}
-                      onExportPanel={(slot) => void exportPanel(panels.indexOf(group.panels[slot]))}
+                      figure={{
+                        name: runName,
+                        exclusions: [
+                          ...availableExclusions,
+                          ...data.assay_eligibility_exclusions,
+                          ...data.quality_exclusions,
+                          ...data.assay_quality_exclusions,
+                        ],
+                        provenance: {
+                          series_representation: data.series_representation,
+                          input_revisions: [
+                            { run_id: data.run_id, data_revision: data.data_revision },
+                          ],
+                          catalog_fingerprint: data.catalog_fingerprint,
+                        },
+                      }}
                       onViewAsTable={(slot) => setTableSlot(panels.indexOf(group.panels[slot]))}
                       onZoomChange={
                         groups.length === 1 && pointHour === null ? setVisibleWindow : undefined

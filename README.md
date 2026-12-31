@@ -1,5 +1,7 @@
 # fermPlot
 
+[Install fermPlot for your lab](docs/self-host.md) · Docker on Linux or Mac, no build required.
+
 [![Checks on main](https://img.shields.io/github/checks-status/sophieships/fermplot/main?label=checks%20on%20main)](https://github.com/sophieships/fermplot/commits/main)
 [![Release](https://img.shields.io/github/v/release/sophieships/fermplot)](https://github.com/sophieships/fermplot/releases/latest)
 [![Coverage](https://codecov.io/gh/sophieships/fermplot/graph/badge.svg?branch=main)](https://app.codecov.io/gh/sophieships/fermplot)
@@ -7,8 +9,9 @@
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
 
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
-online bioreactor exports and offline lab assays, or [watch an instrument folder](docs/folder-watch.md).
-Review recognized layouts and resolve uncertain readings before importing. Retained source files, ingested channels, and
+online bioreactor exports, offline lab assays and event logs, or [watch an instrument folder](docs/folder-watch.md).
+Review the table layout, source
+cells, event labels and rows left out before importing. Retained source files, ingested channels, and
 scientist point overrides stay separate so plots, comparisons, material balances,
 experiments, and exported run bundles remain traceable.
 
@@ -41,8 +44,13 @@ mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.584
 
 ## Files it reads
 
+Drop a folder, several files or a ZIP on Upload. Check the proposed readers and runs,
+then confirm the ready files together. Review a new layout once to save it for matching
+files.
+
 | File | How |
 | --- | --- |
+| Run events (CSV, TSV, TXT, XLSX) | Events → Import events. Select time and label columns, plus a run name for multiple runs |
 | Time-series CSV | Plain parser (`Time (h)` or `Timestamp`, plus channel columns) |
 | Assay CSV | Plain parser (`sample_code`, `analyte`, `value`, `unit`, `sample_time_hours` or `sample_timestamp`) |
 | Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |

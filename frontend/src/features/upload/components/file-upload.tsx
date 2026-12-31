@@ -4,15 +4,9 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  type DropItem,
-  ExperimentDrop,
-  FolderInbox,
-  LastDrop,
-  PreviousImport,
-} from '@/features/upload-batch';
+import { type DropItem, ExperimentDrop, FolderInbox, LastDrop } from '@/features/upload-batch';
 import { apiClient } from '@/lib/api/client';
-import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
+import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
@@ -22,22 +16,24 @@ import {
 } from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
 import { isAssayReader, useReadChoices } from '../hooks/use-read-choices';
-import type { ReviewFile } from '../hooks/use-staged-file';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
+import type { ChosenRun } from '../lib/layout-split';
 import { fileIdentity } from '../lib/upload-destination';
 import { AmbrStationOptions } from './ambr-station-options';
-import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
-import { FileDropZone, isSystemFile } from './file-drop-zone';
-import { LazyLayoutReview } from './lazy-layout-review';
+import { ExistingRunChoice } from './existing-run-choice';
+import { FileDropZone, isSystemFile, SkippedFiles } from './file-drop-zone';
+import { LazyAssayReaderMap, LazyLayoutReview } from './lazy-readers';
 import {
+  type PlainUploadEntry,
   PlainUploadTracker,
   ResolutionStatusDisplay,
   UploadCompleteAlert,
+  UploadProgress,
 } from './plain-upload-outcome';
-import { SelectedArrival, SelectedFiles, SkippedFiles } from './selected-files';
 
+import { SelectedFiles } from './selected-files';
 import type { DestinationSelection } from './upload-destination-picker';
 import {
   DestinationUnconfirmedAlert,
@@ -55,8 +51,15 @@ const SpecifiedSchemaReview = dynamic(
 
 const REVIEW_UNIT_REASON =
   'A reviewed layout uploads as a new run on its own, not into a planned unit.';
+const ONE_FILE_PER_RUN = 'Select one file at a time for this run.';
 
 interface FileUploadProps {
+  target?: {
+    run: ChosenRun | null;
+    fixed: boolean;
+    check: () => Promise<string | null>;
+    choose: (run: ChosenRun | null) => void;
+  };
   onUploadComplete?: (success: boolean, fileName?: string) => void;
   onUploadQueued?: (fileName: string) => void;
   scopeKey?: string;
@@ -64,17 +67,12 @@ interface FileUploadProps {
   destinationAccess?: DestinationAccess;
   initialDestination?: DestinationSelection | null;
   onDestinationBound?: (destination: BoundUploadDestination) => void;
-  /** Disables file controls when the role cannot upload. */
+  /** Set when the caller's workspace role cannot upload; every file control is disabled. */
   readOnlyReason?: string | null;
 }
 
-type PlainUploadEntry = { key: string; scope: string } & (
-  | { upload: QueuedUpload }
-  | { response: FileUploadResponse }
-  | { unavailable: true }
-);
-
 export default function FileUpload({
+  target,
   onUploadComplete,
   onUploadQueued,
   onStatusUnavailableChange,
@@ -84,16 +82,19 @@ export default function FileUpload({
   onDestinationBound,
   readOnlyReason = null,
 }: FileUploadProps): React.ReactElement {
+  const run = target?.run;
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
-  const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
-  const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>('loading');
+  const [selectedTimezone, setSelectedTimezone] = useState<string>(run?.timezone ?? 'UTC');
+  const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>(
+    run?.timezone ? 'ready' : 'loading'
+  );
   const [timezoneError, setTimezoneError] = useState<unknown>(null);
   const [timezoneAttempt, setTimezoneAttempt] = useState(0);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
-  const plainUpload = usePlainUpload();
+  const plainUpload = usePlainUpload(run?.id);
   const [batch, setBatch] = useState({ scopeKey, items: [] as DropItem[] });
   const drop = batch.scopeKey === scopeKey ? batch.items : [];
   const skipped = drop.filter(({ path }) => isSystemFile(path));
@@ -128,7 +129,7 @@ export default function FileUpload({
   } = ingestion;
   const destinationState = useDestinationUploadSection({
     scopeKey,
-    destinationAccess,
+    destinationAccess: run ? undefined : destinationAccess,
     initialDestination,
     selectedTimezone,
     ingestion,
@@ -145,6 +146,7 @@ export default function FileUpload({
   } = destinationState;
 
   useEffect(() => {
+    if (run?.timezone) return;
     let cancelled = false;
 
     apiClient
@@ -169,20 +171,14 @@ export default function FileUpload({
     return () => {
       cancelled = true;
     };
-  }, [timezoneAttempt]);
+  }, [timezoneAttempt, run?.timezone]);
 
   const retryTimezone = useCallback(() => {
     setTimezoneStatus('loading');
     setTimezoneAttempt((attempt) => attempt + 1);
   }, []);
 
-  const [review, setReview] = useState<(Exclude<ReviewFile, File> & { scopeKey: string }) | null>(
-    null
-  );
-  const inbox = review?.scopeKey === scopeKey && !readOnlyReason ? review : null;
-  const firstFile = inbox?.inbox.same_file ? null : (inbox ?? selectedFiles[0] ?? null);
-  const reviewKey =
-    firstFile && ('stagedId' in firstFile ? firstFile.stagedId : fileIdentity(firstFile));
+  const firstFile = selectedFiles[0] ?? null;
   const {
     choices: readChoices,
     readAs,
@@ -191,10 +187,20 @@ export default function FileUpload({
     suggestion,
   } = useReadChoices(firstFile);
 
+  const dropNumber = useRef(0);
   function addBatch(items: DropItem[]) {
+    if (run) {
+      setUploadMessage(ONE_FILE_PER_RUN);
+      return;
+    }
+    const dropId = ++dropNumber.current;
     setBatch({
       scopeKey,
-      items: [...drop, ...selectedFiles.map((file) => ({ file, path: file.name })), ...items],
+      items: [
+        ...drop,
+        ...selectedFiles.map((file) => ({ file, path: file.name, dropId: 0 })),
+        ...items.map((item) => ({ ...item, dropId })),
+      ],
     });
     setSelectedFiles([]);
     setUploadMessage(null);
@@ -202,6 +208,10 @@ export default function FileUpload({
   }
 
   function addFiles(files: File[]): void {
+    if (run && selectedFiles.length + files.length > 1) {
+      setUploadMessage(ONE_FILE_PER_RUN);
+      return;
+    }
     if (selectedFiles.length || drop.length)
       addBatch(files.map((file) => ({ file, path: file.name })));
     else setSelectedFiles(files);
@@ -209,11 +219,32 @@ export default function FileUpload({
     dismissUploadFailure();
   }
 
+  function chooseRun(next: ChosenRun | null) {
+    setUploadMessage(null);
+    if (next?.timezone) {
+      setSelectedTimezone(next.timezone);
+      setTimezoneStatus('ready');
+    } else if (run?.timezone) {
+      setSelectedTimezone('');
+      setTimezoneStatus('loading');
+      setTimezoneAttempt(0);
+    }
+    target?.choose(next);
+  }
+
   async function sendPlain(name: string, send: () => Promise<FileUploadOutcome | null>) {
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
 
+    if (target?.run) {
+      const warning = await target.check();
+      if (warning) {
+        setIsUploading(false);
+        setUploadMessage(warning);
+        return;
+      }
+    }
     const data = await send();
     setIsUploading(false);
     setUploadProgress(100);
@@ -222,7 +253,7 @@ export default function FileUpload({
       return;
     }
     setSelectedFiles([]);
-    setReview(null);
+    if (run) chooseRun(null);
     const result = classifyPlainUpload(data);
     if (result.kind === 'file') {
       const { response } = result;
@@ -246,13 +277,17 @@ export default function FileUpload({
     } else {
       setPlainUploads((prev) => [
         ...prev,
-        { key: `unavailable-${data.data_source_id}`, scope: scopeKey, unavailable: true },
+        {
+          key: `unavailable-${data.data_source_id}`,
+          scope: scopeKey,
+          unavailable: true,
+        },
       ]);
     }
   }
 
   async function handleUpload(): Promise<void> {
-    if (!firstFile) {
+    if (selectedFiles.length === 0) {
       setUploadMessage('Please select a file to upload.');
       return;
     }
@@ -268,13 +303,7 @@ export default function FileUpload({
       setUploadMessage('Choose how to read the file before uploading.');
       return;
     }
-    const file = firstFile;
-    if ('stagedId' in file) {
-      await sendPlain(file.name, () =>
-        plainUpload.uploadStaged(file, file.stagedId, readAs, selectedTimezone)
-      );
-      return;
-    }
+    const [file] = selectedFiles;
     if (destinationActive) {
       await uploadToDestination(file, readAs);
       return;
@@ -287,53 +316,32 @@ export default function FileUpload({
     setSelectedFiles((prev) => prev.filter((file) => file.name !== fileName));
   }
 
-  const isSuccess = boundDestination !== null;
+  const fileKey = firstFile && `${scopeKey}:${fileIdentity(firstFile)}`;
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
-      {inbox ? (
-        <>
-          <PreviousImport reading={inbox.inbox} />
-          <SelectedArrival
-            file={inbox}
-            busy={isUploading}
-            onBack={() => {
-              setReview(null);
-              dismissUploadFailure();
-            }}
-          />
-        </>
-      ) : (
-        <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} onBatch={addBatch} />
-      )}
-      {!readOnlyReason &&
+      <FileDropZone
+        multiple={!run}
+        readOnlyReason={readOnlyReason}
+        onFiles={addFiles}
+        onBatch={addBatch}
+      />
+      {!drop.length && !readOnlyReason && <LastDrop key={scopeKey} scopeKey={scopeKey} />}
+      {!run &&
+        !target?.fixed &&
+        !readOnlyReason &&
         !firstFile &&
-        !inbox &&
         !drop.length &&
         !destinationActive &&
         !destinationLocked &&
-        !isUploading && (
-          <FolderInbox
-            key={'inbox-' + scopeKey}
-            // Run replacement starts here after review.
-            onReview={(file) => {
-              if (!file.inbox) return;
-              dismissUploadFailure();
-              setUploadMessage(null);
-              setReview({
-                scopeKey,
-                stagedId: file.id,
-                name: file.original_name,
-                inbox: file.inbox,
-              });
-            }}
-          />
-        )}
-      {!drop.length && !readOnlyReason && !inbox && <LastDrop key={scopeKey} scopeKey={scopeKey} />}
-      {skipped.length > 0 && <SkippedFiles skipped={skipped} />}
+        !isUploading && <FolderInbox key={'inbox-' + scopeKey} onReview={addBatch} />}
+      <SkippedFiles skipped={skipped} />
       {drop.length > skipped.length && !readOnlyReason && (
         <ExperimentDrop
           key={scopeKey}
+          timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
+          onZone={setSelectedTimezone}
+          onQueued={onUploadQueued}
           items={drop.filter((item) => !skipped.includes(item))}
           remove={(item) =>
             setBatch((current) => ({
@@ -344,15 +352,23 @@ export default function FileUpload({
         />
       )}
 
-      {selectedFiles.length > 0 && (
-        <SelectedFiles
-          selectedFiles={selectedFiles}
-          destinationLocked={destinationLocked}
-          removeFile={removeFile}
-        />
-      )}
+      <SelectedFiles files={selectedFiles} locked={destinationLocked} onRemove={removeFile} />
 
-      {!inbox && (
+      {target &&
+        !drop.length &&
+        !target.fixed &&
+        !readOnlyReason &&
+        !destinationActive &&
+        selectedFiles.length <= 1 &&
+        (run || !isAssayReader(readAs)) && (
+          <ExistingRunChoice
+            key={scopeKey}
+            run={target.run}
+            disabled={isUploading || destinationLocked}
+            onChange={chooseRun}
+          />
+        )}
+      {!drop.length && (
         <DestinationUploadSection
           destinationState={destinationState}
           destinationAccess={destinationAccess}
@@ -361,7 +377,7 @@ export default function FileUpload({
         />
       )}
 
-      {firstFile && !isUploading && (
+      {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">
           <UploadReadOptions
             choices={readChoices}
@@ -390,6 +406,7 @@ export default function FileUpload({
                 disabled={
                   isUploading ||
                   destinationUpload.busy ||
+                  selectedFiles.length === 0 ||
                   timezoneStatus === 'loading' ||
                   !selectedTimezone ||
                   !readAs ||
@@ -400,18 +417,16 @@ export default function FileUpload({
                   ? 'Uploading…'
                   : destinationActive
                     ? 'Upload into planned unit'
-                    : inbox
-                      ? 'Import as a new run'
-                      : 'Upload'}
+                    : 'Upload'}
               </Button>
             </div>
           )}
         </div>
       )}
 
-      {firstFile && !('stagedId' in firstFile) && readAs === 'ambr250_station' && (
+      {firstFile && readAs === 'ambr250_station' && (
         <AmbrStationOptions
-          key={`${scopeKey}:${reviewKey}`}
+          key={fileKey}
           file={firstFile}
           timezone={selectedTimezone}
           timezoneStatus={timezoneStatus}
@@ -429,8 +444,9 @@ export default function FileUpload({
       )}
 
       {firstFile && isAssayReader(readAs) && (
-        <AssayReaderMap
-          key={`${scopeKey}:${reviewKey}`}
+        <LazyAssayReaderMap
+          fixedRun={!!run}
+          key={fileKey}
           file={firstFile}
           reader={readAs}
           ready={timezoneStatus !== 'loading' && !!selectedTimezone}
@@ -446,7 +462,7 @@ export default function FileUpload({
 
       {firstFile && readAs === 'specified_schema' && readOnlyReason === null && (
         <SpecifiedSchemaReview
-          key={`${scopeKey}:${reviewKey}`}
+          key={fileKey}
           file={firstFile}
           timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
           busy={isUploading}
@@ -468,7 +484,7 @@ export default function FileUpload({
 
       {firstFile && readAs === 'layout' && (
         <LazyLayoutReview
-          key={`${scopeKey}:${reviewKey}`}
+          key={fileKey}
           file={firstFile}
           timezone={selectedTimezone}
           busy={isUploading}
@@ -481,18 +497,7 @@ export default function FileUpload({
         />
       )}
 
-      {isUploading && (
-        <div className="mt-6">
-          <p className="text-sm font-medium text-foreground mb-1">Uploading...</p>
-          <div className="w-full bg-muted rounded-full h-4 overflow-hidden">
-            <div
-              className="bg-primary h-4 rounded-full transition-all duration-300 ease-in-out"
-              style={{ width: `${uploadProgress}%` }}
-            ></div>
-          </div>
-          <p className="text-xs text-muted-foreground text-right mt-1">{uploadProgress}%</p>
-        </div>
-      )}
+      {isUploading && <UploadProgress uploadProgress={uploadProgress} />}
 
       {isProcessing && pollError !== null && (
         <div className="mt-4">
@@ -568,7 +573,7 @@ export default function FileUpload({
         )}
 
       {(uploadMessage ?? plainUpload.error) && (
-        <Alert variant={isSuccess ? 'success' : 'error'} size="sm" className="mt-4">
+        <Alert variant={boundDestination ? 'success' : 'error'} size="sm" className="mt-4">
           <AlertDescription className="block text-center">
             {uploadMessage ?? plainUpload.error}
           </AlertDescription>

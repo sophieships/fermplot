@@ -1,100 +1,123 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { STAGE, stagedFile, stagedFiles, stubUploadApi, uploads } from '../../__tests__/upload-api';
-import { press, readAs, renderUpload } from './file-upload-harness';
+import { ingestionJob } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import { inspectionOf } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import {
+  FILE_KIND,
+  INSPECTION,
+  inspectionReply,
+  JOB,
+  SOURCE_FILE,
+  STAGE,
+  stagedFile,
+  stagedFiles,
+  stubUploadApi,
+  uploads,
+} from '../../__tests__/upload-api';
+import { press, renderUpload } from './file-upload-harness';
 
-it('shows folder readings and imports only the chosen staged version after confirmation', async () => {
+const run = '11111111-1111-4111-8111-111111111112';
+const inbox = {
+  path_id: 'b'.repeat(64),
+  version: 2,
+  folder: 'Controller',
+  layout: null,
+  reader: null,
+  suggestion: null,
+  file_kind: 'timeseries' as const,
+  previous: { version: 1, run_id: run, processing: false },
+};
+const arrival = { ...stagedFile, inbox };
+const review = 'Review Controller / plate.csv, version 2';
+
+function folderApi(items = [arrival]) {
   const api = stubUploadApi();
-  const inbox = {
-    path_id: 'b'.repeat(64),
-    version: 1,
-    folder: 'Controller',
-    layout: null,
-    reader: null,
-    suggestion: null,
-    file_kind: null,
-  };
-  api.on('get', STAGE, {
-    schema_version: 1,
-    next_cursor: null,
-    items: [
-      {
-        ...stagedFile,
-        inbox: {
-          ...inbox,
-          version: 2,
-          file_kind: 'timeseries',
-          previous: {
-            version: 1,
-            run_id: '11111111-1111-4111-8111-111111111112',
-            processing: false,
-          },
-        },
-      },
-      {
-        ...stagedFile,
-        id: '11111111-1111-4111-8111-111111111111',
-        original_name: 'unknown.xlsx',
-        inbox: { ...inbox, path_id: 'c'.repeat(64) },
-      },
-    ],
-  });
+  api.on('get', STAGE, { schema_version: 1, next_cursor: null, items });
+  api.on(
+    'get',
+    SOURCE_FILE,
+    ({ pathParams }) =>
+      items.find((row) => row.id === pathParams.source_file_id) ??
+      new Response(null, { status: 404 })
+  );
+  api.on('get', JOB, ingestionJob({ status: 'completed' }));
+  return api;
+}
+
+it('confirms the run and version through folder review without resending the export', async () => {
+  const api = folderApi();
   await renderUpload();
   await press('Inbox');
-  expect(screen.getByText('Ready')).toBeVisible();
-  expect(screen.getByText('Needs review')).toBeVisible();
   expect(screen.getByText('Version 2')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Version 1 already imported' })).toHaveAttribute(
     'href',
-    '/runs/11111111-1111-4111-8111-111111111112'
+    '/runs/' + run
   );
   await press('Versions of Controller / plate.csv');
   expect(api.requestsTo('get', STAGE).at(-1)?.query.get('inbox_path')).toBe(inbox.path_id);
-  await press('Review Controller / plate.csv, version 2');
+  await press(review);
   expect(screen.getByRole('link', { name: 'Version 1 already imported' })).toBeVisible();
-  expect(readAs()).toHaveValue('timeseries');
+  expect(await screen.findByText('Choose a run')).toBeVisible();
+  await press('Use plate as the new run name');
   expect(uploads(api)).toHaveLength(0);
-  await press('Import as a new run');
+  await press('Confirm runs and import 1 file');
   expect(stagedFiles(api)).toHaveLength(0);
+  expect(api.requestsTo('post', FILE_KIND)).toHaveLength(0);
   expect(uploads(api)[0].get('staged_file_id')).toBe(stagedFile.id);
+  expect(uploads(api)[0].get('new_run_name')).toBe('plate');
   expect(uploads(api)[0].has('run_id')).toBe(false);
 });
 
-it('links an identical manual import from the inbox and review without creating another run', async () => {
-  const api = stubUploadApi();
-  const run = '11111111-1111-4111-8111-111111111112';
-  api.on('get', STAGE, {
-    schema_version: 1,
-    next_cursor: null,
-    items: [
-      {
-        ...stagedFile,
-        duplicate: 'ingested',
-        inbox: {
-          path_id: 'b'.repeat(64),
-          version: 1,
-          folder: 'Controller',
-          layout: null,
-          reader: null,
-          suggestion: null,
-          file_kind: 'timeseries',
-          same_file: {
-            id: stagedFile.id,
-            name: stagedFile.original_name,
-            run_id: run,
-            status: 'completed',
-          },
-        },
-      },
-    ],
-  });
+it('names and links an identical manual import in both the inbox and folder review', async () => {
+  const same = { id: stagedFile.id, name: 'manual.csv', run_id: run, status: 'completed' as const };
+  const copy = {
+    ...stagedFile,
+    duplicate: 'ingested' as const,
+    inbox: { ...inbox, same_file: same },
+    ingested_source: same,
+  };
+  const api = folderApi([copy]);
   await renderUpload();
   await press('Inbox');
-  const link = () => screen.getByRole('link', { name: 'Already imported · View run' });
-  expect(link()).toHaveAttribute('href', '/runs/' + run);
-  expect(screen.queryByText('Ready')).toBeNull();
-  await press('Review Controller / plate.csv, version 1');
-  expect(link()).toHaveAttribute('href', '/runs/' + run);
-  expect(screen.queryByRole('button', { name: 'Import as a new run' })).toBeNull();
+  expect(screen.getByRole('link', { name: /Duplicate of manual.csv/ })).toHaveAttribute(
+    'href',
+    '/runs/' + run
+  );
+  await press(review);
+  expect(await screen.findByText('Duplicate of manual.csv')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Already imported · View run' })).toHaveAttribute(
+    'href',
+    '/runs/' + run
+  );
+  expect(screen.getByRole('button', { name: 'Confirm runs and import 0 files' })).toBeDisabled();
+  expect(uploads(api)).toHaveLength(0);
+  await press('Keep in inbox');
+  expect(api.requestsTo('delete', SOURCE_FILE)).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Inbox' })).toBeVisible();
+});
+
+it('checks accepted readers and multiple vessels on the staged bytes before import', async () => {
+  const second = { ...arrival, id: run, original_name: 'BR03.csv', sha256: 'f'.repeat(64) };
+  const api = folderApi([arrival, second]);
+  api.on('get', INSPECTION, ({ pathParams }) =>
+    inspectionReply(
+      inspectionOf(
+        pathParams.source_file_id === run
+          ? { vessels: ['BR03', 'BR04'] }
+          : { accepted_readers: [], vessels: ['BR01'] }
+      )
+    )
+  );
+  await renderUpload();
+  await press('Inbox');
+  for (const box of screen.getAllByRole('checkbox', { name: /^Select Controller/ }))
+    fireEvent.click(box);
+  await press('Review selected (2)');
+  expect(await screen.findByText(/This file holds several runs/)).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Reader for Controller/plate.csv' })).toHaveValue(
+    'layout'
+  );
+  expect(screen.getAllByText('Needs one answer')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Confirm runs and import 0 files' })).toBeDisabled();
   expect(uploads(api)).toHaveLength(0);
 });

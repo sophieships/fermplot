@@ -16,8 +16,10 @@
    An existing portable installation also accepts `fp watch` with the same arguments.
 3. Check **Upload → Inbox** within seven days. Follow any **already imported** link
    before creating a run. Identical copies link to the original run, even after a manual
-   import. Check the reading and
-   timezone. The watcher never assigns a run or edits an export.
+   import. Choose **Review** for one export or select several and choose **Review selected**.
+   Check the reader, timezone and run for each file, then **Confirm runs and import**.
+   **Keep in inbox** leaves the staged copy for later. The watcher never assigns a run
+   or edits an export.
 
 ## Private HTTPS
 

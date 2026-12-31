@@ -8,7 +8,7 @@ import { useUnitCatalogue } from '@/hooks/use-unit-symbols';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { type SpecifiedSchemaUpload, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { type ReviewFile, useStagedFile } from '../hooks/use-staged-file';
+import { useStagedFile } from '../hooks/use-staged-file';
 import { boundRefusal, CommandError, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { SELECT_CLASS } from './upload-read-options';
@@ -47,7 +47,7 @@ export function SpecifiedSchemaReview({
   resetConflict,
   onUpload,
 }: {
-  file: ReviewFile;
+  file: File;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;

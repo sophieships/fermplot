@@ -1,22 +1,39 @@
 import { type DragEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { type DropItem, dropped } from '@/features/upload-batch';
-
-export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
+import { importText } from '@/lib/import-message';
 
 export function isSystemFile(path: string) {
   return /(?:^|\/)(?:__MACOSX(?:\/|$)|\.DS_Store$|Thumbs\.db$|~\$)/i.test(path);
 }
 
+export function SkippedFiles({ skipped }: { skipped: DropItem[] }) {
+  if (!skipped.length) return null;
+  return (
+    <details className="mt-3 text-sm">
+      <summary>Skipped system files ({skipped.length})</summary>
+      <ul>
+        {skipped.map((item, index) => (
+          <li key={item.path + index}>{item.path}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function FileDropZone({
+  multiple,
   readOnlyReason,
   onFiles,
   onBatch,
 }: {
+  multiple: boolean;
   readOnlyReason: string | null;
   onFiles: (files: File[]) => void;
   onBatch: (items: DropItem[]) => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [reading, setReading] = useState(false);
   const allowed = readOnlyReason === null && !reading;
@@ -45,11 +62,12 @@ export function FileDropZone({
       if (
         rows.length === 1 &&
         'file' in only &&
+        only.file instanceof File &&
         only.path === only.file.name &&
         !isSystemFile(only.path)
       )
         onFiles([only.file]);
-      else onBatch(rows.length ? rows : [{ path: 'Folder', error: 'No files found.' }]);
+      else onBatch(rows.length ? rows : [{ path: 'Folder', error: importText('drop_empty') }]);
     } finally {
       setReading(false);
     }
@@ -73,57 +91,64 @@ export function FileDropZone({
     >
       <input
         type="file"
-        multiple
+        multiple={multiple}
         onChange={(event) => {
           void select(Array.from(event.target.files ?? []));
           event.target.value = '';
         }}
         disabled={!allowed}
-        className="sr-only"
-        id={FILE_BROWSE_INPUT_ID}
+        hidden
+        ref={input}
+        aria-label="Browse for files"
+        id="file-browse-input"
       />
-      {readOnlyReason === null ? (
-        <>
-          <p className="text-muted-foreground">
-            {reading
-              ? 'Reading files…'
-              : dragging
-                ? 'Release to drop files'
-                : 'Drop files, a folder or a ZIP here'}
-          </p>
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <Button asChild>
-              <label className="cursor-pointer" htmlFor={FILE_BROWSE_INPUT_ID}>
-                Browse for files
-              </label>
-            </Button>
+      {readOnlyReason === null && (
+        <p className="text-muted-foreground">
+          {reading
+            ? 'Reading files…'
+            : dragging
+              ? 'Release to drop files'
+              : multiple
+                ? 'Drop files, a folder or a ZIP here'
+                : 'Drag and drop a file here'}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
+        <Button
+          type="button"
+          variant="cta"
+          disabled={!allowed}
+          onClick={() => input.current?.click()}
+        >
+          Browse for files
+        </Button>
+        {multiple && (
+          <>
             <input
-              id="browse-folder"
+              ref={folder}
+              hidden
+              aria-label="Browse for folder"
               type="file"
               webkitdirectory=""
               multiple
               disabled={!allowed}
-              className="sr-only"
               onChange={(event) => {
                 void select(Array.from(event.target.files ?? []));
                 event.target.value = '';
               }}
             />
-            <Button asChild variant="outline">
-              <label className="cursor-pointer" htmlFor="browse-folder">
-                Browse for folder
-              </label>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!allowed}
+              onClick={() => folder.current?.click()}
+            >
+              Browse for folder
             </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <Button type="button" disabled>
-            Browse for files
-          </Button>
-          <p className="text-muted-foreground mt-3 text-sm">{readOnlyReason}</p>
-        </>
-      )}
+          </>
+        )}
+      </div>
+      {readOnlyReason && <p className="text-muted-foreground mt-3 text-sm">{readOnlyReason}</p>}
     </div>
   );
 }

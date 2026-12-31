@@ -11,7 +11,7 @@ from app.models.domain import AuditLog
 from tests.delegated_fixtures import FIRST_RUN, HUMAN, _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.migration_fixtures import _alembic
-from tests.upload_fixtures import PLAIN_CSV, _ingest, _plain_upload, _promote, _stage
+from tests.upload_fixtures import PLAIN_CSV, _ingest, _plain_upload, _stage
 
 pytestmark = pytest.mark.integration
 
@@ -57,12 +57,20 @@ def test_watched_copy_links_to_the_run_of_a_manual_upload(inbox):
 def test_imported_version_is_visible_before_another_is_promoted(inbox):
     client, _, stage, _, _ = inbox
     first = stage(1).json()["result"]["id"]
-    response = _promote(client, HUMAN, first, str(FIRST_RUN))
+    response = client.post(
+        "/api/upload",
+        headers={**HUMAN, "Idempotency-Key": str(uuid4())},
+        data={"staged_file_id": first, "new_run_name": "Vessel 2", "timezone": "UTC"},
+    )
     assert response.status_code == 202, response.text
     _ingest()
     assert stage(2).status_code == 201
     reading = client.get("/api/source-files?inbox=true", headers=HUMAN).json()["items"][0]["inbox"]
-    assert reading["previous"] == {"version": 1, "run_id": str(FIRST_RUN), "processing": False}
+    assert reading["previous"] == {
+        "version": 1,
+        "run_id": response.json()["run_id"],
+        "processing": False,
+    }
 
 
 @pytest.mark.parametrize(
@@ -120,6 +128,6 @@ def test_folder_staging_does_not_spend_the_issuers_budget(inbox, monkeypatch):
 def test_downgrade_explains_revoked_grant(inbox, guarded_database):
     client, _, _, _, credential = inbox
     assert client.post(f"/api/api-tokens/{credential}/revoke", headers=HUMAN).is_success
-    refused = _alembic(guarded_database, "downgrade", "treatment_comparison_20261230")
+    refused = _alembic(guarded_database, "downgrade", "run_templates_20261231")
     assert refused.returncode != 0
     assert "including expired or revoked" in refused.stderr

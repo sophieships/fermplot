@@ -18,9 +18,9 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
 import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
+import type { ReviewFile } from '../lib/upload-destination';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
-import type { ReviewFile } from './use-staged-file';
 
 const PROPOSED: TableChoice = { sheet: null, headerRow: null };
 const NO_ANSWERS: LayoutAnswers = {};
@@ -41,12 +41,12 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: ReviewFile, timezone: string) {
+export function useLayoutReview(file: ReviewFile, timezone: string, existingId?: string) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const signature = commandSignature(
     'source_files.stage',
-    'stagedId' in file ? [file.stagedId] : [file.name, file.size, file.lastModified]
+    'staged' in file ? [file.staged.id] : [file.name, file.size, file.lastModified]
   );
   const slot = signedInStorageKey(scopeKey, signature);
   const hold = useMemo(() => sessionCommandHold(slot), [slot]);
@@ -68,7 +68,8 @@ export function useLayoutReview(file: ReviewFile, timezone: string) {
       }
     },
   });
-  const stagedId = 'stagedId' in file ? file.stagedId : (stage.receipt?.result.id ?? null);
+  const stagedId =
+    existingId ?? ('staged' in file ? file.staged.id : (stage.receipt?.result.id ?? null));
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
   const [route, setRoute] = useState<MatchRoute>('matches');
@@ -128,7 +129,7 @@ export function useLayoutReview(file: ReviewFile, timezone: string) {
 
   return {
     stage: () =>
-      !('stagedId' in file) && stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
+      'staged' in file ? undefined : stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
     staging: stage.busy,
     stageError: stage.error,
     stagedId,

@@ -8,12 +8,14 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 from app.core.layout_profile.blocks import Blocks
+from app.core.layout_profile.delimited_rows import check_width, data_rows
 from app.core.layout_profile.grammar import (
     MAX_COLUMNS,
     DelimitedContainer,
     Delimiter,
-    LayoutProfile,
     Selection,
+    TableLayout,
+    UnreadRows,
 )
 from app.core.layout_profile.refusal import (
     LAYOUT_BLOCK_ABSENT,
@@ -66,6 +68,7 @@ class Table:
     block_start: int | None = None
     series_rows: tuple[tuple[str, int, int], ...] = ()
     blocks: tuple[Block, ...] = ()
+    records: UnreadRows | None = None
 
     @property
     def total_rows(self) -> int:
@@ -77,7 +80,9 @@ class Table:
 
         Every cell is text that only the executor checks, so ``unselected`` changes nothing.
         """
-        return data_rows(self.lines, self.data_start, self.delimiter, width, self.data_end)
+        return data_rows(
+            self.lines, self.data_start, self.delimiter, width, self.data_end, self.records
+        )
 
     def flagged(self, index: int, position: int) -> bool:
         """Return False: a delimited cell is text and holds no error value."""
@@ -219,11 +224,6 @@ def loose_cells(line: str, delimiter: str) -> list[str]:
     return next(csv.reader([line], delimiter=delimiter), [])
 
 
-def _check_width(cells: Sequence[str], index: int) -> None:
-    if len(cells) > MAX_COLUMNS:
-        raise bound_refusal("columns", MAX_COLUMNS, len(cells), row=index + 1)
-
-
 def _is_header(cells: Sequence[str], find: tuple[str, ...]) -> bool:
     return tuple(cell.strip() for cell in cells) == find
 
@@ -260,7 +260,7 @@ def nul_refusal(
 
 def _find_header(
     lines: list[str],
-    profile: LayoutProfile,
+    profile: TableLayout,
     find: tuple[str, ...],
     delimiter: str,
     block: Block | None,
@@ -272,7 +272,7 @@ def _find_header(
     within = {} if block is None else {"marker": echo(block.marker)}
     for index in rows:
         cells = loose_cells(lines[index], delimiter)
-        _check_width(cells, index)
+        check_width(cells, index)
         if _is_header(cells, find):
             return index
         trimmed = [cell.strip() for cell in cells]
@@ -347,7 +347,7 @@ def find_blocks(lines: list[str], delimiter: str, markers: frozenset[str]) -> li
     opened: tuple[str, int] | None = None
     for index, line in enumerate(lines):
         cells = [cell.strip() for cell in loose_cells(line, delimiter)]
-        _check_width(cells, index)
+        check_width(cells, index)
         blank = not any(cells)
         marker = None if blank or any(cells[1:]) or cells[0] not in markers else cells[0]
         if opened is not None and (not line.strip() or marker is not None):
@@ -393,7 +393,7 @@ def _declared_blocks(found: Sequence[Block], blocks: Blocks) -> dict[str, Block]
 
 def _structure(
     lines: list[str],
-    profile: LayoutProfile,
+    profile: TableLayout,
     delimiter: str,
     find: tuple[str, ...],
     block: Block | None,
@@ -413,7 +413,7 @@ def _structure(
     return header_index, units, start
 
 
-def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContainer) -> Table:
+def read_table(data: bytes, profile: TableLayout, container: DelimitedContainer) -> Table:
     """Decode the file, bound it and find the header and units rows the profile declares.
 
     Under blocks, every line belongs to a declared block, and every read block holds its
@@ -441,6 +441,7 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
             header_index=header_index,
             units=units,
             data_start=start,
+            records=profile.unread_rows,
         )
     found = find_blocks(lines, delimiter, profile.blocks.markers())
     located = _declared_blocks(found, profile.blocks)
@@ -468,51 +469,3 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
         series_rows=tuple(series),
         blocks=tuple(found),
     )
-
-
-def data_rows(
-    lines: list[str], start: int, delimiter: str, width: int, end: int | None = None
-) -> Iterator[tuple[int, list[str] | None]]:
-    """Yield each row index from ``start`` to ``end`` with its cells, or None for a blank row.
-
-    Raises:
-        LayoutRefusal: ``csv_parse_invalid`` when a row does not tokenize, a quoted field
-            spans lines, or a non-blank row's field count differs from the header's.
-    """
-    reader = csv.reader(iter(lines[start:end]), delimiter=delimiter, strict=True)
-    index = start - 1
-    while True:
-        consumed = reader.line_num
-        try:
-            cells = next(reader)
-        except StopIteration:
-            return
-        except csv.Error as exc:
-            raise LayoutRefusal(
-                CSV_PARSE_INVALID,
-                f"Row {index + 2} does not tokenize: {exc}",
-                {"failure": "tokenize", "row": index + 2, "detail": echo(str(exc))},
-            ) from exc
-        index += 1
-        if reader.line_num - consumed != 1:
-            raise LayoutRefusal(
-                CSV_PARSE_INVALID,
-                f"Row {index + 1} holds a quoted field that spans lines",
-                {"failure": "line_break_in_field", "row": index + 1},
-            )
-        _check_width(cells, index)
-        if all(not cell.strip() for cell in cells):
-            yield index, None
-            continue
-        if len(cells) != width:
-            raise LayoutRefusal(
-                CSV_PARSE_INVALID,
-                f"Row {index + 1} has {len(cells)} fields; the header has {width}",
-                {
-                    "failure": "field_count",
-                    "row": index + 1,
-                    "fields": len(cells),
-                    "header_fields": width,
-                },
-            )
-        yield index, cells

@@ -3,8 +3,10 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { type AssayReaderName, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
 import type { paths } from '@/lib/api/generated/openapi';
+import { importText } from '@/lib/import-message';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { type ReviewFile, useStagedFile } from './use-staged-file';
+import type { ReviewFile } from '../lib/upload-destination';
+import { useStagedFile } from './use-staged-file';
 
 type KeyRefusal =
   paths['/api/source-files/{source_file_id}/assay-reader-keys']['get']['responses'][422]['content']['application/json']['detail'];
@@ -15,14 +17,17 @@ function keyRefusal(failure: unknown): string | null {
   if (!isAPIError(failure) || failure.status !== 422) return null;
   const detail = (failure.body as { detail?: KeyRefusal } | null)?.detail;
   if (!detail || !('message' in detail)) return null;
-  return 'row' in detail ? `${detail.message} (line ${detail.row}).` : `${detail.message}.`;
+  return importText(
+    detail.code,
+    'row' in detail ? `${detail.message} (line ${detail.row}).` : undefined
+  );
 }
 
 /** Stages an analyser file once and reads the keys an upload with `reader` must map. */
-export function useAssayReader(file: ReviewFile, reader: AssayReaderName) {
+export function useAssayReader(file: ReviewFile, reader: AssayReaderName, existingId?: string) {
   const { scopeKey } = useCurrentUser();
-  const stage = useStagedFile(file);
-  const { stagedId } = stage;
+  const stage = useStagedFile(file, !existingId);
+  const stagedId = existingId ?? stage.stagedId;
 
   const keys = useQuery({
     queryKey: ['source-file-assay-reader-keys', scopeKey, stagedId, reader],
@@ -36,6 +41,7 @@ export function useAssayReader(file: ReviewFile, reader: AssayReaderName) {
 
   const runs = useQuery({
     queryKey: ['upload-assay-runs', scopeKey],
+    enabled: !existingId,
     queryFn: ({ signal }) => runsAPI.list({ limit: RUN_CHOICES }, { signal }),
     retry: false,
   });

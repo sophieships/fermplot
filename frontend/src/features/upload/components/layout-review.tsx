@@ -8,7 +8,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { FileKind } from '@/lib/api/endpoints/upload';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
-import type { ReviewFile } from '../hooks/use-staged-file';
 import {
   type LayoutDraft,
   previewSpan,
@@ -17,6 +16,7 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { splitLayout } from '../lib/layout-split';
+import type { ReviewFile } from '../lib/upload-destination';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutReviewMatch } from './layout-review-match';
@@ -51,18 +51,24 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
  */
 export function LayoutReview({
   file,
+  existingId,
+  dropRuns,
+  onSplit,
   timezone,
   busy,
   blockedReason,
   onUpload,
 }: {
   file: ReviewFile;
+  existingId?: string;
+  dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
+  onSplit?: (id: string) => void;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
   onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
 }) {
-  const review = useLayoutReview(file, timezone);
+  const review = useLayoutReview(file, timezone, existingId);
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
@@ -96,6 +102,8 @@ export function LayoutReview({
           timezone={timezone || null}
           recovery={{
             recovering: review.splitting.recovering,
+            dropRuns,
+            onSplit,
             retainStage: review.retainStage,
             releaseStage: review.releaseStage,
           }}
@@ -186,6 +194,7 @@ export function LayoutReview({
     return (
       <LayoutReviewMatch
         matches={opened.offer}
+        action={existingId ? 'Use layout' : 'Upload'}
         busy={working}
         blockedReason={blockedReason}
         stagedId={stagedId}

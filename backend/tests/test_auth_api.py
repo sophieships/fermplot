@@ -52,6 +52,11 @@ def test_get_auth_mode_works_before_sign_in(monkeypatch, api_client, mode, env, 
     assert response.json() == expected
 
 
+def test_unconfigured_institutional_sign_in_is_unavailable(auth_client):
+    assert auth_client.post("/api/auth/oidc/start", follow_redirects=False).status_code == 404
+    assert auth_client.get("/api/auth/oidc/callback", follow_redirects=False).status_code == 404
+
+
 def test_auth_mode_gives_the_privacy_notice_link(monkeypatch, api_client):
     monkeypatch.setenv("PRIVACY_NOTICE_URL", "https://example.org/privacy")
 

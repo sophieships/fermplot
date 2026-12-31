@@ -215,7 +215,7 @@ describe('Response binding discovery', () => {
     expect(acquisitionReads()[0].signal?.aborted).toBe(true);
     await late.deliver();
     await screen.findByRole('button', { name: 'Retry' });
-    expect(screen.getByText(/^API Error: 404/)).toBeVisible();
+    expect(screen.getByText(/This item is unavailable/)).toBeVisible();
     expect(screen.queryByRole('option', { name: /Probe/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
   });

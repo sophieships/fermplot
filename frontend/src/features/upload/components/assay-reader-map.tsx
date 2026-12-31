@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import type { AssayReaderName, AssayReaderOptions } from '@/lib/api/endpoints/source-files';
 import { useAssayReader } from '../hooks/use-assay-reader';
-import type { ReviewFile } from '../hooks/use-staged-file';
+import type { ReviewFile } from '../lib/upload-destination';
 
 const BLOCKED_REASON = 'An analyser file uploads into a run, not into a planned unit.';
 const UNCHOSEN_REASON = 'Choose a metric or Not read for every key.';
@@ -18,14 +18,18 @@ const SELECT_CLASS =
 type Choice = { id: string; code: string; label: string } | null | undefined;
 
 export function AssayReaderMap({
+  fixedRun,
   file,
+  existingId,
   reader,
   ready,
   busy,
   blocked,
   onUpload,
 }: {
+  fixedRun?: boolean;
   file: ReviewFile;
+  existingId?: string;
   reader: AssayReaderName;
   ready: boolean;
   busy: boolean;
@@ -40,7 +44,7 @@ export function AssayReaderMap({
     map: {},
   });
   const [runId, setRunId] = useState('');
-  const read = useAssayReader(file, reader);
+  const read = useAssayReader(file, reader, existingId);
   const map = picked.reader === reader ? picked.map : {};
   const choose = (key: string, choice: Choice) =>
     setPicked({ reader, map: { ...map, [key]: choice } });
@@ -115,22 +119,24 @@ export function AssayReaderMap({
           </tbody>
         </table>
       )}
-      <div className="space-y-1">
-        <Label htmlFor="assay-reader-run">Add to run</Label>
-        <select
-          id="assay-reader-run"
-          value={runId}
-          onChange={(event) => setRunId(event.target.value)}
-          className={SELECT_CLASS}
-        >
-          <option value="">New run</option>
-          {read.runs.map((run) => (
-            <option key={run.id} value={run.id}>
-              {run.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {!fixedRun && !existingId && (
+        <div className="space-y-1">
+          <Label htmlFor="assay-reader-run">Add to run</Label>
+          <select
+            id="assay-reader-run"
+            value={runId}
+            onChange={(event) => setRunId(event.target.value)}
+            className={SELECT_CLASS}
+          >
+            <option value="">New run</option>
+            {read.runs.map((run) => (
+              <option key={run.id} value={run.id}>
+                {run.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
       <div className="text-center">
         <Button
@@ -148,7 +154,7 @@ export function AssayReaderMap({
             });
           }}
         >
-          Upload
+          {existingId ? 'Use these metrics' : 'Upload'}
         </Button>
       </div>
     </div>

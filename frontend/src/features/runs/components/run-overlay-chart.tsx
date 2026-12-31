@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
+import { excludedNotes } from '@/components/charts/figure-menu';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { runTimeSeriesLogOmissions } from '@/components/charts/run-time-series-options';
@@ -38,6 +39,7 @@ const RunTimeSeriesChart = dynamic(
 );
 
 interface RunOverlayChartProps {
+  runName?: string;
   data: RunDataResponse;
   variables: readonly RunDataVariable[];
   assayResults: RunAssayResult[];
@@ -55,6 +57,7 @@ interface RunOverlayChartProps {
 
 export function RunOverlayChart({
   data,
+  runName = data.run_id,
   variables,
   assayResults,
   samples,
@@ -239,9 +242,32 @@ export function RunOverlayChart({
             </ul>
             <RunTimeSeriesChart
               data={plottedData}
+              figureTitle={[runName, 'Overlay ' + (groupIndex + 1), group.label].join(' · ')}
+              notes={[
+                ...logNotes,
+                ...axes
+                  .flat()
+                  .flatMap((panel) =>
+                    [
+                      panel.footnote,
+                      ...excludedNotes(
+                        [
+                          ...data.quality_exclusions,
+                          ...data.eligibility_exclusions,
+                          ...data.assay_quality_exclusions,
+                          ...data.assay_eligibility_exclusions,
+                        ],
+                        panel.metricCode,
+                        panel.descriptors,
+                        runName
+                      ),
+                    ].map((note) => panel.name + ' · ' + note)
+                  ),
+              ]}
               layout={layout}
               assayResults={groupAssays}
               samples={samples}
+              runClock={seriesCanUseRunAnnotations(group.descriptor)}
               events={seriesCanUseRunAnnotations(group.descriptor) ? events : []}
               onZoomChange={groups.length === 1 ? onZoomChange : undefined}
               axisScales={axisScales}

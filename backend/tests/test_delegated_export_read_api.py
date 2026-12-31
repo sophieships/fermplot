@@ -27,6 +27,7 @@ from tests.delegated_fixtures import (
     SANDBOX,
     SCIENTIST,
     SECOND_RUN,
+    STUDY,
     TECHNICIAN,
     VIEWER,
     _bearer,
@@ -248,3 +249,31 @@ def test_human_non_admin_scientist_remains_refused_on_workspace_export(delegated
         manifest = json.loads(archive.read(MANIFEST_MEMBER))
         assert manifest["export_scope"] == "full"
         assert UUID(manifest["workspace"]["id"]) == DEVELOPMENT_SANDBOX_ID
+
+
+def test_delegated_search_and_exports_exclude_discussion(delegated, tmp_path):
+    client, _ = delegated
+    _sign_in(client, ADMIN)
+    secret, _ = _mint(
+        client, scopes=["data:read", "experiments:read", "export:read"], role_ceiling="scientist"
+    )
+    headers = _bearer(secret)
+    for subject, subject_id in (("run", FIRST_RUN), ("experiment", STUDY)):
+        path = f"/api/notes/{subject}/{subject_id}"
+        created = client.post(
+            path, headers={**HUMAN, "Idempotency-Key": str(uuid4())}, json={"text": "Leaky vial"}
+        )
+        assert created.is_success, created.text
+        assert client.get(path, headers=headers).status_code == 403
+        collection = subject + "s"
+        search = f"/api/{collection}?search=leaky"
+        assert client.get(search, headers=HUMAN).json()[collection]
+        assert client.get(search, headers=headers).json()[collection] == []
+    for path in (f"/api/runs/{FIRST_RUN}/export?include=metadata", "/api/workspace-export"):
+        response = client.get(path, headers=headers)
+        assert response.is_success, response.text
+        archive = tmp_path / "delegated.zip"
+        archive.write_bytes(response.content)
+        with zipfile.ZipFile(archive) as bundle:
+            assert "notes.jsonl" not in bundle.namelist()
+            assert all(b"Leaky vial" not in bundle.read(name) for name in bundle.namelist())

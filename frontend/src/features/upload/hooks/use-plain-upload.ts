@@ -12,28 +12,9 @@ import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import type { FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 import { ambrRefusalText } from '../lib/ambr-refusals';
-import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
-
-const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
-  source_profile_series_review_required:
-    'Review the selected columns and approve a revision for this file.',
-  source_profile_name_taken: 'A profile with this name exists. Choose another name.',
-  preview_digest_mismatch: 'The file reads differently now. Check the readings and approve again.',
-  source_profile_preview_refused: 'The file is refused under this layout.',
-  source_profile_rules_stale:
-    'A metric or unit these channel rules name has changed in the catalog. Review the rules again.',
-  source_profile_revision_decided: 'This revision has already been decided. Check profile history.',
-  source_profile_revision_superseded: 'A newer revision is approved. Check profile history.',
-  source_profile_revision_not_approved: 'This profile revision is not approved.',
-  source_profile_retired: 'This profile is retired.',
-  source_profile_example_mismatch: 'This file is not the example the revision was proposed on.',
-  session_credential_required: 'Only a person signed in on their own session approves a profile.',
-  channel_rule_invalid: 'A chosen metric or unit is no longer in the catalog.',
-  precondition_failed: 'The profile changed while you reviewed it. Approve again.',
-};
-
-const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...PROFILE_REFUSALS };
+import { fileIdentity } from '../lib/upload-destination';
 
 type StagedUploadFields =
   | { source_profile_revision_id: string }
@@ -52,8 +33,8 @@ export function uploadRefusal(operation: string, messages: Readonly<Record<strin
       ambrRefusalText(failure.body) ??
       (code && Object.hasOwn(messages, code)
         ? messages[code]
-        : code && Object.hasOwn(MESSAGES, code)
-          ? MESSAGES[code]
+        : code
+          ? importText(code)
           : getApiErrorMessage(failure));
     return {
       error: message,
@@ -66,7 +47,7 @@ export function uploadRefusal(operation: string, messages: Readonly<Record<strin
 export const plainUploadRefusal = uploadRefusal('uploadFile');
 
 /** Sends one plain upload at a time; a retry of the same file and fields replays its key. */
-export function usePlainUpload() {
+export function usePlainUpload(runId?: string) {
   const [failedFile, setFailedFile] = useState<string | null>(null);
   const { run, error, conflict } = useReceiptCommand<FileUploadOutcome>({
     invalidate: [],
@@ -76,10 +57,16 @@ export function usePlainUpload() {
 
   function upload(file: File, fileKind: UploadFileKind, timezone: string) {
     setFailedFile(file.name);
-    const signature = commandSignature('uploads.create', [fileIdentity(file), fileKind, timezone]);
+    const signature = commandSignature('uploads.create', [
+      fileIdentity(file),
+      fileKind,
+      timezone,
+      runId,
+    ]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('file', file);
+      if (runId) formData.set('run_id', runId);
       formData.append('timezone', timezone);
       formData.append('file_kind', fileKind);
       return uploadAPI.plain(formData, key);
@@ -87,14 +74,20 @@ export function usePlainUpload() {
   }
 
   function uploadStaged(
-    file: Pick<File, 'name'>,
+    file: File,
     stagedId: string,
     fileKind: UploadFileKind,
     timezone: string,
-    fields: StagedUploadFields | Record<string, never> = {}
+    fields: StagedUploadFields
   ) {
     setFailedFile(file.name);
-    const signature = commandSignature('uploads.promote', [stagedId, fileKind, timezone, fields]);
+    const signature = commandSignature('uploads.promote', [
+      stagedId,
+      fileKind,
+      timezone,
+      fields,
+      runId,
+    ]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('staged_file_id', stagedId);
@@ -103,12 +96,13 @@ export function usePlainUpload() {
       for (const [name, value] of Object.entries(fields)) {
         formData.append(name, typeof value === 'string' ? value : JSON.stringify(value));
       }
+      if (runId) formData.set('run_id', runId);
       return uploadAPI.plain(formData, key);
     });
   }
 
   const promote = (
-    file: Pick<File, 'name'>,
+    file: File,
     stagedId: string,
     revisionId: string,
     fileKind: FileKind,

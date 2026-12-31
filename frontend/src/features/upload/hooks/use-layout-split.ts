@@ -9,8 +9,9 @@ import {
 } from '@/lib/api/endpoints/source-files';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
+import { importText } from '@/lib/import-message';
 import { boundedStatusRetry } from '@/lib/ingestion-polling';
-import { humanizeCode } from '@/lib/status';
+
 import {
   type SourceFileSplitBody,
   SourceFileSplitBodySchema,
@@ -23,7 +24,6 @@ import {
   placeProblems,
   SPLIT_DUPLICATE_MESSAGE,
   SPLIT_OPERATION,
-  SPLIT_ROW_MESSAGES,
   type SplitPlace,
   type SplitRow,
   splitRequest,
@@ -37,21 +37,16 @@ type Refused = Readonly<Record<string, string>>;
 
 export type SplitRecovery = {
   recovering: boolean;
-  retainStage: () => void;
-  releaseStage: () => void;
+  retainStage?: () => void;
+  releaseStage?: () => void;
+  onSplit?: (id: string) => void;
+  dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
 };
 
 function splitRefusal(failure: unknown, onRows: (refused: Refused) => void): CommandRefusal | null {
   const detail = isAPIError(failure) ? problemDetail(failure.body, SplitRowsRefusalSchema) : null;
   if (detail) {
-    onRows(
-      Object.fromEntries(
-        detail.errors.map((row) => [
-          row.series,
-          SPLIT_ROW_MESSAGES[row.code] ?? humanizeCode(row.code),
-        ])
-      )
-    );
+    onRows(Object.fromEntries(detail.errors.map((row) => [row.series, importText(row.code)])));
     return { error: 'The marked rows were refused. No run was created.' };
   }
   if (isAPIError(failure) && failure.status === 412) {
@@ -92,7 +87,7 @@ export function useLayoutSplit(
     target: stagedId,
     input: SourceFileSplitBodySchema,
     send: (body, key) => {
-      recovery?.retainStage();
+      recovery?.retainStage?.();
       return sourceFilesAPI.split(stagedId, body, key);
     },
     refusal: (failure) => {
@@ -110,6 +105,7 @@ export function useLayoutSplit(
       (body.timezone === timezone &&
         JSON.stringify(body.layout_profile) === JSON.stringify(profile)),
     onSettled: recovery?.releaseStage,
+    onReceipt: (receipt) => recovery?.onSplit?.(receipt.result.id),
   });
   const splitId = command.receipt?.result.id ?? null;
   const readStaged = splitId === null && (!recovery?.recovering || command.error !== null);
@@ -128,11 +124,18 @@ export function useLayoutSplit(
       state.status === 'error' || state.data?.active === 0 ? false : POLL_MS,
   });
 
-  const rows: SplitRow[] = (listing.data?.series ?? []).map(({ label, row_count }) => ({
-    label,
-    rowCount: row_count,
-    place: places[label] ?? NOWHERE,
-  }));
+  const used = detail.data?.imported_series?.labels ?? [];
+  const rows: SplitRow[] = (listing.data?.series ?? [])
+    .filter(({ label }) => !used.includes(label))
+    .map(({ label, row_count }) => ({
+      label,
+      rowCount: row_count,
+      place:
+        places[label] ??
+        (recovery?.dropRuns?.has(label)
+          ? { kind: 'run', run: recovery.dropRuns.get(label) ?? null }
+          : NOWHERE),
+    }));
 
   const place = (label: string, next: SplitPlace) => {
     setPlaces((current) => ({ ...current, [label]: next }));
@@ -143,8 +146,8 @@ export function useLayoutSplit(
   const placeEmpty = (name: (label: string) => string) =>
     setPlaces((current) => {
       const filled = { ...current };
-      for (const { label } of rows) {
-        if ((filled[label] ?? NOWHERE).kind === 'none') {
+      for (const { label, place } of rows) {
+        if (place.kind === 'none') {
           filled[label] = { kind: 'new', name: name(label) };
         }
       }

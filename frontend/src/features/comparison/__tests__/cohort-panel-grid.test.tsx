@@ -76,7 +76,6 @@ vi.mock('@/components/charts/metric-panel', () => ({
     gutterPx,
     onCursorChange,
     onYScaleChange,
-    onExportPng,
     logUnavailableReason,
   }: {
     gutterPx?: number;
@@ -89,7 +88,6 @@ vi.mock('@/components/charts/metric-panel', () => ({
     };
     onCursorChange?: (hours: number | null) => void;
     onYScaleChange?: (scale: 'linear' | 'log') => void;
-    onExportPng?: () => void;
     logUnavailableReason?: string | null;
   }) => (
     <>
@@ -109,9 +107,6 @@ vi.mock('@/components/charts/metric-panel', () => ({
       />
       <button type="button" onClick={() => onYScaleChange?.('log')}>
         {`${chart.metricName} log`}
-      </button>
-      <button type="button" onClick={() => onExportPng?.()}>
-        {`${chart.metricName} export`}
       </button>
     </>
   ),
@@ -200,8 +195,7 @@ function renderGrid(
   clock: { xMode: 'relative' | 'clock'; clockOriginMs: number | null } = {
     xMode: 'relative',
     clockOriginMs: null,
-  },
-  onExportPanel = vi.fn()
+  }
 ) {
   return render(
     <CohortPanelGrid
@@ -215,7 +209,6 @@ function renderGrid(
       units="strict"
       slotColor={() => 'rgb(0, 0, 0)'}
       highlightRunId={null}
-      onExportPanel={onExportPanel}
       onExportCsv={vi.fn()}
       onViewAsTable={vi.fn()}
     />
@@ -393,28 +386,6 @@ describe('CohortPanelGrid y scale (#895)', () => {
     expect(
       screen.getAllByTestId('metric-panel').map((panel) => panel.getAttribute('data-y-scale'))
     ).toEqual(['log', 'linear']);
-  });
-
-  it('exports a log panel on its log axis', () => {
-    const onExportPanel = vi.fn();
-    renderGrid(
-      [
-        withPoints('titer', 'Titer', [
-          [0, 1],
-          [12, 1500],
-        ]),
-      ],
-      undefined,
-      onExportPanel
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Titer log' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Titer export' }));
-
-    expect(onExportPanel).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'titer' }),
-      expect.objectContaining({ yScale: 'log' })
-    );
   });
 
   it('keeps a panel with a value at or below zero linear and says why', () => {

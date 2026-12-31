@@ -235,6 +235,7 @@ export function summaryPlotOption(
       symbolSize: 9,
       z: 3,
       data: panel.points.map((datum) => ({
+        name: [datum.run.name, datum.level.label].join(' · '),
         value: [datum.x, datum.point.value],
         symbolOffset: [datum.offset, 0],
         symbol: datum.level.symbol,
@@ -280,7 +281,10 @@ export function summaryPlotOption(
       markLine: {
         ...REFERENCE_LINE,
         lineStyle: { color: theme.mutedForeground, type: 'dashed' },
-        data: model.bounds.map(({ declared }) => ({ yAxis: Number(declared) })),
+        data: model.bounds.map(({ side, declared }) => ({
+          name: side + ' limit',
+          yAxis: Number(declared),
+        })),
       },
     },
   ];
