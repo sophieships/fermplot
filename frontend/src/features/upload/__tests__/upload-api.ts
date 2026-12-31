@@ -2,6 +2,7 @@ import { act } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import { type ApiFetchStub, type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
 import {
+  inspectionOf,
   previewOf,
   STAGED_ID,
   stagedReceipt,
@@ -45,6 +46,7 @@ export const APPROVE = '/api/source-profiles/{profile_id}/revisions/{revision_id
 
 const uploadLimits: UploadLimits = {
   accepted_extensions: ['.csv'],
+  reactor_terms: ['r', 'br', 'run', 'vessel', 'bioreactor', 'fermenter', 'tank', 'ferm', 'unit'],
   specified_schema_extensions: ['.csv', '.xlsx'],
   accepted_media_types: ['text/csv'],
   assay_readers: [
@@ -127,11 +129,19 @@ export function serveProfileCommands(api: ApiFetchStub, layout: LayoutFields = {
 export function stubUploadApi(): ApiFetchStub {
   const api = stubApiFetch();
   api.on('get', TIMEZONE, { timezone: 'UTC' });
+  api.on('get', '/api/runs', { runs: [], total: 0, offset: 0, limit: 200 });
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
   api.on('get', LIMITS, uploadLimits);
   api.on('post', FILE_KIND, { file_kind: 'timeseries' });
   api.on('post', UPLOAD, plainUploadAccepted);
   api.on('post', STAGE, stagedReceipt());
+  api.on('get', STAGE, { schema_version: 1, items: [], next_cursor: null });
   api.on('get', SOURCE_FILE, stagedFile);
+  api.on('delete', SOURCE_FILE, {
+    ...stagedReceipt(),
+    operation: 'source_files.delete',
+    status_code: 200,
+  });
   api.on('post', PREVIEW, previewOf());
   api.on('get', '/api/units', []);
   api.on('get', '/api/metrics', { metrics: [], total: 0, limit: 100, offset: 0 });
