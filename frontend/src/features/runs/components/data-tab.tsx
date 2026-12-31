@@ -70,6 +70,7 @@ const RunGasPanels = dynamic(
 );
 
 interface DataTabProps {
+  draft?: boolean;
   runId: string;
   dataRevision: DataRevision;
   hasGasSource: RunDetail['has_gas_source'];
@@ -80,6 +81,7 @@ interface DataTabProps {
 }
 
 export function DataTab({
+  draft = false,
   runId,
   dataRevision,
   hasGasSource,
@@ -508,6 +510,7 @@ export function DataTab({
           </EmptyState>
         ) : domain === null ? (
           <RunDataEmptyState
+            draft={draft}
             failedJobId={ingestion.failedJobId}
             runId={runId}
             hasVariables={data.variables.length > 0}
