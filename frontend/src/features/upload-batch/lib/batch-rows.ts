@@ -72,7 +72,7 @@ export async function loadRunIndex(): Promise<RunIndex> {
 /** One existing run of that name is that run, none is a new run by it, several are left open. */
 export function placeForRun(name: string, runs: RunIndex): SplitPlace {
   const found = runs.get(name) ?? [];
-  if (found.length === 1) return { kind: 'run', run: found[0] };
+  if (found.length === 1) return { kind: 'run', run: { id: found[0].id, name: found[0].name } };
   return found.length === 0 ? { kind: 'new', name } : { kind: 'none' };
 }
 

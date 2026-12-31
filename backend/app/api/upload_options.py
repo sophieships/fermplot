@@ -197,6 +197,7 @@ class UploadLimits(BaseModel):
     layout_profile_max_bytes: int = Field(..., ge=1)
     station_extensions: list[str]
     assay_readers: list[AssayReaderFormat]
+    reactor_terms: list[str] = Field(default_factory=list)
 
 
 def assay_reader_formats() -> list[AssayReaderFormat]:

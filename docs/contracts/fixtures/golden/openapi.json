@@ -46504,6 +46504,17 @@
             "title": "Groups",
             "type": "array"
           },
+          "has_resolved_metric": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Resolved Metric"
+          },
           "header_row": {
             "anyOf": [
               {
@@ -54763,6 +54774,13 @@
             "minimum": 1.0,
             "title": "Max File Size Bytes",
             "type": "integer"
+          },
+          "reactor_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reactor Terms",
+            "type": "array"
           },
           "specified_schema_extensions": {
             "items": {

@@ -305,3 +305,13 @@ def test_vessels_include_the_rows_after_the_inspection_sample(profiling, client)
     staged = _staged(client, headers, "samples.csv", data)
     inspection = client.get(f"/api/source-files/{staged}/inspection", headers=headers).json()
     assert inspection["vessels"] == ["R1", "R2"]
+
+
+@pytest.mark.parametrize("label", ["Bioreactor", "Fermenter", "Vessel No.", "Tank", "Ferm", "Unit"])
+def test_reactor_headers_and_unmapped_time_series(profiling, client, label):
+    headers = profiling.session()
+    data = f"Time (h),{label},UnmappedXYZ\n1,R1,7\n2,R2,8\n".encode()
+    staged = _staged(client, headers, "R1.csv", data)
+    inspection = client.get(f"/api/source-files/{staged}/inspection", headers=headers).json()
+    assert inspection["vessels"] == ["R1", "R2"]
+    assert inspection["has_resolved_metric"] is False

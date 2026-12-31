@@ -177,10 +177,16 @@ export default function FileUpload({
     suggestion,
   } = useReadChoices(firstFile);
 
+  const dropNumber = useRef(0);
   function addBatch(items: DropItem[]) {
+    const dropId = ++dropNumber.current;
     setBatch({
       scopeKey,
-      items: [...drop, ...selectedFiles.map((file) => ({ file, path: file.name })), ...items],
+      items: [
+        ...drop,
+        ...selectedFiles.map((file) => ({ file, path: file.name, dropId: 0 })),
+        ...items.map((item) => ({ ...item, dropId })),
+      ],
     });
     setSelectedFiles([]);
     setUploadMessage(null);

@@ -228,6 +228,7 @@ class SourceFileInspection(Closed, ResponseModel):
     sheets: list[SheetRead]
     groups: list[list[str]]
     sample: list[SampleRowRead]
+    has_resolved_metric: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     vessels: list[str] = Field(default_factory=list, exclude_if=lambda values: not values)
     proposal: ProposalRead | None
     channels: list[ChannelCandidatesRead]

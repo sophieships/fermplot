@@ -14,6 +14,7 @@ export type Method = {
   kind: FileKind;
   revision?: string;
   profileName?: string;
+  sheet?: string | null;
   series?: string;
   reader?: AssayReaderOptions;
 };
@@ -35,10 +36,13 @@ export interface Reading {
   runId?: string;
   failure?: string;
   queued?: string;
+  splitId?: string;
+  rejected?: boolean;
   jobId?: string | null;
   inspection?: SourceFileInspection;
   duplicate?: string;
   processing?: boolean;
+  failedRun?: string;
   kind?: ReadAs;
   suggestion?: AssayReaderName;
   error?: string;
@@ -67,20 +71,40 @@ export function fileProblem(error: unknown) {
   return getApiErrorMessage(error);
 }
 
-export async function readDrop(file: File, id: string, seen: Set<string>): Promise<Reading> {
+export function duplicateFiles(files: File[], readings: Map<File, Reading>) {
+  const retries = new Set(
+    [...readings.values()]
+      .filter((read) => read.failedRun && !read.queued)
+      .map((read) => read.digest)
+  );
+  const seen = new Set<string>();
+  const duplicates = new Set<File>();
+  for (const file of files) {
+    const read = readings.get(file);
+    if (!read?.digest || read.error || read.duplicate) continue;
+    if (read.rejected || (read.queued && retries.has(read.digest))) continue;
+    if (seen.has(read.digest)) duplicates.add(file);
+    seen.add(read.digest);
+  }
+  return duplicates;
+}
+
+export async function readDrop(file: File, id: string): Promise<Reading> {
   const detail = await sourceFilesAPI.get(id, { retry: dropRetry });
-  const row = { id, digest: detail.sha256 };
+  const previous = detail.ingested_source;
+  const row = {
+    id,
+    digest: detail.sha256,
+    failedRun: previous?.status === 'failed' ? previous.run_id : undefined,
+  };
   if (/\.zip$/i.test(file.name))
     return { ...row, error: 'Upload this ambr station package separately to confirm its clock.' };
-  const previous = detail.ingested_source;
   if (previous && previous.status !== 'failed')
     return { ...row, duplicate: previous.run_id, processing: previous.status === 'processing' };
-  if (seen.has(detail.sha256)) return { ...row, error: 'Already in this drop.' };
   const header = /\.(txt|csv)$/i.test(file.name)
     ? await uploadAPI.inferFileKind(file, { retry: dropRetry })
     : null;
   if (header?.reader && isAssayReader(header.reader)) {
-    seen.add(detail.sha256);
     return { ...row, kind: header.reader };
   }
   const plain = header?.file_kind && /\.csv$/i.test(file.name) ? header.file_kind : undefined;
@@ -93,12 +117,11 @@ export async function readDrop(file: File, id: string, seen: Set<string>): Promi
     );
   } catch (error) {
     if (!plain || !isAPIError(error) || error.status !== 413) throw error;
-    seen.add(detail.sha256);
     return { ...row, kind: plain };
   }
   const matched = inspection.matches.length || inspection.library?.length;
-  const kind = matched || header?.suggestion ? 'layout' : (plain ?? 'layout');
+  const unmapped = plain === 'timeseries' && inspection.has_resolved_metric === false;
+  const kind = matched || unmapped || header?.suggestion ? 'layout' : (plain ?? 'layout');
   const error = !matched && !header?.suggestion && !plain ? inspection.refusal?.message : undefined;
-  if (!error) seen.add(detail.sha256);
   return { ...row, inspection, kind, suggestion: header?.suggestion ?? undefined, error };
 }

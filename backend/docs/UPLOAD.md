@@ -33,9 +33,16 @@ and assays for CSVs with the same layout fingerprint.
 
 Check the proposed run for each file. Suggestions come from the file name, reactor folder,
 sheet or vessel names across the inspected table. If several files share only a reactor
-folder, confirm that they belong together. Choose whether to add to a dated existing run
-or create a new one. Confirm any saved series selection before importing it. A table
-with several vessel names needs a split or separate exports.
+folder, confirm that they belong together. Repeated reactor names across folders or
+drops need a separate choice for each experiment. A saved workbook layout uses its own
+sheet for the run proposal. For runs created on the same day you can make one choice
+to add to the existing runs or create new ones, then adjust individual rows.
+
+Confirm any saved series selection before importing it. When no CSV measurement column
+matches a metric, review the column mapping. For a table with several vessels, import
+the individual runs first, then review the layout and split the table. Matching vessels
+use the run IDs from that folder and drop. Check each destination before submitting.
+For layouts that cannot split, export separate files.
 
 Confirm the ready files together. An unreadable or unresolved row stays out of the import.
 An imported duplicate links to the existing run. You can submit a failed file again.

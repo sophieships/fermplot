@@ -284,7 +284,7 @@ it('allows failed imports to be read again and lists remaining staged copies on 
   await selectFiles('plate.csv', 'other.csv');
   await screen.findByText('2 of 2 staged');
   expect(screen.queryByText(/Already imported/)).toBeNull();
-  expect(api.requestsTo('get', INSPECTION)).toHaveLength(1);
+  expect(screen.getByText(/Already in this drop/)).toBeVisible();
   view.unmount();
   api.on('get', STAGE, {
     schema_version: 1,
@@ -295,6 +295,18 @@ it('allows failed imports to be read again and lists remaining staged copies on 
   expect(await screen.findByText('Still staged from the last drop (1)')).toBeVisible();
   expect(screen.getByText('plate.csv')).toBeVisible();
   expect(screen.queryByText('unrelated.csv')).toBeNull();
+});
+
+it('makes the other identical file available when the first is removed', async () => {
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
+  await renderUpload();
+  await selectFiles('R1.csv', 'R2.csv');
+  await screen.findByText('2 of 2 staged');
+  expect(screen.getByText(/Already in this drop/)).toBeVisible();
+  await press('Remove R1.csv');
+  await screen.findByText('1 of 1 staged');
+  expect(screen.queryByText(/Already in this drop/)).toBeNull();
+  expect(screen.getByText('Ready')).toBeVisible();
 });
 
 it('keeps a staged file staged when the selection goes down to one file and back', async () => {

@@ -10,6 +10,7 @@ from typing import IO
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.csv_processor import TIME_HOURS_HEADER, TIMESTAMP_HEADER
 from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,
     LAYOUT_CONTAINER_MISMATCH,
@@ -44,6 +45,7 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     TableRead,
 )
+from app.services.file_kind_inference import REACTOR_TERMS
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
@@ -63,12 +65,15 @@ CHOICE_REFUSALS = frozenset({LAYOUT_SHEET_NOT_FOUND, LAYOUT_HEADER_ROW_OUT_OF_RA
 _INSPECTED = (*DELIMITED_EXTENSIONS, *WORKBOOK_EXTENSIONS)
 
 
+_REACTOR = re.compile(rf"(?:{'|'.join(REACTOR_TERMS)})(?:[ _-]?(?:id|name|no\.?))?", re.IGNORECASE)
+
+
 def _vessels(sheet: Sheet) -> list[str]:
     return list(
         dict.fromkeys(
             value.strip()
             for position, header in enumerate(sheet.header)
-            if re.fullmatch(r"(vessel|run|reactor)([ _-]?(id|name))?", header, re.IGNORECASE)
+            if _REACTOR.fullmatch(header) and len(header) > 1
             for _, value in sheet.cells(position)
             if value.strip()
         )
@@ -106,8 +111,9 @@ def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
     return list(channels.items())[:CANDIDATE_CHANNELS]
 
 
-def _candidates(db: Session, channels: list[tuple[str, int]]) -> list[ChannelCandidatesRead]:
-    resolver = MetricResolver(db)
+def _candidates(
+    db: Session, resolver: MetricResolver, channels: list[tuple[str, int]]
+) -> list[ChannelCandidatesRead]:
     units = {unit.id: unit for unit in db.scalars(select(Unit))}
     return [
         ChannelCandidatesRead(
@@ -208,6 +214,14 @@ class _Inspected:
         container = table.container
         rows = container.header_rows if isinstance(container, WorkbookContainer) else 1
         found = self.matched(db, table, proposal)
+        resolver = MetricResolver(db)
+        resolved = None
+        if self.row.original_name.lower().endswith(".csv"):
+            resolved = any(
+                resolver.resolve(cell).metric is not None
+                for cell in table.header
+                if not TIME_HOURS_HEADER.search(cell) and not TIMESTAMP_HEADER.search(cell)
+            )
         return SourceFileInspection(
             id=self.row.id,
             sha256=self.row.sha256,
@@ -218,7 +232,8 @@ class _Inspected:
             sample=_sample(table),
             vessels=_vessels(table),
             proposal=ProposalRead.model_validate(proposal, from_attributes=True),
-            channels=_candidates(db, _channels(table, proposal)),
+            has_resolved_metric=resolved,
+            channels=_candidates(db, resolver, _channels(table, proposal)),
             refusal=None,
             layout_fingerprint=found.layout_fingerprint,
             matches=found.matches,

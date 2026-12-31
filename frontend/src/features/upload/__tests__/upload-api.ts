@@ -46,6 +46,7 @@ export const APPROVE = '/api/source-profiles/{profile_id}/revisions/{revision_id
 
 const uploadLimits: UploadLimits = {
   accepted_extensions: ['.csv'],
+  reactor_terms: ['r', 'br', 'run', 'vessel', 'bioreactor', 'fermenter', 'tank', 'ferm', 'unit'],
   specified_schema_extensions: ['.csv', '.xlsx'],
   accepted_media_types: ['text/csv'],
   assay_readers: [

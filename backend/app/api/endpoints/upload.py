@@ -90,7 +90,12 @@ from app.schemas.source_file_split import RUN_NAME_CHARS
 from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.services import upload_storage
 from app.services.audit import resolve_audit_actor_name
-from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES, FileKindInference, infer_upload
+from app.services.file_kind_inference import (
+    FILE_KIND_SAMPLE_BYTES,
+    REACTOR_TERMS,
+    FileKindInference,
+    infer_upload,
+)
 from app.services.specified_schema import SCHEMA_EXTENSIONS, parse_schema, verify_schema
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
@@ -150,6 +155,7 @@ def get_upload_limits(
         layout_profile_max_bytes=LAYOUT_PROFILE_MAX_BYTES,
         station_extensions=list(STATION_EXTENSIONS),
         assay_readers=assay_reader_formats(),
+        reactor_terms=list(REACTOR_TERMS),
     )
 
 

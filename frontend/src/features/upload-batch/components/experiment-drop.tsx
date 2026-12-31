@@ -35,7 +35,10 @@ export function ExperimentDrop({
   onQueued?: (name: string) => void;
 }) {
   const plan = useExperimentDrop(items, timezone, onQueued);
-  const { rows, ready, staging, files, runs, limits, editing, busy } = plan;
+  const { rows, ready, staging, runs, limits, editing, busy } = plan;
+  const files = rows.flatMap(({ file, read }) =>
+    file && !read?.queued && !read?.splitId ? [file] : []
+  );
   const names = useId();
   const runNames = new Set([
     ...(runs.data?.keys() ?? []),
@@ -69,6 +72,30 @@ export function ExperimentDrop({
       </div>
       {runs.error && <LoadError error={runs.error} onRetry={() => void runs.refetch()} />}
       {limits.error && <LoadError error={limits.error} onRetry={() => void limits.refetch()} />}
+      {plan.choices.map((group) => (
+        <div className="flex flex-wrap items-center gap-2 text-sm" key={group[0].key}>
+          <span>
+            {group[0].name} to {group.at(-1)?.name} exist from{' '}
+            {group[0].existing[0].createdAt?.slice(0, 10)}.
+          </span>
+          <Button
+            disabled={locked}
+            variant="outline"
+            size="sm"
+            onClick={() => plan.chooseGroup(group, true)}
+          >
+            Create {group.length} new runs
+          </Button>
+          <Button
+            disabled={locked}
+            variant="outline"
+            size="sm"
+            onClick={() => plan.chooseGroup(group, false)}
+          >
+            Add to the existing {group.length}
+          </Button>
+        </div>
+      ))}
       <datalist id={names}>
         {[...runNames].map((name) => (
           <option key={name} value={name} />
@@ -89,6 +116,7 @@ export function ExperimentDrop({
               needsSeries,
               multiple,
               folder,
+              proposal,
             },
             index
           ) => {
@@ -115,9 +143,16 @@ export function ExperimentDrop({
                       <p className="text-destructive">Not readable · {problem}</p>
                     ) : !read ? (
                       <p>Reading…</p>
+                    ) : read.splitId ? (
+                      <span> · Split submitted</span>
                     ) : target ? (
                       <div className="flex flex-wrap gap-2">
                         {read.kind && <span>{label}</span>}
+                        {read.rejected && (
+                          <span role="alert" className="text-destructive">
+                            Import failed. Check the run and drop the file again.
+                          </span>
+                        )}
                         {read.jobId && <DropJob id={read.jobId} />}
                         <Link className="underline" to="/runs/$id" params={{ id: target }}>
                           {read.processing
@@ -129,7 +164,8 @@ export function ExperimentDrop({
                       </div>
                     ) : (
                       <p className="text-muted-foreground">
-                        {label} ·{' '}
+                        {label}
+                        {read.method?.sheet && ' · Sheet ' + read.method.sheet} ·{' '}
                         <span>
                           {read.failure
                             ? 'Import paused'
@@ -152,7 +188,7 @@ export function ExperimentDrop({
                     Remove
                   </Button>
                 </div>
-                {file && read && !target && !problem && (
+                {file && read && !target && !problem && !read.splitId && (
                   <>
                     <div className="grid gap-2 sm:grid-cols-2">
                       <label className="min-w-0">
@@ -194,10 +230,15 @@ export function ExperimentDrop({
                         </label>
                       )}
                     </div>
+                    {read.kind === 'layout' &&
+                      !read.method &&
+                      read.inspection?.has_resolved_metric === false && (
+                        <p>No column matches a metric. Review the layout to map the columns.</p>
+                      )}
                     {multiple && (
                       <p role="alert">
-                        This file holds several runs. Review the layout and choose Split into runs,
-                        or export a separate file for each run.
+                        This file holds several runs. Import the other files first to use their
+                        runs. Review the layout to split by vessel, or export separate files.
                       </p>
                     )}
                     {read.method?.series && (
@@ -302,17 +343,6 @@ export function ExperimentDrop({
                             : 'Map metrics'}
                       </Button>
                     )}
-                    {open && read.kind === 'layout' && (
-                      <LazyLayoutReview
-                        key={read.id}
-                        file={file}
-                        existingId={read.id}
-                        timezone={timezone}
-                        busy={locked}
-                        blockedReason={timezone ? null : 'Choose a timezone.'}
-                        onUpload={(_, revision) => void plan.approve(file, revision)}
-                      />
-                    )}
                     {open && read.kind && isAssayReader(read.kind) && (
                       <LazyAssayReaderMap
                         file={file}
@@ -325,6 +355,19 @@ export function ExperimentDrop({
                       />
                     )}
                   </>
+                )}
+                {file && (open || read?.splitId) && read?.kind === 'layout' && (
+                  <LazyLayoutReview
+                    key={read.id}
+                    file={file}
+                    existingId={read.id}
+                    dropRuns={plan.splitRuns(proposal.group)}
+                    onSplit={(id) => plan.splitDone(file, id)}
+                    timezone={timezone}
+                    busy={locked}
+                    blockedReason={timezone ? null : 'Choose a timezone.'}
+                    onUpload={(_, revision) => void plan.approve(file, revision)}
+                  />
                 )}
               </li>
             );

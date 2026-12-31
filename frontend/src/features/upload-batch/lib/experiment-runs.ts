@@ -9,37 +9,16 @@ import {
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { readStored, readStoredJson, signedInStorageKey } from '@/lib/storage';
-import { fileStem, type RunIndex } from './batch-rows';
+import { type RunIndex } from './batch-rows';
 import { dropRetry, type Method, type Reading } from './drop-reading';
 
 export interface Assignment {
   file: File;
   read: Reading;
   name: string;
+  key: string;
   runId?: string;
   method: Method;
-}
-
-const reactor = /^(?:br|[rvf]|run|vessel|reactor)[ _-]?\d+[a-z]?$/i;
-
-export function proposedRun(path: string, inspection: SourceFileInspection | undefined) {
-  const parts = path.split('/');
-  const stem = fileStem(parts.pop() ?? '');
-  const short = stem.replace(
-    /[ _.-]+(controller|offline|online|samples?|assay|analy[sz]er|cedex|counts|data|export)([ _.-].*)?$/i,
-    ''
-  );
-  const sheet = inspection?.container?.kind === 'workbook' ? inspection.container.sheet : '';
-  const folders = parts
-    .map((part) => part.replace(/\.zip$/i, ''))
-    .filter((part) => reactor.test(part));
-  const direct = [short, sheet].filter((value) => reactor.test(value));
-  const vessels = inspection?.vessels ?? [];
-  const candidates = new Set([...vessels, ...direct, ...folders]);
-  if (candidates.size > 1) return { name: '', folderOnly: false };
-  if (vessels.length || direct.length) return { name: vessels[0] ?? direct[0], folderOnly: false };
-  if (folders.length) return { name: folders[0], folderOnly: true };
-  return { name: short, folderOnly: false, fromFileName: true };
 }
 
 export function freshName(name: string, runs: RunIndex) {
@@ -83,6 +62,12 @@ export function csvSlot(scope: string, file: File, read: Reading) {
 
 export async function resolveReading(file: File, read: Reading, scope: string): Promise<Reading> {
   if (read.duplicate || read.error) return read;
+  if (
+    read.inspection?.has_resolved_metric === false &&
+    read.kind === 'layout' &&
+    !read.inspection.matches.length
+  )
+    return read;
   const slot = csvSlot(scope, file, read);
   const saved = slot && readStored(slot);
   if (saved === 'assay' || saved === 'timeseries')
@@ -93,10 +78,25 @@ export async function resolveReading(file: File, read: Reading, scope: string): 
     return { ...read, ...(await analyzerChoice(scope, read.id, read.kind)) };
   const matches = read.inspection?.matches.filter((match) => match.kind === 'exact') ?? [];
   if (matches.length !== 1 || read.inspection?.matches_limited) return read;
-  return { ...read, method: await profileMethod(matches[0]) };
+  const method = await profileMethod(matches[0]);
+  const inspection = await methodInspection(read.id, read.inspection, method);
+  return { ...read, inspection, method };
 }
 
-export async function profileMethod({ profile }: SourceProfileMatch): Promise<Method> {
+export async function methodInspection(
+  id: string,
+  inspection: SourceFileInspection | undefined,
+  method: Method
+) {
+  if (
+    !method.sheet ||
+    (inspection?.container?.kind === 'workbook' && inspection.container.sheet === method.sheet)
+  )
+    return inspection;
+  return sourceFilesAPI.inspect(id, { sheet: method.sheet, headerRow: null }, { retry: dropRetry });
+}
+
+export async function profileMethod({ profile, sheet }: SourceProfileMatch): Promise<Method> {
   const revision = await sourceProfilesAPI.revision(profile.id, profile.revision.id, {
     retry: dropRetry,
   });
@@ -105,6 +105,7 @@ export async function profileMethod({ profile }: SourceProfileMatch): Promise<Me
     kind: fileKindOf(revision.layout),
     revision: revision.id,
     profileName: profile.name,
+    sheet,
     series: typeof selected === 'string' ? selected : undefined,
   };
 }
@@ -121,6 +122,7 @@ export async function importRow(
   body.set('file_kind', row.method.kind);
   if (row.runId) body.set('run_id', row.runId);
   else body.set('new_run_name', row.name);
+  if (row.runId && row.runId === row.read.failedRun) body.set('force_reprocess', 'true');
   if (row.method.reader) body.set('assay_reader', JSON.stringify(row.method.reader));
   if (row.method.revision) body.set('source_profile_revision_id', row.method.revision);
   return uploadAPI.plain(body, key, { signal, retry: { times: 5, delay: 5000 } });

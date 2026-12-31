@@ -51,6 +51,8 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
 export function LayoutReview({
   file,
   existingId,
+  dropRuns,
+  onSplit,
   timezone,
   busy,
   blockedReason,
@@ -58,6 +60,8 @@ export function LayoutReview({
 }: {
   file: File;
   existingId?: string;
+  dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
+  onSplit?: (id: string) => void;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
@@ -97,6 +101,8 @@ export function LayoutReview({
           timezone={timezone || null}
           recovery={{
             recovering: review.splitting.recovering,
+            dropRuns,
+            onSplit,
             retainStage: review.retainStage,
             releaseStage: review.releaseStage,
           }}
@@ -302,7 +308,7 @@ export function LayoutReview({
         onClick={() => current && void approveNew(current)}
       />
       <CommandError error={approval.error} />
-      {splitProfile && !existingId && (
+      {splitProfile && (
         <div className="text-center">
           <Button
             type="button"
