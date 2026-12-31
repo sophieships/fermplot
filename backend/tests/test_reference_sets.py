@@ -81,6 +81,20 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
     assert saved == {"name": "Seed train", "id": key, "run_ids": [ref], "archived": False}
     path = f"/api/reference-sets/{key}/runs/"
     assert client.get(path + ref).status_code == 422
+    assert client.get(path + target).json()["bands"] == []
+    with Session(engine) as db:
+        metric = _metric_type(db)
+        for key, value in [(ref, 4), (target, 5)]:
+            run = db.get(Run, UUID(key))
+            assert run is not None
+            run.data_revision += 1
+            reading = curated_measurement(run, metric, time_hours=0, value=value, quality="good")
+            establish_scientific_read_fixture(db, readings=[reading])
+        db.commit()
+    [panel] = client.get(path + target).json()["bands"]
+    assert panel["individual"] == {ref: [4]}
+    assert panel["differences"] == {}
+    assert client.get(path + target + "?event_anchor_kind=inoculation").json()["bands"] == []
     with Session(engine) as db:
         run = db.get(Run, UUID(ref))
         assert run is not None

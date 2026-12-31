@@ -12,6 +12,7 @@ _PARTITION_MODULES = (
     "experiment_conditions",
     "experiments",
     "runs",
+    "reference_sets",
     "responses",
     "response_definitions",
     "response_spec_metrics",
