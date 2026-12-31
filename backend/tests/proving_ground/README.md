@@ -24,7 +24,7 @@ holds the recipe, the files to hand to the scientist, and three private records.
 Copy a folder under `labs`, edit its `lab.toml` and run the target with the new
 folder name. Use a fresh integer seed. Vessel V01 uses that seed, V02 the next,
 and so on. Omit `feed_start_h` for batch. Use column names from a clean run of
-the same model. Each answer requests a harvest value per vessel. A target's
+the same model. Answers default to harvest. Set `time` in hours for an earlier reading. A target's
 metric plus its parenthesized unit must match a source column. Keep the job
 specific enough to identify those values without seeing the key.
 
@@ -53,7 +53,7 @@ With the Compose test database available, run `make proving-ground` or
 `make proving-ground LAB=screen`. The regular browser journey launcher
 migrates the guarded test database, seeds the catalog with the lab units,
 starts the worker and servers, and signs into one empty workspace per lab.
-Chromium uses the upload forms and reads each requested metric's last row
+Chromium uses the upload forms and reads the requested or final row
 from **View as table** on the imported run.
 
 To test a running installation, set these environment variables and run
@@ -76,8 +76,8 @@ after reporting the remaining labs.
 
 A finish requires a one-to-one vessel and run assignment, completed imports,
 matching sample IDs, metric identities, canonical units, values, and elapsed
-times. Readings withheld from analysis block a finish. Only fermPlot's row
-accounting can establish an expected omission. The scorer checks harvest
+times. Readings withheld from analysis block a finish. A finish also requires product
+evidence for every expected omission. The scorer checks harvest
 values at full precision against the recipe tolerances. It separately
 checks the visible run table against those stored values to half a unit in the fourth
 significant digit. A clipped table or a nonnumeric result appears as
@@ -87,6 +87,51 @@ counts as friction. Unexpected workspace data or competing readings for the
 same vessel, metric and time block a finish. Mark each intended additional
 reading with `replicate = true` in the key. The default reader's initial proposal is scored separately
 so a successful correction can still finish.
+
+## Score an independently generated lab
+
+Run `make proving-ground PREPARED=path/to/lab`. The runner copies the recipe,
+input files and key into a new trial. The generator owns its model settings
+and instrument formats. The scorer validates the fields below without having
+to run that generator or the default reader. A dash in the Reader column
+means there was no separate proposal.
+
+- The root `lab.toml` gives `story`, `job`, `duration_h`, and a `[files."name"]`
+  entry with a `kind` for every input. An instrument may omit `columns`.
+  Use `vessel` on a single-vessel file, or give each reading its vessel.
+  Set `vessel_labels` to use custom names. Set `start` to an ISO timestamp
+  with an offset when the experiment uses absolute clocks.
+- Place the files in `files/` and an independent `truth.json` beside it.
+  The key gives `readings` by filename, `answers`, and `left_out`. Each
+  reading has a one-based `row` and `column`, `vessel`, `metric`, `unit`,
+  `value`, and `time` in elapsed hours or ISO format. Include `sheet` on
+  each reading of a multi-sheet workbook and `sample` for sample IDs.
+  The key can set `start` and map sample IDs to draw hours in `draws`.
+- Each answer has a `vessel`, `metric`, `unit`, `value` and absolute
+  `tolerance`. A reading and its answer can share a catalog `code` when
+  their labels differ. Use `label` to specify the metric's display name.
+  Set `time` in hours for any row other than harvest. These fields can also
+  be set on the recipe's answer. The key takes precedence.
+- For a calculated result, include a plain-language `calculation` and
+  `inputs`. The key supplies the independent full-precision result. Each
+  input names a metric on the same vessel or gives a `vessel`, `metric`
+  and optional `time`. A driver must capture the inputs on the corresponding
+  run tables and submit the computed result within the stated tolerance.
+  The scripted driver reads tables. Use an adapter to perform calculations.
+- To require a question, set `answers` to an empty list and supply
+  `questions` in the key. The scorer checks the questions actually asked,
+  ignoring case and repeated whitespace. The brief omits expected questions.
+- For several deliveries, use consecutive numbered folders, each with
+  its own `files/` and `truth.json`. Put the jobs in order in `[[steps]]`
+  in the root recipe. The browser signs in to the same workspace for each
+  delivery. The runner scores each snapshot before the next upload.
+  A new reading for the same vessel, metric and clock supersedes the earlier
+  reading unless explicitly marked as a replicate.
+- Each omission gives `file`, `at` and `reason`. Use a sheet prefix where
+  applicable, for example `Raw!C5`, `Raw!F`, `Raw!9:12` or `Raw!A4:B6`.
+  To name a file from a previous delivery, use `01/file.csv`.
+  The scorer requires row accounting or a captured omission notice naming
+  the file and location. The driver's own assertion is insufficient.
 
 ## Drive with a model
 
@@ -113,13 +158,14 @@ and flush stdout. Write diagnostics to stderr.
 {"action":"finish","result":{"answers":[{"vessel":"V01","metric":"Ethanol","value":"3.25","unit":"g/L"}],"questions":[],"friction":[],"stuck":"Could not open the second flask"}}
 ```
 
-Capture each last row with the metric table open and each obstacle before
+Capture each requested row with the metric table open and each obstacle before
 navigating away. Submit the displayed number as a string, preserve trailing
 zeros, and use the requested metric name. Record questions as asked and
 recoveries such as moving a header in `friction`. Set `stuck` to null on
-completion. The runner captures the final screen automatically.
+completion. For an earlier row, pass `time` in both the capture action and
+the answer. The runner captures the final screen automatically.
 
 For a custom Playwright driver, use `make proving-ground DRIVER=path/to/driver.mjs`.
 Export `default async function drive(brief, page, capture)` returning the
 same result object. The signed-in page starts at Runs. The brief uses
-absolute input paths. Call `await capture(step)` to record evidence.
+absolute input paths. Call `await capture(step, time)` to record evidence.

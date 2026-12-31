@@ -12,7 +12,7 @@ async function metric(page, label, name) {
     .click();
 }
 
-async function ingest(page, runs) {
+async function ingest(page, runs, vessel) {
   const outcome = page
     .getByRole('status')
     .filter({ hasText: 'Ingestion complete' })
@@ -20,12 +20,13 @@ async function ingest(page, runs) {
     .first();
   await outcome.waitFor({ timeout: 45_000 });
   if (!(await outcome.innerText()).startsWith('Ingestion complete')) return outcome.innerText();
-  runs.set(await outcome.getByRole('link', { name: 'View run' }).getAttribute('href'), 'V01');
+  runs.set(await outcome.getByRole('link', { name: 'View run' }).getAttribute('href'), vessel);
   return 'Ingestion complete';
 }
 
 async function readRun(page, href, vessel, requested, answers, capture) {
   const targets = requested.filter((r) => r.vessel === vessel);
+  if (!targets.length) return;
   const url = new URL(href, page.url());
   url.searchParams.set('tab', 'data');
   url.searchParams.set('metrics', targets.map((r) => r.code).join(','));
@@ -39,17 +40,17 @@ async function readRun(page, href, vessel, requested, answers, capture) {
     .first()
     .waitFor();
   let found = false;
-  for (const { metric, label } of targets) {
+  for (const { metric, label, time } of targets) {
     const menu = button(page, label + ' panel menu');
     if (!(await menu.isVisible())) continue;
     await menu.click();
     await page.getByRole('menuitem', { name: 'View as table' }).click();
     const sheet = page.getByTestId('metric-table-sheet');
     await sheet.locator('tbody tr').last().scrollIntoViewIfNeeded();
-    const reading = await capture(vessel + ' · ' + label);
+    const reading = await capture(vessel + ' · ' + label, time);
     if (reading?.value != null) {
       found = true;
-      answers.push({ vessel, metric, unit: reading.unit, value: reading.value });
+      answers.push({ vessel, metric, time, unit: reading.unit, value: reading.value });
     }
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'hidden' });
@@ -57,12 +58,22 @@ async function readRun(page, href, vessel, requested, answers, capture) {
   if (!found) await capture(vessel + ' · Requested measurements unavailable');
 }
 
-async function review(page, questions, runs, friction, capture) {
+async function review(page, questions, runs, friction, capture, vessel) {
   await page.getByLabel('Read file as').selectOption('layout');
   await button(page, 'Review layout').click();
   const review = page.getByRole('region', { name: 'Review the layout' });
   const alert = page.getByRole('alert');
-  await review.or(alert).first().waitFor();
+  const match = page.getByRole('region', { name: /^(Matching|Partly matching|Review) profiles?$/ });
+  await review.or(alert).or(match).first().waitFor();
+  if (await match.isVisible()) {
+    await capture('Previously approved layout');
+    if (await match.getByRole('heading', {name: 'Matching profile', exact:true}).count()) {
+      await button(match,'Upload').click();
+      return ingest(page,runs,vessel);
+    }
+    questions.push(await match.getByRole('heading').innerText());
+    return match.innerText();
+  }
   if (!(await review.isVisible())) return alert.first().innerText();
   const table = review.getByRole('group', { name: 'Table', exact: true });
   if ((await table.isVisible()) && !(await table.getByRole('radio', { checked: true }).count())) {
@@ -77,7 +88,7 @@ async function review(page, questions, runs, friction, capture) {
   }
   const noClock = review.getByText(/No column holds times/);
   if (await noClock.isVisible()) return noClock.innerText();
-  const vessels = review.getByRole('radio', { name: /Vessel = V\d+/ });
+  const vessels = review.getByRole('radio', { name: /\bVessel = / });
   if (await vessels.count()) await vessels.first().check();
   const readings = review.locator('[aria-label="Readings"][aria-busy="false"]');
   await readings.or(alert).first().waitFor();
@@ -120,10 +131,10 @@ async function review(page, questions, runs, friction, capture) {
   if (!(await approve.isEnabled())) return page.locator('#layout-review-reason').innerText();
   await capture('Reviewed ' + (await review.getByLabel('Profile name').inputValue()));
   await approve.click();
-  return ingest(page, runs);
+  return ingest(page, runs, vessel);
 }
 
-export default async function drive({ files, requested, analytes }, page, capture) {
+export default async function drive({ files, requested, analytes, vessels }, page, capture) {
   page.setDefaultTimeout(15_000);
   const runs = new Map(),
     answers = [],
@@ -132,6 +143,7 @@ export default async function drive({ files, requested, analytes }, page, captur
     friction = [];
   for (const path of files) {
     const file = basename(path);
+    const vessel = vessels[file] ?? requested[0]?.vessel;
     const analyzer = file.endsWith('.txt') && (await readFile(path, 'utf8')).includes('#ARC-FILE#');
     if (file.endsWith('.txt') && !analyzer) continue;
     await page.goto('/upload');
@@ -150,9 +162,9 @@ export default async function drive({ files, requested, analytes }, page, captur
         await page.getByLabel('Add to run').selectOption(run);
       }
       await button(page, 'Upload').click();
-      message = await ingest(page, runs);
+      message = await ingest(page, runs, vessel);
     } else {
-      message = await review(page, questions, runs, friction, capture);
+      message = await review(page, questions, runs, friction, capture, vessel);
     }
     await capture(file + ' — ' + message);
     if (!['Ingestion complete', 'Split complete'].includes(message))

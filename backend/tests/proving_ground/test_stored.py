@@ -66,7 +66,7 @@ def test_converted_readings_must_keep_unit_value_elapsed_time_and_run(flask, cli
         channel = db.scalars(select(MeasurementChannel)).one()
         initial = check()
         assert initial.status == "read", initial.model_dump_json()
-        assert check().harvest[0].value == 1.5
+        assert check().selected[0].value == 1.5
         for field, broken in [
             ("value", [2.0, 1750.0, 1.5]),
             ("unit_id", db.scalar(select(Unit.id).where(Unit.symbol == "kg"))),
@@ -155,5 +155,74 @@ def test_an_installation_with_milligrams_scores_in_its_own_unit(flask, tmp_path)
         assert (answer.value, answer.unit, answer.tolerance) == (1500, "mg/L", 1)
         check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth, units)["data.csv"]
         assert check.status == "read"
-        assert check.harvest[0].value == 1500
-        assert check.harvest[0].unit == "mg/L"
+        assert check.selected[0].value == 1500
+        assert check.selected[0].unit == "mg/L"
+
+
+def test_a_workbook_claims_rows_by_sheet_vessel_and_start(
+    requires_postgres, client, tmp_path, monkeypatch
+):
+    from tests.layout_profile_fixtures import timestamp, value
+    from tests.unit_resolution_support import keyed, run_ingestion_worker
+    from tests.workbook_fixtures import Sheet, sheet_profile, workbook
+
+    auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    (tmp_path / "lab.toml").write_text("""
+story="Two reference solutions"
+job="Check each reading"
+duration_h=1
+vessel_labels=["Copper","Tin"]
+start=2024-10-18T09:00:00Z
+[files."samples.xlsx"]
+kind="meter"
+""")
+    files = tmp_path / "files"
+    files.mkdir()
+    headers = ["Time", "Glucose (g/L)"]
+    clock = "2024-10-18T09:00:00+00:00"
+    sheets = {"Left": ("Copper", 2.5), "Right": ("Tin", 4.75)}
+    data = workbook({name: Sheet([headers, [clock, level]]) for name, (_, level) in sheets.items()})
+    (files / "samples.xlsx").write_bytes(data)
+    points = []
+    for name, (vessel, level) in sheets.items():
+        profile = sheet_profile(headers, [timestamp(), value()], sheet=name)
+        response = client.post(
+            "/api/upload",
+            files={
+                "file": (
+                    "samples.xlsx",
+                    data,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            data={
+                "timezone": "UTC",
+                "run_id": create_run(vessel),
+                "layout_profile": profile.model_dump_json(),
+            },
+            headers=keyed({"Authorization": auth}),
+        )
+        assert response.status_code == 202, response.text
+        run_ingestion_worker()
+        points.append(
+            Point(
+                vessel=vessel,
+                sheet=name,
+                row=2,
+                column=2,
+                time=clock,
+                metric="Glucose",
+                unit="g/L",
+                value=level,
+            )
+        )
+    truth = Truth(answers=[], readings={"samples.xlsx": points}, left_out=[])
+    with SessionLocal() as db:
+        check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["samples.xlsx"]
+        assert check.status == "read", check.model_dump_json()
+        assert len(set(check.runs.values())) == 2
+        truth.readings["samples.xlsx"][0] = points[0].model_copy(update={"sheet": "Right"})
+        assert (
+            stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["samples.xlsx"].status
+            == "silently wrong import"
+        )

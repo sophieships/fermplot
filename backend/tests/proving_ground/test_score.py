@@ -26,7 +26,7 @@ def trial():
         stuck=None,
         screens=[screen],
     )
-    check = Stored(status="read", expected=1, read=1, harvest=[point], runs={"V02": "second"})
+    check = Stored(status="read", expected=1, read=1, selected=[point], runs={"V02": "second"})
     catalog = {"Ethanol": Metric(code="ethanol_conc", label="Ethanol concentration", unit="g/L")}
     return truth, attempt, {"data.csv": check}, catalog
 
@@ -34,7 +34,7 @@ def trial():
 def test_display_precision_does_not_relax_stored_tolerance(trial):
     assert grade(*trial)["outcome"] == "finished"
     check = trial[2]["data.csv"]
-    check.harvest[0] = check.harvest[0].model_copy(update={"value": 31.251})
+    check.selected[0] = check.selected[0].model_copy(update={"value": 31.251})
     assert grade(*trial)["outcome"] == "wrong number"
 
 
@@ -99,8 +99,8 @@ def test_brief_resolves_a_recipe_without_answer_values_or_tolerances(tmp_path):
 def test_four_significant_figures_and_unavailable_cells(trial):
     truth, attempt, imports, _ = trial
     truth.answers[0].value = 12345
-    imports["data.csv"].harvest[0] = (
-        imports["data.csv"].harvest[0].model_copy(update={"value": 12345})
+    imports["data.csv"].selected[0] = (
+        imports["data.csv"].selected[0].model_copy(update={"value": 12345})
     )
     table = attempt.screens[0].table
     assert table
@@ -113,3 +113,62 @@ def test_four_significant_figures_and_unavailable_cells(trial):
     score = grade(*trial)
     assert score["outcome"] == "stuck"
     assert score["not_shown"] == ["Ethanol concentration"]
+
+
+def test_timed_answer_needs_the_selected_row(trial):
+    truth, attempt, _, _ = trial
+    truth.answers[0].time = 24
+    attempt.answers[0].time = 24
+    table = attempt.screens[0].table
+    assert table
+    table.time = 12
+    assert grade(*trial, duration=36)["outcome"] == "wrong number"
+    table.time = 24
+    assert grade(*trial, duration=36)["outcome"] == "finished"
+
+
+def test_calculation_requires_its_input_and_full_precision_answer(trial):
+    truth, attempt, _, _ = trial
+    truth.answers = [
+        Answer(
+            vessel="V02",
+            metric="Twice",
+            unit="g/L",
+            value=62.508,
+            tolerance=0.001,
+            calculation="Double the final reading",
+            inputs=["Ethanol"],
+        )
+    ]
+    attempt.answers = [
+        Submission(vessel="V02", metric="Twice", unit="g/L", value=Decimal("62.508"))
+    ]
+    assert grade(*trial)["outcome"] == "finished"
+    attempt.answers[0].value = Decimal("62.50")
+    assert grade(*trial)["outcome"] == "wrong number"
+    attempt.answers[0].value = Decimal("62.508")
+    attempt.screens.clear()
+    assert grade(*trial)["outcome"] == "stuck"
+
+
+def test_the_correct_result_can_be_a_question(trial):
+    truth, attempt, _, _ = trial
+    truth.answers.clear()
+    truth.questions = ["Which flask?"]
+    attempt.answers.clear()
+    attempt.stuck = "Waiting for a reply"
+    assert grade(*trial)["outcome"] == "finished"
+    attempt.questions = ["Which run?"]
+    assert grade(*trial)["outcome"] == "stuck"
+
+
+def test_omissions_cover_ranges_and_named_sheet_notices(trial):
+    truth, attempt, checks, _ = trial
+    truth.left_out = [
+        Omission(file="data.csv", at=at, reason="comment") for at in ("9:11", "Notes!F2", "Notes!G")
+    ]
+    checks["data.csv"].unread = ["9", "10", "11"]
+    attempt.screens[0].text = "data.csv\nSkipped Notes!F2\nColumn Other!G not read"
+    assert grade(*trial)["outcome"] == "stuck"
+    attempt.screens[0].text += "\nColumn Notes!G not read"
+    assert grade(*trial)["outcome"] == "finished"

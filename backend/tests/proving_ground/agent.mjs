@@ -44,7 +44,7 @@ export default async function drive(brief, page, capture) {
           break;
         }
         case 'capture':
-          await capture(step.step);
+          await capture(step.step, step.time);
           break;
         case 'finish':
           return step.result;

@@ -3,39 +3,117 @@
 import json
 import os
 import shutil
+import sys
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sqlalchemy import select
 
+from app.db.seeds.metrics import get_metrics
 from app.db.test_processes import handle_shutdown, reap_detached_children
 from tests import browser_journey
-from tests.proving_ground.manifest import CEDEX, load
+from tests.proving_ground.manifest import CEDEX
+from tests.proving_ground.packages_io import deliveries, package, read_key
 from tests.proving_ground.score import report
 
 HERE = Path(__file__).resolve().parent
 
 
-def brief(lab, folder):
-    catalog = lab.catalog()
+def brief(lab, folder, truth=None):
+    catalog = lab.catalog(truth)
+    targets = (
+        [(a.vessel, a) for a in truth.answers]
+        if truth is not None
+        else [(v, t) for v in lab.names for t in lab.answers]
+    )
+    requested = []
+    for vessel, target in targets:
+        metric = catalog[target.metric]
+        request = dict(
+            vessel=vessel,
+            metric=target.metric,
+            unit=target.unit,
+            label=metric.label,
+            code=metric.code,
+        )
+        if target.time is not None:
+            request["time"] = target.time
+        if target.calculation:
+            request.update(calculation=target.calculation, inputs=target.model_dump()["inputs"])
+        requested.append(request)
+    names = [name for name in lab.files if (folder / name).is_file()]
+    vessels = {}
+    for name in names:
+        labels = (
+            {
+                p.vessel
+                for f, points in truth.readings.items()
+                if Path(f).name == name
+                for p in points
+            }
+            if truth
+            else set()
+        )
+        if len(labels) == 1:
+            vessels[name] = next(iter(labels))
+        elif lab.files[name].vessel:
+            vessels[name] = lab.files[name].vessel
     return dict(
         story=lab.story,
         job=lab.job,
-        files=[str(folder / file) for file in lab.files],
+        files=[str(folder / name) for name in names],
+        vessels=vessels,
         analytes={key: catalog[label].label for key, label in CEDEX.items() if label in catalog},
-        requested=[
-            dict(
-                vessel=f"V{i + 1:02}",
-                metric=target.metric,
-                unit=target.unit,
-                label=catalog[target.metric].label,
-                code=catalog[target.metric].code,
-            )
-            for i in range(lab.vessels)
-            for target in lab.answers
-        ],
+        requested=requested,
     )
+
+
+def build_tasks(root, names, scratch, external):
+    tasks, units, workspaces, trials = [], {}, {}, []
+    seeded = {m["code"] for m in get_metrics()}
+    for index, name in enumerate(names):
+        outputs = deliveries(root / name)
+        slug = os.environ["PROVING_WORKSPACE"] if external else f"lab-{index + 1}"
+        for output in outputs:
+            trial = str(output.relative_to(root))
+            trials.append(trial)
+            if (output / "error.txt").exists():
+                continue
+            try:
+                lab = package(output)
+                truth = read_key(output)
+                folder = scratch / f"inputs-{len(trials)}"
+                folder.mkdir()
+                for file in (output / "files").iterdir():
+                    if file.name not in lab.files:
+                        raise ValueError(f"Unknown file {file.name}")
+                    shutil.copyfile(file, folder / file.name)
+                task = brief(lab, folder, truth)
+                if not task["files"]:
+                    raise ValueError("A delivery needs at least one input file")
+                workspace = existing_workspace(slug) if external else None
+                units.update(
+                    {
+                        m.code: m.unit
+                        for m in lab.catalog(truth).values()
+                        if m.unit and m.code in seeded
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001 - isolate malformed lab inputs
+                (output / "error.txt").write_text(f"{type(exc).__name__}: {exc}")
+                continue
+            workspaces[trial] = slug
+            tasks.append(
+                dict(
+                    email=os.environ["PROVING_EMAIL"] if external else f"{slug}@example.test",
+                    workspace=workspace,
+                    output=str(output),
+                    brief=task,
+                    checkpoint=slug if output != root / name else None,
+                )
+            )
+    return tasks, units, workspaces, trials
 
 
 def existing_workspace(slug):
@@ -76,30 +154,15 @@ def run(root, names, driver, agent):
         reap_detached_children(),
     ):
         scratch = Path(temp).resolve()
-        tasks, units, workspaces = [], {}, {}
-        for index, name in enumerate(names):
-            output = root / name
-            if (output / "error.txt").exists():
-                continue
-            lab = load(output)
-            slug = os.environ["PROVING_WORKSPACE"] if external else f"lab-{index + 1}"
-            workspaces[name] = slug
-            folder = scratch / f"inputs-{index + 1}"
-            folder.mkdir()
-            for file in lab.files:
-                shutil.copyfile(output / "files" / file, folder / file)
-            units.update({m.code: m.unit for m in lab.catalog().values() if m.unit and m.code})
-            tasks.append(
-                dict(
-                    email=os.environ["PROVING_EMAIL"] if external else f"{slug}@example.test",
-                    workspace=existing_workspace(slug) if external else None,
-                    output=str(output),
-                    brief=brief(lab, folder),
-                )
-            )
+        tasks, units, workspaces, trials = build_tasks(root, names, scratch, external)
         config = HERE / "playwright.config.ts"
+        instructions = scratch / "tasks.json"
+        instructions.write_text(json.dumps(tasks))
         extra = dict(
-            LAB_TASKS=json.dumps(tasks), LAB_DRIVER=driver.as_uri(), LAB_SCRATCH=str(scratch)
+            LAB_TASKS=str(instructions),
+            LAB_DRIVER=driver.as_uri(),
+            LAB_SCRATCH=str(scratch),
+            LAB_PYTHON=sys.executable,
         )
         if agent:
             extra.update(
@@ -119,11 +182,13 @@ def run(root, names, driver, agent):
         else:
             extra["RATE_LIMIT_LOGIN"] = f"{max(10, len(tasks))}/minute"
             seed = partial(
-                browser_journey.seed_workspaces, workspaces=list(workspaces.values()), units=units
+                browser_journey.seed_workspaces,
+                workspaces=list(dict.fromkeys(workspaces.values())),
+                units=units,
             )
             code = browser_journey.launch(shutdown, scratch, seed, config=config, extra=extra)
         if shutdown.signum is None:
-            errors = report(root, names, workspaces)
+            errors = report(root, trials, workspaces)
             if errors:
                 return 1
         return shutdown.exit_status(code)

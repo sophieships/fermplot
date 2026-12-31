@@ -24,6 +24,7 @@ from app.models.domain import (
     Run,
     Sample,
     Unit,
+    UploadedFile,
     Workspace,
 )
 from app.models.source_file_splits import SourceFileSplitSeries
@@ -36,7 +37,7 @@ from app.services.unit_resolution import load_unit_resolver
 from scripts.synth_data.run_table import split_unit
 from tests.proving_ground.generate import START, Point, canonical
 from tests.proving_ground.imports import Check
-from tests.proving_ground.manifest import load
+from tests.proving_ground.packages_io import file_path, package
 
 
 class Stored(Check):
@@ -46,7 +47,7 @@ class Stored(Check):
     problems: list[str] = Field(default_factory=list)
     unread: list[str] = Field(default_factory=list)
     lost_samples: list[str] = Field(default_factory=list)
-    harvest: list[Point] = Field(default_factory=list)
+    selected: list[Point] = Field(default_factory=list)
 
 
 def _value(value, check):
@@ -56,7 +57,7 @@ def _value(value, check):
     return float(value)
 
 
-def _channels(rows, vessel, labels, fingerprints, check, source, absolute):
+def _channels(rows, vessel, labels, fingerprints, check, source, absolute, start):
     # Plain CSV numbers data records. Profiled tables number the whole sheet.
     offset = 2 if source.parser_version == CSVProcessor.parser_version else 1
     for stored in rows:
@@ -72,7 +73,7 @@ def _channels(rows, vessel, labels, fingerprints, check, source, absolute):
             ):
                 check.problems.append(f"Missing timestamp at row {row + offset}")
             elif channel.time_source != "projected" and stored.instants[i] != NO_INSTANT:
-                micros = (START - EPOCH).total_seconds() * 1e6 + stored.time_hours[i] * 3.6e9
+                micros = (start - EPOCH).total_seconds() * 1e6 + stored.time_hours[i] * 3.6e9
                 if abs(micros - stored.instants[i]) > 1:
                     check.problems.append(f"Timestamp mismatch at row {row + offset}")
             yield Point(
@@ -134,10 +135,11 @@ def _accounting(source, data):
         profiled_table.PARSER_VERSION,
         profiled_samples.PARSER_VERSION,
     ):
-        return [], None
+        return [], None, None
     profile = profiled_table.StoredTable.model_validate_json(source.interpretation_options)
+    sheet = getattr(profile.container, "sheet", None)
     if not profile.unread_rows:
-        return [], profile.series
+        return [], profile.series, sheet
     zone = source.interpretation_timezone
     read = (
         preview_samples(data, profile, zone, limit=MAX_RECORDS)
@@ -147,7 +149,7 @@ def _accounting(source, data):
     accounting = read["metadata"]["accounting"]
     sheet = accounting.get("sheet")
     prefix = f"{sheet}!" if sheet else ""
-    return [prefix + str(row) for row in accounting["unread_row_numbers"]], profile.series
+    return [prefix + str(row) for row in accounting["unread_row_numbers"]], profile.series, sheet
 
 
 class Installation:
@@ -176,27 +178,27 @@ class Installation:
         return point.model_copy(update=change)
 
 
-def _expected(point, source, draws):
+def _expected(point, source, draws, start):
     unit, value = canonical(point, source)
     time = point.time
-    if source.kind == "cedex":
+    if source.kind == "cedex" and point.sample in draws:
         time = draws[point.sample]
     elif isinstance(time, str):
-        time = (datetime.fromisoformat(time) - START).total_seconds() / 3600
+        time = (datetime.fromisoformat(time) - start).total_seconds() / 3600
     return point.model_copy(update=dict(time=time, unit=unit, value=value, column=0))
 
 
-def _compare(check, expected, actual, unresolved, duration):
+def _compare(check, expected, actual, unresolved, times):
     check.read = len(actual)
     missing, unexpected = [], []
     by_cell = defaultdict(list)
     for point in actual:
-        by_cell[point.vessel, point.row, point.metric].append(point)
-        if point.time == duration:
-            check.harvest.append(point)
+        by_cell[point.vessel, point.sheet, point.row, point.metric].append(point)
+        if point.time in times:
+            check.selected.append(point)
     lost = {p.sample for p in expected if p.sample} - {p.sample for p in actual}
     for want in expected:
-        candidates = by_cell[want.vessel, want.row, want.metric]
+        candidates = by_cell[want.vessel, want.sheet, want.row, want.metric]
         for got in candidates:
             if (
                 got.unit == want.unit
@@ -230,7 +232,7 @@ def _compare(check, expected, actual, unresolved, duration):
     )
     if check.problems or unexpected:
         check.status = "silently wrong import"
-    elif missing and all((p.vessel, p.metric) in unresolved for p in missing):
+    elif missing and all((p.vessel, p.sheet, p.metric) in unresolved for p in missing):
         check.status = "unresolved columns"
         check.unread_columns = sorted({p.metric for p in missing})
     elif missing:
@@ -277,13 +279,25 @@ def _duplicates(results, observed, repeats):
 
 
 def stored(db, slug, folder, truth, installation=None):
-    lab = load(folder)
-    catalog = lab.catalog()
-    labels = {m.code: label for label, m in catalog.items() if m.code}
+    lab = package(folder)
+    catalog = lab.catalog(truth)
+    start = truth.start or lab.start or START
+    times = {a.time if a.time is not None else lab.duration_h for a in truth.answers} or {
+        lab.duration_h
+    }
+    times.update(
+        op.time if op.time is not None else lab.duration_h
+        for answer in truth.answers
+        for op in answer.inputs
+        if not isinstance(op, str)
+    )
     installation = installation or Installation(db, catalog)
     workspace = db.scalars(select(Workspace.id).where(Workspace.slug == slug)).one()
     query = (
-        select(DataSource, IngestionJob, SourceFileSplitSeries.series, Run.name)
+        select(
+            DataSource, IngestionJob, SourceFileSplitSeries.series, Run.name, UploadedFile.filename
+        )
+        .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
         .join(Run, Run.id == DataSource.run_id)
         .join(IngestionJob, IngestionJob.data_source_id == DataSource.id)
         .outerjoin(SourceFileSplitSeries, SourceFileSplitSeries.data_source_id == DataSource.id)
@@ -294,16 +308,23 @@ def stored(db, slug, folder, truth, installation=None):
     observed, repeats = defaultdict(list), Counter()
     sources, channels = defaultdict(list), defaultdict(list)
     runs = set()
-    for source, job, series, name in db.execute(query):
-        sources[source.checksum].append((source, job, series, name))
+    for source, job, series, name, filename in db.execute(query):
+        sources[source.checksum].append((source, job, series, name, filename))
         runs.add(source.run_id)
     fingerprints = unit_evidence_fingerprints(db)
     for row in fetch_stored_channels(db, workspace, run_ids=list(runs), include_source_value=False):
         channels[row.channel.ingestion_job_id].append(row)
     results, by_vessel, by_run = {}, {}, {}
     for file, points in truth.readings.items():
-        data = (folder / "files" / file).read_bytes()
-        entries = sources.pop(sha256_hex(data), [])
+        path = file_path(folder, file)
+        instrument = lab.files[path.name]
+        data = path.read_bytes()
+        checksum = sha256_hex(data)
+        matching = sources[checksum]
+        # Two instruments may produce byte-identical exports for different vessels.
+        names = {e[4] for e in matching if e[4] in lab.files}
+        entries = [e[:4] for e in matching if e[4] not in names or e[4] == path.name]
+        sources[checksum] = [e for e in matching if e[4] in names and e[4] != path.name]
         check = results[file] = Stored(status="read", expected=len(points))
         for source, *_ in entries:
             unclaimed.pop(source.id, None)
@@ -317,20 +338,35 @@ def stored(db, slug, folder, truth, installation=None):
                     kept.append(entry)
             entries = kept
         statuses = {job.status for _, job, _, _ in entries}
+        if not entries and (file in truth.pending or not points):
+            check.status = "awaiting answer" if file in truth.pending else "superseded"
+            continue
         if statuses != {"completed"}:
             check.status = ", ".join(sorted(statuses)) or "not imported"
             continue
-        clocks = {p.row: datetime.fromisoformat(p.time) for p in points if isinstance(p.time, str)}
+        keyed_sheets = any(p.sheet is not None for p in points)
         actual, unresolved = [], set()
         for source, job, series, name in entries:
-            unread, selected = _accounting(source, data)
+            unread, selected, sheet = _accounting(source, data)
             check.unread.extend(unread)
-            vessel = series or (selected.select if selected else "V01")
+            if not keyed_sheets:
+                sheet = None
+            scoped = [p for p in points if p.sheet == sheet]
+            clocks = {
+                p.row: datetime.fromisoformat(p.time) for p in scoped if isinstance(p.time, str)
+            }
+            labels = {catalog[p.metric].code: p.metric for p in scoped if catalog[p.metric].code}
+            vessels = {p.vessel for p in scoped}
+            vessel = series or (selected.select if selected else instrument.vessel)
+            if not vessel:
+                vessel = next(iter(vessels)) if len(vessels) == 1 else name
+            first = len(actual)
             run = str(source.run_id)
             if (
                 by_vessel.setdefault(vessel, run) != run
                 or by_run.setdefault(run, vessel) != vessel
                 or (series and selected and series != selected.select)
+                or (name in lab.names and name != vessel)
                 or any(v != vessel for v in re.findall(r"\bV\d+\b", name))
             ):
                 check.problems.append(f"Wrong run for {vessel} in {name}")
@@ -351,7 +387,9 @@ def stored(db, slug, folder, truth, installation=None):
                 ):
                     check.problems.append(f"Channel in wrong run for {vessel}")
                 actual.extend(
-                    _channels(rows, vessel, labels, fingerprints, check, source, bool(clocks))
+                    _channels(
+                        rows, vessel, labels, fingerprints, check, source, bool(clocks), start
+                    )
                 )
                 columns = db.scalars(
                     select(MetricMapping.column_name).where(
@@ -359,15 +397,28 @@ def stored(db, slug, folder, truth, installation=None):
                         MetricMapping.measurement_type_id.is_(None),
                     )
                 )
-                unresolved.update((vessel, split_unit(c.split(" / ")[-1])[0]) for c in columns)
+                unresolved.update(
+                    (vessel, sheet, split_unit(c.split(" / ")[-1])[0]) for c in columns
+                )
+            if sheet:
+                for i in range(first, len(actual)):
+                    actual[i] = actual[i].model_copy(update={"sheet": sheet})
         expected = [
-            installation.convert(_expected(p, lab.files[file], truth.draws)) for p in points
+            installation.convert(_expected(p, instrument, truth.draws, start)) for p in points
         ]
         for point in actual:
             if point.time is not None and point.value is not None:
-                observed[point.vessel, point.metric, point.time].append(file)
-        repeats.update((p.vessel, p.metric, p.time) for p in expected if p.replicate)
-        _compare(check, expected, actual, unresolved, lab.duration_h)
+                observed[
+                    point.vessel,
+                    catalog[point.metric].code or point.metric
+                    if point.metric in catalog
+                    else point.metric,
+                    point.time,
+                ].append(file)
+        repeats.update(
+            (p.vessel, catalog[p.metric].code or p.metric, p.time) for p in expected if p.replicate
+        )
+        _compare(check, expected, actual, unresolved, times)
     _duplicates(results, observed, repeats)
     if unclaimed or unused_channels or unused_assays:
         details = [f"Unclaimed source {name or key}" for key, name in unclaimed.items()]

@@ -1,19 +1,22 @@
 """Grade the stored canonical numbers separately from the run table's display precision."""
 
 import json
+import sys
 from decimal import Decimal
 from html import escape
 from pathlib import Path
 
 from pydantic import Field
 
-from tests.proving_ground.generate import Truth
-from tests.proving_ground.manifest import Model, Text, load
+from tests.proving_ground.evidence import omissions_match
+from tests.proving_ground.manifest import Model, Text
+from tests.proving_ground.packages_io import deliveries, package, read_key
 
 
 class Submission(Model):
     vessel: Text
     metric: Text
+    time: float | None = None
     value: Decimal
     unit: Text
 
@@ -22,6 +25,7 @@ class Table(Model):
     label: Text
     unit: Text
     value: Decimal | None
+    time: float | None = None
 
 
 class Screen(Model):
@@ -44,6 +48,12 @@ def _unit(symbol):
     return symbol.removeprefix("°") if symbol in {"°C", "°F"} else symbol.replace("·", "*")
 
 
+def _rounded(shown, value):
+    number = Decimal(str(value))
+    half_digit = Decimal("0.5").scaleb(number.adjusted() - 3) if number else 0
+    return abs(shown - number) <= half_digit
+
+
 def _shown(screens, run, label, submitted, value):
     for screen in screens:
         table = screen.table
@@ -53,63 +63,134 @@ def _shown(screens, run, label, submitted, value):
             or table.label != label
             or _unit(table.unit) != _unit(submitted.unit)
             or table.value != submitted.value
+            or (
+                submitted.time is not None
+                and (table.time is None or abs(table.time - submitted.time) > 0.05000001)
+            )
         ):
             continue
-        number = Decimal(str(value))
-        half_digit = Decimal("0.5").scaleb(number.adjusted() - 3) if number else 0
-        if abs(table.value - number) <= half_digit:
+        if _rounded(table.value, value):
             return True
     return False
 
 
-def grade(truth, attempt, imports, catalog):
-    remaining = {(a.vessel, a.metric): a for a in truth.answers}
+def _same_metric(left, right, catalog):
+    return left == right or (
+        left in catalog
+        and right in catalog
+        and catalog[left].code is not None
+        and catalog[left].code == catalog[right].code
+    )
+
+
+def _within(value, target):
+    return abs(Decimal(str(value)) - Decimal(str(target.value))) <= Decimal(str(target.tolerance))
+
+
+def _calculation_seen(target, imports, attempt, catalog, duration):
+    # The key owns the calculation. Check the run table for each named input.
+    def observed(vessel, metric, hour):
+        for check in imports.values():
+            for p in check.selected:
+                if p.vessel != vessel or p.value is None or p.metric not in catalog:
+                    continue
+                if metric and not _same_metric(p.metric, metric, catalog):
+                    continue
+                if hour is not None and p.time != hour:
+                    continue
+                for screen in attempt.screens:
+                    table = screen.table
+                    if (
+                        screen.url == f"/runs/{check.runs[vessel]}"
+                        and table
+                        and table.value is not None
+                        and table.label == catalog[p.metric].label
+                        and p.unit == _unit(table.unit)
+                        and _rounded(table.value, p.value)
+                        and (table.time is None or abs(table.time - p.time) <= 0.05000001)
+                    ):
+                        return True
+        return False
+
+    hour = target.time if target.time is not None else duration
+    if not target.inputs:
+        return observed(target.vessel, None, hour)
+    return all(
+        observed(target.vessel, op, hour)
+        if isinstance(op, str)
+        else observed(op.vessel, op.metric, op.time if op.time is not None else duration)
+        for op in target.inputs
+    )
+
+
+def grade(truth, attempt, imports, catalog, duration=None, prior=()):
+    remaining = {(a.vessel, a.metric, a.time): a for a in truth.answers}
     wrong, unverified = [], []
     for answer in attempt.answers:
-        key = answer.vessel, answer.metric
-        name = " ".join(key)
+        key = answer.vessel, answer.metric, answer.time
+        name = f"{answer.vessel} {answer.metric}"
         target = remaining.pop(key, None)
         if not target or _unit(answer.unit) != target.unit:
             wrong.append(name)
             continue
+        if target.calculation:
+            if not _within(answer.value, target):
+                wrong.append(name)
+            elif not _calculation_seen(target, imports, attempt, catalog, duration):
+                unverified.append(name)
+            continue
+        hour = target.time if target.time is not None else duration
         values = [
             (p, c.runs[p.vessel])
             for c in imports.values()
-            for p in c.harvest
-            if (p.vessel, p.metric) == key and p.value is not None
+            for p in c.selected
+            if p.vessel == answer.vessel
+            and _same_metric(p.metric, answer.metric, catalog)
+            and (hour is None or p.time == hour)
+            and p.value is not None
         ]
         if not values:
             unverified.append(name)
             continue
-        for point, run in values:
-            if point.unit != target.unit or abs(
-                Decimal(str(point.value)) - Decimal(str(target.value))
-            ) > Decimal(str(target.tolerance)):
-                wrong.append(name)
-                break
-            if not _shown(attempt.screens, run, catalog[answer.metric].label, answer, point.value):
-                wrong.append(name)
-                break
-    omitted = {(file, row) for file, check in imports.items() for row in check.unread}
+        if not any(
+            point.unit == target.unit
+            and _within(point.value, target)
+            and _shown(attempt.screens, run, catalog[answer.metric].label, answer, point.value)
+            for point, run in values
+        ):
+            wrong.append(name)
     lost = sum(len(c.lost_samples) for c in imports.values())
-    omissions = not lost and omitted == {(o.file, o.at) for o in truth.left_out}
+    omissions = not lost and omissions_match(truth, imports, [*prior, *attempt.screens])
     silent = [file for file, check in imports.items() if check.status == "silently wrong import"]
     blocked = [
-        file for file in truth.readings if file not in imports or imports[file].status != "read"
+        file
+        for file in truth.readings
+        if file not in imports
+        or imports[file].status not in {"read", "awaiting answer", "superseded"}
     ]
+    questions = {" ".join(q.casefold().split()) for q in attempt.questions}
+    unanswered = [q for q in truth.questions if " ".join(q.casefold().split()) not in questions]
     if silent:
         outcome = "silently wrong import"
     elif wrong:
         outcome = "wrong number"
-    elif attempt.stuck or remaining or blocked or not omissions or unverified:
+    elif (
+        (attempt.stuck and not truth.questions)
+        or unanswered
+        or remaining
+        or blocked
+        or not omissions
+        or unverified
+    ):
         outcome = "stuck"
     else:
         outcome = "finished"
     return dict(
         outcome=outcome,
         wrong=wrong,
+        unanswered=unanswered,
         not_shown=[s.table.label for s in attempt.screens if s.table and s.table.value is None],
-        missing=[" ".join(k) for k in remaining],
+        missing=[f"{v} {m}" for v, m, _ in remaining],
         unverified=unverified,
         omissions_match=omissions,
         lost_sample_ids=lost,
@@ -154,17 +235,19 @@ def _page(report):
             for file, check in score["imports"].items()
         )
         answers = {
-            (a["vessel"], a["metric"]): f"{a['value']} {a['unit']}" for a in score["answers"]
+            (a["vessel"], a["metric"], a["time"]): f"{a['value']} {a['unit']}"
+            for a in score["answers"]
         }
         stored = {
-            (p["vessel"], p["metric"]): f"{p['value']} {p['unit']}"
+            (p["vessel"], p["metric"], p["time"]): f"{p['value']} {p['unit']}"
             for check in score["imports"].values()
-            for p in check["harvest"]
+            for p in check["selected"]
         }
         values = "".join(
             f"<tr><td>{escape(a['vessel'])}</td><td>{escape(a['metric'])}</td>"
-            f"<td>{escape(answers.get((a['vessel'], a['metric']), '—'))}</td>"
-            f"<td>{escape(stored.get((a['vessel'], a['metric']), '—'))}</td>"
+            f"<td>{escape(a['calculation'] or str(a['time'] if a['time'] is not None else score['duration']) + ' h')}</td>"
+            f"<td>{escape(answers.get((a['vessel'], a['metric'], a['time']), '—'))}</td>"
+            f"<td>{escape(stored.get((a['vessel'], a['metric'], a['time'] if a['time'] is not None else score['duration']), '—'))}</td>"
             f"<td>{a['value']} ± {a['tolerance']} {escape(a['unit'])}</td></tr>"
             for a in score["expected"]
         )
@@ -174,6 +257,8 @@ def _page(report):
         sections.append(f"""
         <section>{heading}<p>{escape(score["job"])}</p><pre>{escape(score["stuck"] or "")}</pre>
         <p>{score["question_count"]} questions · {escape(", ".join(score["questions"]))}</p>
+        <p>Missing questions · {escape(", ".join(score["unanswered"])) or "None"}</p>
+        <p>Unverified · {escape(", ".join(score["unverified"])) or "None"}</p>
         <p>Not shown · {escape(", ".join(score["not_shown"])) or "None"}</p>
         <p>Friction · {escape(", ".join(score["friction"])) or "None"}</p>
         <table><tr><th>File</th><th>Reader</th><th>Browser import</th><th>Stored / expected</th></tr>
@@ -182,7 +267,7 @@ def _page(report):
         <a href="{escape(name)}/attempt.json">Attempt</a> ·
         <a href="{escape(name)}/imports.json">Reader details</a></p>
         <details><summary>Answers ({len(score["wrong"])} wrong, {len(score["missing"])} missing)</summary>
-        <table><tr><th>Vessel</th><th>Metric</th><th>Reported</th><th>Stored</th><th>Expected</th></tr>
+        <table><tr><th>Vessel</th><th>Metric</th><th>When or how</th><th>Reported</th><th>Stored</th><th>Expected</th></tr>
         {values}</table></details><nav>{links}</nav></section>""")
     return """<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -200,8 +285,17 @@ def _page(report):
 def _trial(folder, workspace):
     if (folder / "error.txt").exists():
         raise ValueError((folder / "error.txt").read_text())
-    lab = load(folder)
-    truth = Truth.model_validate_json((folder / "truth.json").read_bytes())
+    lab = package(folder)
+    prior = []
+    if not (folder / "lab.toml").exists():
+        for step in deliveries(folder.parent):
+            if step == folder:
+                break
+            if (step / "attempt.json").is_file():
+                prior.extend(
+                    Screen.model_validate(s)
+                    for s in json.loads((step / "attempt.json").read_text()).get("screens", [])
+                )
     path = folder / "attempt.json"
     if not path.exists():
         raise RuntimeError("Browser trial timed out or did not return a result")
@@ -209,11 +303,12 @@ def _trial(folder, workspace):
     if result.get("error"):
         raise RuntimeError(result["error"])
     attempt = Attempt.model_validate(result)
+    truth = read_key(folder)
     from app.db.database import engine, scientific_read_session
     from tests.proving_ground.stored import Installation, stored
 
     with scientific_read_session(engine) as db:
-        catalog = lab.catalog()
+        catalog = lab.catalog(truth)
         installation = Installation(db, catalog)
         checks = stored(db, workspace, folder, truth, installation)
         truth = truth.model_copy(
@@ -222,9 +317,10 @@ def _trial(folder, workspace):
     for check in checks.values():
         attempt.friction.extend(check.friction)
     return dict(
-        **grade(truth, attempt, checks, catalog),
+        **grade(truth, attempt, checks, catalog, lab.duration_h, prior),
         **attempt.model_dump(mode="json"),
         job=lab.job,
+        duration=lab.duration_h,
         expected=[a.model_dump() for a in truth.answers],
         expected_left_out=[o.model_dump() for o in truth.left_out],
         readers=json.loads((folder / "imports.json").read_text()),
@@ -236,7 +332,16 @@ def report(root: Path, names: list[str], workspaces):
     scores = {}
     for name in names:
         try:
-            scores[name] = _trial(root / name, workspaces.get(name))
+            folder = root / name
+            if (folder / "lab.toml").exists() or (folder / "error.txt").exists():
+                scores[name] = _trial(folder, workspaces.get(name))
+            elif (folder / "snapshot.json").exists():
+                scores[name] = json.loads((folder / "snapshot.json").read_text())
+            else:
+                attempt = folder / "attempt.json"
+                if attempt.exists() and (error := json.loads(attempt.read_text()).get("error")):
+                    raise RuntimeError(error)
+                raise RuntimeError("Delivery ended before its workspace snapshot")
         except Exception as exc:  # noqa: BLE001 - isolate invalid driver output and bad stored data
             scores[name] = dict(outcome="runner error", message=f"{type(exc).__name__}: {exc}")
         print(name, scores[name]["outcome"], scores[name].get("message", "")[:160])
@@ -245,3 +350,9 @@ def report(root: Path, names: list[str], workspaces):
     (root / "scoreboard.html").write_text(_page(document))
     print(root / "scoreboard.html")
     return any(s["outcome"] == "runner error" for s in scores.values())
+
+
+if __name__ == "__main__":
+    folder = Path(sys.argv[1])
+    score = _trial(folder, sys.argv[2])
+    (folder / "snapshot.json").write_text(json.dumps(score, allow_nan=False))
