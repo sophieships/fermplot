@@ -78,11 +78,12 @@ describe('CompareView', () => {
             unit: 'g/L',
             window: { kind: 'all' },
             doubling_time_hours: null,
+            resolver_exclusions: {},
             result: {
               outcome: 'value',
               value: 8.2,
               reason: null,
-              accounting: { included: 3 },
+              accounting: { included: 3, missing_value: 1 },
               origin_ids: [],
             },
           },
@@ -98,6 +99,7 @@ describe('CompareView', () => {
     expect(screen.getByText(/storage allowance left for results/)).toBeVisible();
     expect(screen.getByText(/Stale.*run data changed/)).toBeVisible();
     expect(screen.getByText('8.2 g/L')).toBeVisible();
+    expect(screen.getByText(/3 readings · 1 skipped/)).toBeVisible();
     api.on('get', /\/quantities$/, []);
     try {
       await act(async () => focusManager.setFocused(true));
