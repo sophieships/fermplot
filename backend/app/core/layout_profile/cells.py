@@ -15,6 +15,7 @@ from app.core.layout_profile.columns import (
     TimeEncoding,
     TimestampFormat,
 )
+from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.refusal import LAYOUT_ELAPSED_HMS_INVALID
 from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
 from app.core.parse_refusal_codes import NON_FINITE_VALUE, TIME_NOT_NUMERIC, VALUE_NOT_NUMERIC
@@ -138,7 +139,7 @@ def elapsed_in_hours(value: float, unit: ElapsedUnit) -> float:
 
 
 def _elapsed_hours(text: str, encoding: Elapsed, decimal: str) -> float:
-    reading, value = _read_number(text, decimal)
+    reading, value = _read_number(ungroup(text, decimal), decimal)
     if reading is CellReading.NON_FINITE:
         raise CellRejected(NON_FINITE_VALUE, "must be a finite number")
     if value is None:

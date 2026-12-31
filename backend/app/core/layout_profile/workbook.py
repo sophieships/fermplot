@@ -22,10 +22,10 @@ from app.core.layout_profile.refusal import (
     repeated_header,
 )
 from app.core.layout_profile.units import changed_time_header
-from app.core.layout_profile.workbook_cells import Cell, raw_text, shown, typed
+from app.core.layout_profile.workbook_cells import Cell, Typed, raw_text, shown, typed
 from app.core.layout_profile.xlsx_bounds import check, check_area
 from app.core.layout_profile.xlsx_grid import Merge, Value, read_grid
-from app.core.layout_profile.xlsx_parts import Parts
+from app.core.layout_profile.xlsx_parts import Parts, percent_format
 from app.core.layout_profile.xlsx_sheet import column_letters, reference
 
 REPORTED_HEADER_LIMIT = 20
@@ -346,6 +346,8 @@ class SheetTable:
         shown = self.facts.shown.get((row, self.left + position))
         if shown is not None:
             code, why = shown
+            if column.role in {"value", "analyte"} and percent_format(code):
+                return Typed(value, text, percent_format=code)
             raise self._refuse(
                 LAYOUT_DISPLAY_SCALED,
                 f"is shown in the format {echo(code)!r}, {why}",

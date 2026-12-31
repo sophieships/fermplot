@@ -15,6 +15,7 @@ from app.core.layout_profile.columns import (
     Timestamp,
     TimestampFormat,
 )
+from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.proposal import Cell, QuestionKind
 from app.core.layout_profile.sniff import TIMEISH
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
@@ -86,7 +87,7 @@ def time_role(encoding: TimeEncoding) -> dict[str, Any]:
 def is_number(text: str, decimal: str) -> bool:
     """Return whether a non-missing cell reads as a finite number under ``decimal``."""
     try:
-        read_value(text, decimal)
+        read_value(ungroup(text, decimal), decimal)
     except CellRejected:
         return False
     return True

@@ -9,7 +9,6 @@ from tests.layout_profile_fixtures import HOURS, readings, timestamp, value
 from tests.workbook_fixtures import (
     ELAPSED,
     GROUPED,
-    PERCENT,
     THOUSANDS,
     Cell,
     Sheet,
@@ -272,12 +271,6 @@ CELL_CASES = [
         "layout_cell_type_mismatch",
         "'Vessel 1'!A2",
         "1.5",
-    ),
-    (
-        _profile_case([["Time (h)", "pH"], [0, Cell(0.45, PERCENT)]]),
-        "layout_display_scaled",
-        "'Vessel 1'!B2",
-        "0.45",
     ),
     (
         _profile_case([["Time (h)", "pH"], [0, Cell(45000, THOUSANDS)]]),

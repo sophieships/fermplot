@@ -21,6 +21,7 @@ from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
 from app.core.layout_profile.records import raw_record
 from app.core.layout_profile.refusal import (
+    LAYOUT_DISPLAY_SCALED,
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
@@ -33,7 +34,7 @@ from app.core.layout_profile.refusal import (
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Omissions, Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
-from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
+from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, measurement
 from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
@@ -73,6 +74,7 @@ class _Execution:
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
         self.records: list[RawRecord] = []
+        self.implicit_percent: dict[str, bool] = {}
         self.clocks: dict[object, tuple[int, str, float]] = {}
         self.first_at_instant: dict[tuple[str, datetime], int] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
@@ -306,17 +308,35 @@ class _Execution:
                 when, name, text, position, self.table.where(index, position), time_text
             )
             return
+        unit = self.units[position]
+        if tag is not None and self.unit_position is not None:
+            unit = self._unit(cell_text(cells[self.unit_position]))
         if isinstance(cell, str) and is_missing(cell, self.missing):
             value = None
         else:
             try:
-                value = cell_value(cell, self.profile.number.decimal)
+                value, measured_unit = measurement(cell, self.profile.number.decimal, unit)
+                if unit is None:
+                    percent = measured_unit == "%"
+                    if self.implicit_percent.setdefault(name, percent) != percent:
+                        raise self._refuse(
+                            LAYOUT_DISPLAY_SCALED,
+                            "mixes percentages and unlabeled numbers. "
+                            "Label the column with its unit",
+                            index,
+                            position,
+                            text,
+                            "value",
+                        )
+                unit = measured_unit
             except CellRejected as exc:
                 error = self._refuse(exc.code, exc.rule, index, position, text, "value")
                 self.omissions.add(
                     error, name, text, position, self.table.where(index, position), time_text
                 )
-                return
+                if exc.code not in {"not_detected", "below_detection", "above_detection"}:
+                    return
+                value = None
         if isinstance(when, ParsedTimestamp):
             first = self.first_at_instant.setdefault((name, when.utc), index)
             context = {}
@@ -338,9 +358,6 @@ class _Execution:
                 )
         if len(self.records) >= self.max_records:
             raise bound_refusal("records", self.max_records, len(self.records) + 1, row=index + 1)
-        unit = self.units[position]
-        if tag is not None and self.unit_position is not None:
-            unit = self._unit(cell_text(cells[self.unit_position]))
         self.records.append(
             raw_record(
                 self.profile,

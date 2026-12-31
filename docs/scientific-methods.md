@@ -21,6 +21,15 @@ balance inputs, run summaries, growth fits, gas and scale calculations and compa
 An omitted peak could otherwise lower a maximum by the entire observed range. No value
 is imputed. Unaffected channels retain their original values.
 
+Reviewed layouts accept groups of three digits before the declared decimal separator.
+A single ambiguous group such as `1,234` requires a choice unless another cell resolves it.
+Excel stores a percentage as a fraction. A stored 0.29 displayed as 29% contributes 29
+percentage points in unit `%`. Text such as `29%` already states percentage points.
+A column mixing percent cells with plain numbers needs an explicit unit. In time series,
+`<0.05` and `n.d.` mark unavailable readings with their original text in the omission
+report. Neither a detection limit nor zero replaces the missing value. Assays retain
+numeric censoring bounds as described below.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric

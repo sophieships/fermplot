@@ -96,7 +96,7 @@ function Reading({
   return (
     <>
       <span className="font-mono">
-        {reading.value_raw}
+        {unit === '%' && reading.value !== null ? reading.value : reading.value_raw}
         {unit && ` ${unit}`}
       </span>
       <span className="text-muted-foreground block text-xs">

@@ -25,8 +25,10 @@ from app.core.layout_profile.columns import (
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.numbers import NONDETECTS
 from app.core.layout_profile.records import raw_record
 from app.core.layout_profile.refusal import (
+    LAYOUT_DISPLAY_SCALED,
     LAYOUT_SAMPLE_CODE_MISSING,
     LAYOUT_UNIT_CONFLICT,
     LAYOUT_UNIT_MISSING,
@@ -38,6 +40,7 @@ from app.core.layout_profile.refusal import (
 from app.core.layout_profile.workbook import SheetTable
 from app.core.layout_profile.workbook_cells import (
     Cell,
+    Typed,
     cell_result,
     cell_text,
     cell_time,
@@ -166,8 +169,20 @@ class _SampleExecution(_Execution):
         for position, (metric, unit) in self.analytes.items():
             cell = cells[position]
             text = cell_text(cell)
-            if isinstance(cell, str) and is_missing(cell, self.missing):
+            if isinstance(cell, str) and (
+                is_missing(cell, self.missing) or cell.strip().casefold() in NONDETECTS
+            ):
                 continue
+            if isinstance(cell, Typed) and cell.percent_format is not None and unit != "%":
+                raise self._refuse(
+                    LAYOUT_DISPLAY_SCALED,
+                    "shows percent in a different unit",
+                    index,
+                    position,
+                    text,
+                    "value",
+                    format=cell.percent_format,
+                )
             try:
                 value, censoring = cell_result(cell, self.profile.number.decimal)
             except CellRejected as exc:

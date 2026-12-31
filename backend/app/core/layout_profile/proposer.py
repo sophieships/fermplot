@@ -8,6 +8,7 @@ from typing import Any, get_args
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Timestamp
+from app.core.layout_profile.numbers import looks_measured, number_formats
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -29,9 +30,6 @@ _TAG_NAME = re.compile(r"tag|variable|parameter|channel|signal|analyte|kanal", r
 _UNIT_NAME = re.compile(r"^(?:units?|einheit|uom)$", re.IGNORECASE)
 _ROLE_NAME = re.compile(f"{_TAG_NAME.pattern}|{_UNIT_NAME.pattern}", re.IGNORECASE)
 _COMMENT_NAME = re.compile(r"comment|note|remark|bemerkung|kommentar", re.IGNORECASE)
-_COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
-_POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
-_GROUP_DIGITS = 3
 _ORDER = get_args(QuestionKind)
 _FRAMES = (
     ("elapsed", "Each elapsed time column, for the columns after it", False),
@@ -111,7 +109,6 @@ class _Draft:
 
     def _decimal(self) -> str:
         comma_count = point_count = 0
-        grouped = True
         commas: list[Cell] = []
         points: list[Cell] = []
         for position, cells in enumerate(self.filled):
@@ -119,27 +116,32 @@ class _Draft:
             for index, text in cells:
                 if index in typed:
                     continue
-                if _COMMA_NUMBER.fullmatch(text):
-                    comma_count += 1
-                    evidence, separator = commas, ","
-                elif _POINT_NUMBER.fullmatch(text):
-                    point_count += 1
-                    evidence, separator = points, "."
-                else:
+                if not ("," in text or "." in text):
                     continue
+                comma, point = number_formats(text)
+                if not (comma or point):
+                    continue
+                if comma and point:
+                    evidence = commas if "," in text else points
+                elif comma:
+                    comma_count += 1
+                    evidence = commas
+                else:
+                    point_count += 1
+                    evidence = points
                 if len(evidence) < EVIDENCE_CELLS:
                     evidence.append(Cell(index + 1, position, text))
-                if grouped and len(text.rpartition(separator)[2]) != _GROUP_DIGITS:
-                    grouped = False
         decimal = "," if comma_count > point_count else "."
         self.shown = tuple(commas + points)
-        self.mixed = bool(commas and points)
+        self.mixed = bool(comma_count and point_count)
         if self.mixed:
             return decimal
-        if grouped and self.shown:
+        if self.shown and not (comma_count or point_count):
+            decimal = "," if commas else "."
+            other = "." if commas else ","
             options = [
                 Option(decimal, f"Decimal {decimal!r}", {"number.decimal": decimal}),
-                Option("grouping", "Digit grouping", {}),
+                Option("grouping", "Digit grouping", {"number.decimal": other}),
             ]
             self._ask("decimal", (), options, self.shown)
         else:
@@ -323,7 +325,7 @@ class _Draft:
                 constants.append(p)
             elif not cells:
                 empty.append(p)
-            elif sum(is_number(text, self.decimal) for _, text in cells) * 2 > len(cells):
+            elif sum(looks_measured(text, self.decimal) for _, text in cells) * 2 > len(cells):
                 numbers.append(p)
             else:
                 texts.append(p)

@@ -22,13 +22,13 @@ from app.core.layout_profile.grammar import (
     Encoding,
     WorkbookContainer,
 )
+from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.refusal import (
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
 from app.core.layout_profile.units import marks_units_row
-from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
 SAMPLE_LINES = 2_000
@@ -96,12 +96,7 @@ def _not_tabular(message: str, reason: str) -> LayoutRefusal:
 def looks_valued(text: str) -> bool:
     """Return whether a cell reads as a number under either decimal, or looks like a time."""
     token = text.strip()
-    if read_cell(token)[0] is CellReading.FINITE:
-        return True
-    if "," in token and "." not in token:
-        if read_cell(token.replace(",", "."))[0] is CellReading.FINITE:
-            return True
-    return TIMEISH.fullmatch(token) is not None
+    return TIMEISH.fullmatch(token) is not None or any(number_formats(token))
 
 
 def _decoded(data: bytes) -> tuple[Encoding, str]:
