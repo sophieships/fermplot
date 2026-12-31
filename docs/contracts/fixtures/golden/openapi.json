@@ -15574,7 +15574,9 @@
               "iso8601",
               "dd.mm.yyyy hh:mm:ss",
               "mm/dd/yyyy hh:mm:ss am/pm",
-              "mm/dd/yyyy hh:mm"
+              "mm/dd/yyyy hh:mm",
+              "day_first",
+              "month_first"
             ],
             "title": "Format",
             "type": "string"
@@ -53099,7 +53101,9 @@
               "iso8601",
               "dd.mm.yyyy hh:mm:ss",
               "mm/dd/yyyy hh:mm:ss am/pm",
-              "mm/dd/yyyy hh:mm"
+              "mm/dd/yyyy hh:mm",
+              "day_first",
+              "month_first"
             ],
             "title": "Format",
             "type": "string"

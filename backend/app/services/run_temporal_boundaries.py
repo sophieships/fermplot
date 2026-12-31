@@ -41,6 +41,7 @@ from app.models.domain import (
     RunOriginKind,
     Sample,
 )
+from app.services.run_frame_hours import sample_instant
 from app.services.run_origin_sample_hours import refuse_disagreeing_sample_hours
 
 logger = logging.getLogger(__name__)
@@ -446,7 +447,7 @@ def _project_events(session: Session, run: Run, origin: datetime) -> None:
     for event, value in session.execute(
         select(RunEvent, hours).where(RunEvent.run_id == run.id, hours.is_not(None))
     ):
-        event.event_ts_utc = project_instant(value, origin)
+        event.event_ts_utc = sample_instant(value, None, origin)
 
 
 def synchronize_derived_run_origin(

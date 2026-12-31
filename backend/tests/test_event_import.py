@@ -52,7 +52,7 @@ def test_review_negative_hours_aliases_order_plot_and_repeat(logbook):
     assert client.get(f"{path}/events", headers=headers).json()["events"] == []
     file["kinds"] = {"Start pump": "feed_start"}
     review = _preview(logbook, file)
-    assert [r["affects_calculations"] for r in review["changes"]] == [False, True, True]
+    assert [r["affects_calculations"] for r in review["changes"]] == [True, True, True]
     revision = _apply(logbook, file, review)
     again = _preview(logbook, _csv("-1,Before\n0,Inoculation\n0,Start pump\n1,\nbad,Shift"))
     assert [c["action"] for c in again["changes"]] == ["unchanged"] * 3
@@ -149,3 +149,108 @@ def test_excel_sheet_matches_run_names_and_places_local_times(logbook):
     assert [(e["event_ts_utc"], e["source"]["sheet"], e["source"]["filename"]) for e in other] == [
         ("2026-01-01T18:00:00Z", "Events", "book.xlsx")
     ]
+
+
+def _multi(text):
+    return {
+        "filename": "log.csv",
+        "content": b64encode(("Time,Event,Run\n" + text).encode()).decode(),
+        "columns": {"time": 0, "label": 1, "run": 2, "clock": {"kind": "elapsed", "unit": "h"}},
+    }
+
+
+def test_new_batch_with_same_name_preserves_omitted_runs_and_ignores_archived_names(logbook):
+    client, headers, path = logbook
+    second = create_run("V2")
+    archived = create_run("V3")
+    response = client.delete(
+        f"/api/runs/{archived}", params={"change_reason": "cleanup"}, headers=keyed(headers)
+    )
+    assert response.status_code == 200
+    third = create_run("V3")
+    fourth = create_run("V4")
+    first = _multi("0,Inoculation,V1\n2,Harvest,V2")
+    _apply(logbook, first, _preview(logbook, first))
+    next_file = _multi("1,Transfer,V3\n3,Temperature shift,V4")
+    changes = _preview(logbook, next_file)
+    assert [(r["run_name"], r["keep"]) for r in changes["changes"]] == [
+        ("V3", None),
+        ("V4", None),
+        ("V1", "Kept because this run is not in the file"),
+        ("V2", "Kept because this run is not in the file"),
+    ]
+    assert [r["affects_calculations"] for r in changes["changes"]] == [True, True, False, False]
+    _apply(logbook, next_file, changes)
+    assert [
+        client.get(f"{run}/events", headers=headers).json()["events"][0]["event_kind"]
+        for run in [path, f"/api/runs/{second}", f"/api/runs/{third}", f"/api/runs/{fourth}"]
+    ] == ["inoculation", "final_harvest", "transfer", "temperature_shift"]
+    assert client.get(f"/api/runs/{archived}/events", headers=headers).json()["events"] == []
+
+
+def test_skips_disable_row_matching_and_empty_notes_allow_removal(logbook):
+    client, headers, path = logbook
+    original = _csv("0,Inoculation\n2,Harvest")
+    _apply(logbook, original, _preview(logbook, original))
+    partial = _csv("bad,Inoculation\n1,Transfer")
+    preview = _preview(logbook, partial)
+    assert [(r["action"], r["keep"]) for r in preview["changes"]] == [
+        ("new", None),
+        ("gone", "Kept because some rows were skipped"),
+        ("gone", "Kept because some rows were skipped"),
+    ]
+    _apply(logbook, partial, preview)
+    corrected = _csv("0,Inoculation\n1,Transfer\n2,")
+    _apply(logbook, corrected, _preview(logbook, corrected))
+    events = client.get(f"{path}/events", headers=headers).json()["events"]
+    assert [event["event_type"] for event in events] == ["Inoculation", "Transfer"]
+
+
+def test_other_sources_at_the_same_instant_are_kept(logbook):
+    client, headers, path = logbook
+    manual = client.post(
+        f"{path}/events",
+        json={"event_type": "Inoculation", "event_ts_utc": "2026-01-01T00:00:00Z"},
+        headers=keyed(headers),
+    )
+    assert manual.status_code == 201
+    file = _csv("2026-01-01T01:00:00+01:00,Inoculation\n2026-01-01T01:00:00Z,IPTG")
+    file["columns"]["clock"] = {"kind": "timestamp", "format": "iso8601"}
+    file["kinds"] = {"IPTG": "induction"}
+    preview = _preview(logbook, file)
+    assert [r["keep"] is not None for r in preview["changes"]] == [True, False]
+    revision = _apply(logbook, file, preview)
+    renamed = {**file, "filename": "copy.csv", "kinds": {}}
+    repeat = _preview(logbook, renamed)
+    assert all("another source" in r["keep"] for r in repeat["changes"])
+    assert _apply(logbook, renamed, repeat) == revision
+    assert client.get(f"{path}/events", headers=headers).json()["total"] == 2
+
+
+@pytest.mark.parametrize("separator", ["/", "."])
+def test_decisive_date_rejects_wrong_order_even_on_an_empty_note(logbook, separator):
+    client, headers, path = logbook
+    file = _csv("03/04/2026 09:00,Transfer\n13/04/2026 10:00,".replace("/", separator))
+    file["timezone"] = "Europe/Berlin"
+    clock = {"kind": "timestamp", "format": "month_first"}
+    file["columns"]["clock"] = clock
+    rejected = client.post(f"{path}/event-import/preview", json=file, headers=headers)
+    assert rejected.status_code == 422, rejected.text
+    assert "Row 3 requires day first" in rejected.json()["detail"]["message"]
+    clock["format"] = "day_first"
+    review = _preview(logbook, file)
+    assert review["changes"][0]["after"]["instant"] == "2026-04-03T07:00:00Z"
+
+
+def test_unrepresentable_hours_are_reported_before_an_origin_is_declared(logbook):
+    client, headers, path = logbook
+    file = _csv("1e30,Transfer\n-1,Inoculation")
+    review = _preview(logbook, file)
+    assert review["skipped"] == [{"row": 2, "reason": "Time is out of range"}]
+    _apply(logbook, file, review)
+    result = client.patch(
+        path,
+        json={"origin_ts_utc": "2026-04-01T00:00:00Z", "change_reason": "correction"},
+        headers=keyed(headers),
+    )
+    assert result.status_code == 200, result.text

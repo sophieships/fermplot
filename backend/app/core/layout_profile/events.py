@@ -8,10 +8,12 @@ from pydantic import Field
 from app.core.layout_profile.cells import CellRejected, When
 from app.core.layout_profile.columns import (
     Column,
+    ElapsedDate,
     SeriesKeyColumn,
     TagColumn,
     TimeColumn,
     TimeEncoding,
+    Timestamp,
     UnreadColumn,
 )
 from app.core.layout_profile.executor import read_file
@@ -26,6 +28,7 @@ from app.core.layout_profile.grammar import (
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, bound_refusal
 from app.core.layout_profile.sniff import header_row_refusal, read_sheet
+from app.core.layout_profile.time_typing import decisive_date_order
 from app.core.layout_profile.units import check_time_units
 from app.core.layout_profile.workbook_cells import cell_text, cell_time, shown
 from app.core.layout_profile.workbook_survey import SheetCells
@@ -86,6 +89,10 @@ class EventTable:
         )
         table = read_file(data, profile)
         check_time_units(profile, table, [columns.time], frozenset())
+        clock = columns.clock
+        order = None
+        if isinstance(clock, Timestamp | ElapsedDate) and clock.format != "iso8601":
+            order = "day_first" if clock.format.startswith(("dd", "day")) else "month_first"
         rows = []
         for index, cells in table.rows(len(self.header), profile.outside_selection()):
             if cells is None:
@@ -96,6 +103,15 @@ class EventTable:
             label = cell_text(cells[columns.label])
             cell = cells[columns.time]
             raw = cell_text(cell)
+            if order and isinstance(cell, str):
+                decisive = decisive_date_order((index, raw.strip()))
+                if decisive and decisive != order:
+                    raise LayoutRefusal(
+                        LAYOUT_PROFILE_INVALID,
+                        f"Row {index + 1} requires {decisive.replace('_', ' ')} dates. "
+                        "Check the date order for the entire column.",
+                        {"row": index + 1},
+                    )
             when = problem = None
             if not label.strip():
                 problem = "No event label"
