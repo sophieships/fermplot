@@ -32,7 +32,11 @@ export function TreatmentStrip({
   const full = onAddRuns !== undefined && runCount >= MAX_TREATMENT_RUNS;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="treatment-strip">
-      <span className="mr-1 text-xs text-muted-foreground">{treatmentBandLabels[spread]}</span>
+      <span className="mr-1 text-xs text-muted-foreground">
+        {treatments.length > 0 && treatments.every((group) => group.runIds.length === 1)
+          ? 'One run per treatment · Spread unavailable'
+          : treatmentBandLabels[spread]}
+      </span>
       {treatments.map((treatment) => (
         <CohortChip
           key={treatment.id}

@@ -7,15 +7,19 @@ from typing import Protocol
 
 from app.core.layout_profile.cells import bare_unit, is_missing, trailing_unit
 from app.core.layout_profile.columns import Elapsed, ElapsedUnit, TimeColumn
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.grammar import TableLayout
 from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, cell_refusal
 from app.core.layout_profile.xlsx_sheet import reference
 
 TIME_UNITS: dict[str, ElapsedUnit] = {
-    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
-    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
-    **dict.fromkeys(("d", "day", "days"), "d"),
+    **dict.fromkeys(
+        ("s", "sec", "secs", "second", "seconds", "secondes", "sekunder", "sekunden"), "s"
+    ),
+    **dict.fromkeys(("min", "mins", "minute", "minutes", "minutter", "minuten"), "min"),
+    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours", "heure", "heures", "timer"), "h"),
+    **dict.fromkeys(
+        ("d", "day", "days", "día", "días", "jour", "jours", "dag", "dage", "tag", "tage"), "d"
+    ),
 }
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")
 _WORD = re.compile(r"[A-Za-z]{2,}")
@@ -58,6 +62,8 @@ def elapsed_unit_name(text: str) -> str | None:
 
 def header_unit(header: str) -> ElapsedUnit | None:
     """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
+    if header.casefold() in {"día", "días"}:
+        return "d"
     words = re.sub(r"\btime[\s_-]+of[\s_-]+day\b", "", header, flags=re.IGNORECASE)
     for token in _BRACKETED.findall(header):
         unit = time_unit(token)
@@ -82,7 +88,7 @@ def clock_name(header: str, scale: ElapsedUnit) -> str:
 
 
 def wide_units(
-    profile: LayoutProfile, table: _TableHeader, missing: frozenset[str]
+    profile: TableLayout, table: _TableHeader, missing: frozenset[str]
 ) -> list[str | None]:
     if profile.units == "in_header":
         return [
@@ -110,7 +116,7 @@ def _conflict(
     )
 
 
-def header_conflict(name: str, declared: ElapsedUnit, profile: LayoutProfile) -> str | None:
+def header_conflict(name: str, declared: ElapsedUnit, profile: TableLayout) -> str | None:
     """Return the conflicting scale, including an unreadable explicit header unit."""
     trailing = trailing_unit(name)
     if trailing is not None and profile.units == "in_header" and time_unit(trailing) != declared:
@@ -120,7 +126,7 @@ def header_conflict(name: str, declared: ElapsedUnit, profile: LayoutProfile) ->
 
 
 def check_time_units(
-    profile: LayoutProfile, table: _TableHeader, times: list[int], missing: frozenset[str]
+    profile: TableLayout, table: _TableHeader, times: list[int], missing: frozenset[str]
 ) -> None:
     """Check the selected numeric clocks before any row can use the profile's scale."""
     names = profile.read_header()
@@ -144,7 +150,7 @@ def check_time_units(
 
 
 def changed_time_header(
-    profile: LayoutProfile,
+    profile: TableLayout,
     find: tuple[str, ...],
     cells: list[str],
     row: int,

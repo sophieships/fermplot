@@ -2,7 +2,12 @@ import { useMemo } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { CohortRun } from '@/features/comparison/components/cohort-strip';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
-import { defaultSelection, MAX_PLOTTED_METRICS, type MetricPresetId } from '@/lib/metric-presets';
+import {
+  defaultSelection,
+  MAX_PLOTTED_METRICS,
+  type MetricPresetId,
+  metricPreset,
+} from '@/lib/metric-presets';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { assignRunStyles } from '@/lib/run-styles';
 import { type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
@@ -97,7 +102,12 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
       : null;
   const axisMode = alignmentAxisMode(alignment);
   const pinnedSnapshotRef = usePinnedSnapshot(input.snapshot);
-  const metricCatalog = useCohortMetrics(runIds, limitError === null, pinnedSnapshotRef);
+  const metricCatalog = useCohortMetrics(
+    runIds,
+    limitError === null,
+    pinnedSnapshotRef,
+    selectedMetrics ?? (showAll ? [] : metricPreset(preset).members)
+  );
 
   const metrics = metricCatalog.metrics;
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);

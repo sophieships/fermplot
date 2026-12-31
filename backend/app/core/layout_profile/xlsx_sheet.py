@@ -131,7 +131,7 @@ class SheetFacts:
     """
 
     errors: dict[Position, str] = field(default_factory=dict)
-    uncached: set[Position] = field(default_factory=set)
+    uncached: dict[Position, str] = field(default_factory=dict)
     shown: dict[Position, tuple[str, str]] = field(default_factory=dict)
     dates: dict[int, array[float]] = field(default_factory=lambda: defaultdict(lambda: array("d")))
     hidden_rows: set[int] = field(default_factory=set)
@@ -254,6 +254,8 @@ class SheetScan:
         """Close a value or a cell."""
         local = local_name(name)
         self.open.pop()
+        if local == "f" and self.cell is not None:
+            self.expression = "=" + "".join(self.text)
         if local == "v" and self.in_value:
             self._raw_run_ends(self.position())
             self.in_value = False
@@ -265,6 +267,8 @@ class SheetScan:
 
     def characters(self, data: str) -> None:
         """Keep a cached value's text, refusing a run calamine would not read with it."""
+        if self.cell is not None and self.open[-1] == "f":
+            self.text.append(data)
         if self.in_value:
             at = self.position()
             self._raw_run_ends(at)
@@ -344,7 +348,7 @@ class SheetScan:
             facts.extent = (max(last_row, row), max(last_column, column))
             check_area(self.sheet, facts.extent[0] + 1, facts.extent[1] + 1)
         if self.formula and not self.cached:
-            facts.uncached.add(cell)
+            facts.uncached[cell] = self.expression
         if not self.cached:
             return
         text = "".join(self.text)

@@ -18,9 +18,17 @@ UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
 
 ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other"]
+UnreadReason = Literal["text", "comment", "other", "flag", "side", "labview_comment"]
 TimestampFormat = Literal[
-    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
+    "iso8601",
+    "dd.mm.yyyy hh:mm:ss",
+    "mm/dd/yyyy hh:mm:ss am/pm",
+    "mm/dd/yyyy hh:mm",
+    "day_first",
+    "month_first",
+    "year_first",
+    "excel_1900",
+    "excel_1904",
 ]
 
 
@@ -29,6 +37,7 @@ class Timestamp(GrammarModel):
 
     kind: Literal["timestamp"]
     format: TimestampFormat
+    clock_column: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: none, as each names its own instant."""
@@ -50,6 +59,7 @@ class ElapsedHms(GrammarModel):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
+    minutes_first: bool = Field(default=False, exclude_if=lambda v: not v)
 
     def zero(self) -> str:
         """Return what its times count from: the zero the run's elapsed time shares."""

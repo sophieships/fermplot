@@ -5,14 +5,14 @@ from typing import Any
 from app.core.layout_profile.columns import Elapsed, Timestamp
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, numbered
 from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
-from app.core.layout_profile.time_typing import is_number, time_role, type_time
+from app.core.layout_profile.time_typing import Cells, is_number, time_role, type_time
 from app.core.layout_profile.units import UNIT_LABELS
 
 
 def unnamed_proposal(
     fields: dict[str, Any],
     questions: list[Question],
-    columns: list[list[tuple[int, str]]],
+    columns: list[Cells],
     decimal: str,
 ) -> Proposal:
     fields.update({"header.unnamed": True, "shape": "wide", "units": "none"})
@@ -39,7 +39,7 @@ def unnamed_proposal(
             {"reason": "no_header"},
         )
     evidence = tuple(
-        Cell(i + 1, p, text) for p, cells in enumerate(columns[:5]) for i, text in cells[:1]
+        Cell(i + 1, p, text) for p, cells in enumerate(columns[:5]) for i, text in list(cells)[:1]
     )
     ask = Question("clock", "time_column", (), tuple(options), evidence)
     return Proposal(fields, numbered([ask, *questions]), {})

@@ -5,7 +5,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from app.core.layout_profile.blocks import MARKER_CHARS, MAX_BLOCKS
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.grammar import TableLayout
+from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import (
     LAYOUT_BLOCK_ABSENT,
@@ -28,20 +29,18 @@ TIMEISH = re.compile(
 def looks_valued(text: str) -> bool:
     """Return whether a cell reads as a number under either decimal, or looks like a time."""
     token = text.strip()
-    if read_cell(token)[0] is CellReading.FINITE:
-        return True
-    if "," in token and "." not in token:
-        if read_cell(token.replace(",", "."))[0] is CellReading.FINITE:
-            return True
-    return TIMEISH.fullmatch(token) is not None
+    return TIMEISH.fullmatch(token) is not None or any(number_formats(token))
 
 
 TIME_NAME = re.compile(
-    r"(?<![a-z])(?:time|zeit|elapsed|duration|dauer|age|hours?|timepoint|stunden?)(?![a-z])",
+    r"(?<![a-z])(?:time|elapsed|duration|age|hours?|days?|día|días|jour|jours|tage?|dag|dage|"
+    r"timepoint|temps|durée|zeit|prozesszeit|laufzeit|versuchszeit|dauer|stunden?|tid|"
+    r"procestid|forløbet)(?![a-z])",
     re.IGNORECASE,
 )
 STAMP_NAME = re.compile(
-    r"(?<![a-z])(?:timestamp|datetime|stamp|date|datum|clock|uhrzeit)(?![a-z])", re.IGNORECASE
+    r"(?<![a-z])(?:timestamp|datetime|stamp|date|datum|dato|fecha|clock|uhrzeit|date/time)(?![a-z])",
+    re.IGNORECASE,
 )
 
 
@@ -164,7 +163,7 @@ class SectionRead:
 
 
 def read_sections(
-    profile: LayoutProfile,
+    profile: TableLayout,
     headers: Sequence[int],
     height: int,
     cells: Callable[[int], Sequence[str]],

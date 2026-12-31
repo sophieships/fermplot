@@ -1,7 +1,8 @@
 """The source profiles a staged file matches: each live profile's latest approved revision."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cache
 from uuid import UUID
 
 from sqlalchemy import select
@@ -20,7 +21,10 @@ from app.core.layout_profile import (
     fingerprint_layout,
     kept_rules,
     match,
+    read_file,
+    signature,
 )
+from app.kernel.refusals import Refusal
 from app.models.domain import (
     SourceProfile,
     SourceProfileRevision,
@@ -28,11 +32,13 @@ from app.models.domain import (
     StagedSourceFile,
 )
 from app.schemas.source_profile_matches import (
+    LibraryMatchRead,
     SourceProfileMatchRead,
     SourceProfileReference,
     SourceProfileRevisionDraft,
     SourceProfileRevisionRef,
 )
+from app.services import profile_library
 from app.services.channel_rules import revision_rules
 from app.services.source_profile_tables import requires_series_review, revision_layout
 from app.services.source_profiles import revision_sample_order
@@ -77,6 +83,80 @@ class FileMatches:
     matches: list[SourceProfileMatchRead]
     limited: bool
     tables: frozenset[TableLayout] = frozenset()
+    library: list[LibraryMatchRead] = field(default_factory=list)
+
+
+@cache
+def library_layouts(kind: str) -> tuple[Known[str], ...]:
+    """Use the shipped examples for units and grouped headers absent from the profile."""
+    known = []
+    for item in profile_library.entries():
+        layout = item.profile.layout
+        if layout.container.kind == kind:
+            table = read_file((item.directory / item.entry.skeleton).read_bytes(), layout)
+            found = signature(layout, table.units, table.header_groups())
+            known.append(Known(item.id, layout, fingerprint_layout(found)))
+    return tuple(known)
+
+
+def _library_matches(
+    db: Session,
+    row: StagedSourceFile,
+    kind: str,
+    data: bytes,
+    survey: Survey | None,
+    draft: Sheet | None,
+    proposal: Proposal | None,
+) -> list[LibraryMatchRead]:
+    found = match(data, library_layouts(kind), survey=survey, draft=draft, proposal=proposal)
+    reads = []
+    for key in [*found.exact, *found.partial]:
+        item = profile_library.entry(key)
+        adapted = found.partial.get(key)
+        layout = item.profile.layout if adapted is None else adapted.layout
+        changes = []
+        if adapted:
+            changes = [
+                *adapted.time_unit_changes,
+                *(f"New column {name}" for name in adapted.new),
+                *(f"Missing column {name}" for name in adapted.absent),
+            ]
+        body = None
+        if layout is not None:
+            try:
+                rules = profile_library.resolve_rules(db, item)
+            except Refusal as exc:
+                if (
+                    not isinstance(exc.detail, dict)
+                    or exc.detail.get("code") != profile_library.RULES_UNRESOLVED
+                ):
+                    raise
+                changes.append(
+                    "The catalog lacks a required metric or unit. Review the columns manually."
+                )
+            else:
+                if adapted:
+                    rules = kept_rules(item.profile.layout, rules, adapted.known)
+                body = SourceProfileRevisionDraft(
+                    source_file_id=row.id,
+                    timezone=None,
+                    layout=layout.model_dump(mode="json"),
+                    channels=rules,
+                    sample_order=None,
+                )
+        reads.append(
+            LibraryMatchRead(
+                id=key,
+                name=item.entry.name,
+                exact=adapted is None,
+                draft=body,
+                changes=changes,
+                choose_series=bool(
+                    layout and layout.positions("series_key") and layout.series is None
+                ),
+            )
+        )
+    return reads
 
 
 def reviewed_revisions(db: Session, workspace_id: UUID, kind: str) -> tuple[list[Reviewed], bool]:
@@ -166,6 +246,7 @@ def match_staged_file(
     survey: Survey | None = None,
     draft: Sheet | None = None,
     proposal: Proposal | None = None,
+    staging: bool = False,
 ) -> FileMatches:
     """Return the live profiles whose latest approved revision a staged file matches.
 
@@ -223,4 +304,5 @@ def match_staged_file(
     if survey is None and drafted is not None:
         tables.add(TableLayout(None, drafted))
     layout_fingerprint = fingerprint_layout(found.exact[exact[0]]) if exact else drafted
-    return FileMatches(layout_fingerprint, reads, limited, frozenset(tables))
+    library = [] if staging else _library_matches(db, row, kind, data, survey, draft, proposal)
+    return FileMatches(layout_fingerprint, reads, limited, frozenset(tables), library)

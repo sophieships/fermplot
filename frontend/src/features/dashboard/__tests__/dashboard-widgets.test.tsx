@@ -202,7 +202,7 @@ describe('NeedsAttention', () => {
   it('says what it checked when nothing failed and nothing is flagged', async () => {
     await renderApp(<NeedsAttention />);
 
-    expect(await screen.findByText('No failed ingestions or flagged runs')).toBeInTheDocument();
+    expect(await screen.findByText('No failed imports or flagged runs')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Flagged runs/ })).toBeNull();
     expect([...api.lastRequest('get', '/api/ingestions').query]).toEqual([
       ['status', 'failed'],
@@ -213,7 +213,7 @@ describe('NeedsAttention', () => {
     expect(api.requestsTo('get', '/api/runs/summary')).toEqual([]);
   });
 
-  it('lists failed ingestions without a flagged section when no run is flagged', async () => {
+  it('lists failed imports without a flagged section when no run is flagged', async () => {
     serveFailed(
       [
         { id: 'a', run_id: 'run-a', run_name: 'Run a', filename: 'a.csv' },
@@ -223,14 +223,14 @@ describe('NeedsAttention', () => {
     );
     await renderApp(<NeedsAttention />);
 
-    const section = await sectionNamed(/Failed ingestions/);
+    const section = await sectionNamed(/Failed imports/);
     expect(itemTexts(section)).toEqual(['a.csvRun a', 'Fed-batch B']);
     expect(within(section).getByRole('link', { name: '5 more' })).toHaveAttribute(
       'href',
       '/data-library'
     );
     expect(screen.queryByRole('heading', { name: /Flagged runs/ })).toBeNull();
-    expect(screen.queryByText('No failed ingestions or flagged runs')).toBeNull();
+    expect(screen.queryByText('No failed imports or flagged runs')).toBeNull();
   });
 
   it('links flagged runs and their point counts to Quality', async () => {
@@ -279,11 +279,11 @@ describe('NeedsAttention', () => {
     await renderApp(<NeedsAttention />);
 
     expect(await screen.findByText('Ingestions unreachable')).toBeInTheDocument();
-    expect(screen.queryByText('No failed ingestions or flagged runs')).toBeNull();
+    expect(screen.queryByText('No failed imports or flagged runs')).toBeNull();
 
     serveFailed([]);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('No failed ingestions or flagged runs')).toBeInTheDocument();
+    expect(await screen.findByText('No failed imports or flagged runs')).toBeInTheDocument();
     expect(api.requestsTo('get', '/api/runs/summary')).toEqual([]);
   });
 });

@@ -57,7 +57,7 @@ from app.schemas.run_comparison_treatments import (
     TreatmentTimeResult,
     treatment_cap_refusal,
 )
-from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
+from app.schemas.run_facts import EventKindOrigin, EventSource, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import (
     LiveSeriesRepresentation,
     RunComparisonAssaySeries,
@@ -94,6 +94,7 @@ RunComparisonWarningCode = Literal[
     "missing_absolute_timestamps",
     "metadata_incomplete",
     "missing_relative_time",
+    "import_gap",
     "non_numeric_skipped",
     "no_curated_measurements",
 ]
@@ -272,11 +273,12 @@ class RunFacetBucket(BaseModel):
     """One run-discovery facet value and its filtered run count."""
 
     value: str | float | int
+    label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     count: int = Field(ge=1)
 
 
 class RunFacetField(BaseModel):
-    """Bounded facet buckets plus a separate count for absent values."""
+    """Facet buckets and a separate count for runs without a value."""
 
     buckets: list[RunFacetBucket]
     missing_count: int = Field(ge=0)
@@ -293,6 +295,7 @@ class RunFacets(BaseModel):
     model_key: RunFacetField
     operation_mode: RunFacetField
     campaign: RunFacetField
+    seed_source: RunFacetField | None = None
     seed: RunFacetField
     tags: RunFacetField
 
@@ -487,7 +490,7 @@ class RunDataMixedUnits(BaseModel):
 class RunDataWarning(ResponseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
-    code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch"]
+    code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch", "import_gap"]
     message: str
     count: int = Field(gt=0)
     detail: list[RunDataDuplicateTime | RunDataUnresolvedUnit | RunDataMixedUnits] = Field(
@@ -774,12 +777,12 @@ class KindedRunEventSummary(RunEventSummary):
     """A run event with its catalog kind, which charts rank and Compare aligns on."""
 
     event_kind: str
+    source: EventSource | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-class ClassifiedRunEventRead(RunEventSummary):
+class ClassifiedRunEventRead(KindedRunEventSummary):
     """An event on the run detail page with its kind, origin, and optional trigger."""
 
-    event_kind: str
     kind_origin: EventKindOrigin
     trigger: EventTrigger | None = None
 

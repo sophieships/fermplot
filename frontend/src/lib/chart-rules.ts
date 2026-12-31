@@ -25,6 +25,7 @@ export interface ChartGapSpan {
 export interface GapAwareSeries {
   points: [number, number | null][];
   gapSpans: ChartGapSpan[];
+  placeholderIndices: number[];
 }
 
 /** Insert display-only nulls and spans from server flags aligned with stored points. */
@@ -34,14 +35,16 @@ export function gapAwareSeries(
 ): GapAwareSeries {
   const chartPoints: [number, number | null][] = [];
   const gapSpans: ChartGapSpan[] = [];
+  const placeholderIndices: number[] = [];
   points.forEach((point, index) => {
     chartPoints.push([point[0], point[1]]);
     const next = points[index + 1];
     if (!gapAfter[index] || next === undefined) return;
+    placeholderIndices.push(chartPoints.length);
     chartPoints.push([next[0], null]);
     gapSpans.push({ from: point[0], to: next[0] });
   });
-  return { points: chartPoints, gapSpans };
+  return { points: chartPoints, gapSpans, placeholderIndices };
 }
 
 /** Retained readings with no line segment on either side. */

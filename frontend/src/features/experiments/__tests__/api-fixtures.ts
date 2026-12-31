@@ -9,7 +9,7 @@ import {
   type TypedResponse,
   typedResponse,
 } from '@/__tests__/fetch-stub';
-import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { sessionCapabilities, writableArtifacts } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { SessionOperation } from '@/lib/validation/capabilities.schema';
@@ -26,6 +26,7 @@ export function serveCapabilities(
     sessionCapabilities({
       workspaceId: 'w',
       capabilities: {
+        artifacts: writableArtifacts,
         planning: {
           ...planning,
           operations: [...planning.operations, 'experiments.archive', 'experiments.restore'].filter(
