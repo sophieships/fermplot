@@ -136,7 +136,7 @@ def test_expected_result_agrees_with_forward_truth(name):
 
 
 @pytest.fixture
-def pilot(uploads, tmp_path):
+def pilot(source_preview_worker, uploads, tmp_path):
     client, engine, _ = uploads
     _upload_capacity(engine, tmp_path)
     prepare_catalog(engine)
