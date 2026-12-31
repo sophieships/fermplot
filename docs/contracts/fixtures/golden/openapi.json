@@ -55865,6 +55865,13 @@
       },
       "WithheldMetric": {
         "properties": {
+          "excluded": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "object"
+          },
           "panel": {
             "$ref": "#/components/schemas/TreatmentPanel"
           },
@@ -55875,7 +55882,8 @@
         },
         "required": [
           "panel",
-          "reason"
+          "reason",
+          "excluded"
         ],
         "title": "WithheldMetric",
         "type": "object"

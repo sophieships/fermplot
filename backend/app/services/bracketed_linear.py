@@ -86,8 +86,14 @@ class BracketedArray:
             times, values = times[starts], np.where(agree, values[starts], np.nan)
         return cls(times, values, median_positive_interval(times), capped)
 
-    def at(self, grid: NDArray[np.float64], *, hold: bool = False) -> NDArray[np.float64]:
-        """Use exact values or valid brackets, leaving other grid cells unavailable."""
+    def at(
+        self,
+        grid: NDArray[np.float64],
+        *,
+        hold: bool = False,
+        bracket_scale: NDArray[np.float64] | None = None,
+    ) -> NDArray[np.float64]:
+        """Accumulate endpoint magnitudes in bracket_scale only where interpolating."""
         if not self.times.size:
             return np.full_like(grid, np.nan)
         right = np.minimum(self.times.searchsorted(grid), len(self.times) - 1)
@@ -103,6 +109,9 @@ class BracketedArray:
         if hold:
             result[bracketed] = lower[bracketed]
             return result
+        if bracket_scale is not None:
+            for endpoint in (lower, upper):
+                np.maximum(bracket_scale, np.abs(endpoint), out=bracket_scale, where=bracketed)
         delta = (grid[bracketed] - start[bracketed]) / span[bracketed]
         result[bracketed] = lower[bracketed] + (upper[bracketed] - lower[bracketed]) * delta
         return result

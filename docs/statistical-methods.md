@@ -49,8 +49,10 @@ result or study model changes.
   Exclude it from outside counts and markers. An observation tied at the edge
   establishes it directly. For example, values 1 and 9 at 0 and 24 h interpolate to
   5 at 12 h, but a measured 3 at 12 h alone cannot establish a departure.
-- Treat readings within four binary64 steps of the edge as equal, using the larger
-  spacing of the reading and edge magnitudes to allow for interpolation rounding.
+- Treat readings within four binary64 steps of the edge as equal. Measure the step
+  at the largest absolute value among the reading, edge and both endpoints of
+  every contributing linear interpolation. On a fall from 10 to 0 over 10 h,
+  rounding at the scale of 10 can affect the computed 0.1 at 9.9 h.
   Count all remaining departures. In each panel show the 25 largest absolute
   differences per group (earliest first on ties) and report how many remain.
   Only the displayed outside readings receive markers.
