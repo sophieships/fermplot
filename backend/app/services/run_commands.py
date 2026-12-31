@@ -10,7 +10,12 @@ from sqlalchemy.orm import Session
 from app.auth import assert_record_revision, workspace_not_found
 from app.core.clock import utc_now
 from app.core.run_event_limits import TRIGGER_EVENT_KINDS
-from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED, RUN_STATUS, RunStatusActor
+from app.core.run_status import (
+    ARCHIVED_RUN_STATUS,
+    RUN_ARCHIVED,
+    RUN_STATUS,
+    RunStatusActor,
+)
 from app.core.state_machine import MoveRefused
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, Organism, ProcessPhase, Run, RunEvent, TargetType
@@ -89,7 +94,7 @@ def _bump(db: Session, run: Run) -> int:
     return revision.data_revision
 
 
-def _refuse_organism(db: Session, run: Run, updates: Mapping[str, object]) -> None:
+def refuse_organism(db: Session, run: Run, updates: Mapping[str, object]) -> None:
     code = updates.get("organism_code", run.organism_code)
     if code is not None and code != run.organism_code:
         organism = db.get(Organism, code)
@@ -135,7 +140,7 @@ def update_run(
     before = run_audit_payload(run)
     organism_before = _declared_organism(run)
     updates = update.model_dump(exclude_unset=True, exclude=set(CHANGE_REASON_FIELDS))
-    _refuse_organism(db, run, updates)
+    refuse_organism(db, run, updates)
     status = updates.pop("status", None)
     if status is not None:
         _move_status(db, run, status)
@@ -435,7 +440,7 @@ def visible_event(db: Session, workspace_id: UUID, run_id: UUID, *, event_id: UU
     return _event_for_run(db, run_id, event_id)
 
 
-def _require_active_code(
+def require_active_code(
     db: Session, model: type[EventKind] | type[OperationMode], code: str, refusal: str
 ) -> None:
     row = db.get(model, code, with_for_update={"read": True})
@@ -459,7 +464,7 @@ def declare_event_kind(
     run = locked_run(db, context, run_id)
     event = _event_for_run(db, run.id, event_id)
     assert_record_revision("run", run.id, run.data_revision, context.request.precondition)
-    _require_active_code(db, EventKind, update.event_kind, "event_kind_unavailable")
+    require_active_code(db, EventKind, update.event_kind, "event_kind_unavailable")
     if update.trigger is not None and update.event_kind not in TRIGGER_EVENT_KINDS:
         raise Refusal(RefusalKind.INVALID, "event_trigger_not_allowed")
 
@@ -506,7 +511,7 @@ def declare_operation_mode(
     assert_record_revision("run", run.id, run.data_revision, context.request.precondition)
     mode = update.operation_mode
     if mode is not None:
-        _require_active_code(db, OperationMode, mode, "operation_mode_unavailable")
+        require_active_code(db, OperationMode, mode, "operation_mode_unavailable")
     before = {
         "operation_mode": run.operation_mode,
         "operation_mode_origin": run.operation_mode_origin,
