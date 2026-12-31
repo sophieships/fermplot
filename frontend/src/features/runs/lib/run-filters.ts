@@ -268,7 +268,7 @@ export function filterChips(
       operator: attribute.operators[0].label,
       value:
         field === 'seedSource'
-          ? (options.seedSourceLabel ?? value)
+          ? (options.seedSourceLabel ?? 'Unknown source')
           : attribute.unitSuffix
             ? `${value}${attribute.unitSuffix}`
             : value,

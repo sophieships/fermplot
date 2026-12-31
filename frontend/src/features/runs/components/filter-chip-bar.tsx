@@ -1,4 +1,5 @@
 import { IconPlus, IconX } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { type PickerItem, PickerList } from '@/components/picker-list';
@@ -7,12 +8,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useWorkspaceExperiments } from '@/hooks/use-workspace-experiments';
-import type { RunFacets } from '@/lib/api/endpoints/runs';
+import { type RunFacets, runsAPI } from '@/lib/api/endpoints/runs';
+import { runKeys } from '@/lib/run-query-keys';
 import type { RunsFilterState } from '@/lib/run-types';
 import { experimentIdLabel } from '@/lib/run-utils';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { RunStatusSchema } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import {
   FILTER_ATTRIBUTES,
   type FilterAttribute,
@@ -57,11 +60,18 @@ export function FilterChipBar({
 }: FilterChipBarProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<BuilderStep>(START_STEP);
+  const { scopeKey } = useCurrentUser();
+  const sourceLabel = (items?: RunFacets) =>
+    items?.seed_source?.buckets.find((bucket) => bucket.value === filters.seedSource)?.label;
+  const currentLabel = sourceLabel(facets);
+  const allSources = useQuery({
+    queryKey: runKeys.allStatusFacets(scopeKey),
+    queryFn: () => runsAPI.facets({ status: STATUS_OPTIONS }),
+    enabled: Boolean(filters.seedSource && facets && !currentLabel),
+  });
   const chips = filterChips(filters, {
     experimentName,
-    seedSourceLabel:
-      facets?.seed_source?.buckets.find((bucket) => bucket.value === filters.seedSource)?.label ??
-      undefined,
+    seedSourceLabel: currentLabel ?? sourceLabel(allSources.data?.facets) ?? undefined,
   });
 
   // Only at the experiment step: the list is one request, and a "+ Filter" that never

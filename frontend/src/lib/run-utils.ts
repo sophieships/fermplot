@@ -3,7 +3,7 @@ import type { components } from './api/generated/openapi';
 export function seedBankLabel(link: components['schemas']['SeedLinkRead']) {
   return [
     link.bank,
-    link.lot && 'Lot ' + link.lot,
+    link.lot ? 'Lot ' + link.lot : 'lot not recorded',
     link.passage != null && 'Passage ' + link.passage,
   ]
     .filter(Boolean)

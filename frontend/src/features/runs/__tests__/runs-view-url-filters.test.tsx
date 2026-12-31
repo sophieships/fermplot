@@ -221,6 +221,34 @@ describe('runs filter builder', () => {
     ]);
   });
 
+  it('retains a readable seed label when other filters hide all matches', async () => {
+    const api = serve();
+    api.on('get', FACETS, ({ query }) =>
+      query.has('seed_source')
+        ? emptyFacets
+        : {
+            total: 1,
+            facets: {
+              ...emptyRunFacets,
+              seed_source: {
+                buckets: [
+                  {
+                    label: 'Flask A · 11111111',
+                    value: '11111111-2222-4333-8444-555555555555',
+                    count: 1,
+                  },
+                ],
+                missing_count: 0,
+              },
+            },
+          }
+    );
+    await renderRuns('seed_source=11111111-2222-4333-8444-555555555555&site=missing');
+    await waitFor(() =>
+      expect(screen.getByTestId('filter-chip-seed-source')).toHaveTextContent('Flask A · 11111111')
+    );
+  });
+
   it('offers the populated scale buckets and filters by the chosen one', async () => {
     const buckets = [2, 15, 250, 2000].map((value, index) => ({ value, count: index + 1 }));
     const api = serve();

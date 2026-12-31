@@ -1,11 +1,11 @@
 import { IconArrowRight, IconChevronDown, IconGitBranch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
-import { OptionSelect } from '@/components/option-select';
+import { PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
@@ -70,6 +70,18 @@ type Mode = 'source' | 'recipient' | 'bank' | 'paste' | SeedLink;
 
 function Transfers({ train, runId, editable }: { train: Train; runId: string; editable: boolean }) {
   const [mode, setMode] = useState<Mode | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const firstAction = useRef<HTMLButtonElement>(null);
+  const open = (next: Mode) => (event: React.MouseEvent<HTMLButtonElement>) => {
+    opener.current = event.currentTarget;
+    setMode(next);
+  };
+  useLayoutEffect(() => {
+    if (!mode && opener.current) {
+      (opener.current.isConnected ? opener.current : firstAction.current)?.focus();
+      opener.current = null;
+    }
+  }, [mode]);
   const runs = new Map(train.runs.map((run) => [run.id, run]));
   const names = new Set<string>();
   const duplicateNames = new Set<string>();
@@ -79,9 +91,9 @@ function Transfers({ train, runId, editable }: { train: Train; runId: string; ed
   }
   const links = connectedTransfers(train.links, runId);
   const archived = (id: string) => runs.get(id)?.status === 'archived';
-  function node(id: string) {
+  function label(id: string) {
     const run = runs.get(id);
-    const label = [
+    return [
       run?.name ?? id,
       run && duplicateNames.has(run.name) && id.slice(0, 8),
       run?.strain,
@@ -89,11 +101,23 @@ function Transfers({ train, runId, editable }: { train: Train; runId: string; ed
     ]
       .filter(Boolean)
       .join(' · ');
+  }
+  function unlink(link: SeedLink) {
+    const source = link.source_run_id ? label(link.source_run_id) : seedBankLabel(link);
+    return (
+      'Unlink ' +
+      source +
+      ' from ' +
+      label(link.run_id) +
+      (link.transferred_at ? ' at ' + link.transferred_at : '')
+    );
+  }
+  function node(id: string) {
     return id === runId ? (
-      <strong className="inline-block rounded bg-accent px-2 py-1">{label}</strong>
+      <strong className="inline-block rounded bg-accent px-2 py-1">{label(id)}</strong>
     ) : (
       <Link className="text-primary underline underline-offset-4" to="/runs/$id" params={{ id }}>
-        {label}
+        {label(id)}
       </Link>
     );
   }
@@ -101,67 +125,90 @@ function Transfers({ train, runId, editable }: { train: Train; runId: string; ed
     <>
       {links.length === 0 && <span className="text-muted-foreground">No seed links</span>}
       <ul className="max-h-96 divide-y overflow-auto">
-        {links.map((link) => (
-          <li key={link.id} className="grid items-center gap-2 py-2 lg:grid-cols-[3fr_2fr]">
-            <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-3 wrap-anywhere">
-              <div className="text-right">
-                {link.source_run_id ? node(link.source_run_id) : seedBankLabel(link)}
+        {links.map((link) => {
+          const locked =
+            archived(link.run_id) || Boolean(link.source_run_id && archived(link.source_run_id));
+          return (
+            <li key={link.id} className="grid items-center gap-2 py-2 lg:grid-cols-[3fr_2fr]">
+              <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-3 wrap-anywhere">
+                <div className="text-right">
+                  {link.source_run_id ? node(link.source_run_id) : seedBankLabel(link)}
+                </div>
+                <IconArrowRight className="size-4 text-muted-foreground" aria-hidden />
+                <span className="sr-only">seeded</span>
+                <div>{node(link.run_id)}</div>
               </div>
-              <IconArrowRight className="size-4 text-muted-foreground" aria-label="seeded" />
-              <div>{node(link.run_id)}</div>
-            </div>
-            <div className="flex w-full items-center justify-end gap-2 text-xs text-muted-foreground lg:w-auto">
-              {link.volume_ml != null && <span>{link.volume_ml} mL</span>}
-              {link.transferred_at && (
-                <time dateTime={link.transferred_at}>{formatTimestamp(link.transferred_at)}</time>
-              )}
-              {editable &&
-                !mode &&
-                (link.run_id === runId || link.source_run_id === runId) &&
-                !archived(link.run_id) &&
-                !(link.source_run_id && archived(link.source_run_id)) && (
-                  <Button variant="ghost" size="xs" onClick={() => setMode(link)}>
-                    Unlink
-                  </Button>
+              <div className="flex w-full flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground lg:w-auto">
+                {link.volume_ml != null && <span>{link.volume_ml} mL</span>}
+                {link.transferred_at && (
+                  <time dateTime={link.transferred_at}>{formatTimestamp(link.transferred_at)}</time>
                 )}
-            </div>
-          </li>
-        ))}
+                {editable && (link.run_id === runId || link.source_run_id === runId) && (
+                  <>
+                    {locked && (
+                      <span id={link.id}>Restore archived runs to change their seed links.</span>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={locked || !!mode}
+                      aria-describedby={locked ? link.id : undefined}
+                      aria-label={unlink(link)}
+                      onClick={open(link)}
+                    >
+                      Unlink
+                    </Button>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
-      {mode ? (
-        <TransferForm mode={mode} runId={runId} train={train} onClose={() => setMode(null)} />
-      ) : (
-        editable &&
-        !archived(runId) && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => setMode('source')}>
-              Add source run
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setMode('recipient')}>
-              Add recipient run
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setMode('bank')}>
-              Add vial or bank
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setMode('paste')}>
-              Paste links
-            </Button>
-          </div>
-        )
+      {editable && !archived(runId) && (
+        <div className="flex flex-wrap gap-2" hidden={!!mode}>
+          <Button ref={firstAction} variant="outline" size="sm" onClick={open('source')}>
+            Add source run
+          </Button>
+          <Button variant="outline" size="sm" onClick={open('recipient')}>
+            Add recipient run
+          </Button>
+          <Button variant="outline" size="sm" onClick={open('bank')}>
+            Add vial or bank
+          </Button>
+          <Button variant="outline" size="sm" onClick={open('paste')}>
+            Paste links
+          </Button>
+        </div>
+      )}
+      {mode && (
+        <TransferForm
+          mode={mode}
+          runId={runId}
+          train={train}
+          confirmation={typeof mode === 'string' ? null : unlink(mode)}
+          onClose={() => setMode(null)}
+        />
       )}
     </>
   );
+}
+
+function focusLegend(node: HTMLLegendElement | null) {
+  node?.focus();
 }
 
 function TransferForm({
   mode,
   runId,
   train,
+  confirmation,
   onClose,
 }: {
   mode: Mode;
   runId: string;
   train: Train;
+  confirmation: string | null;
   onClose: () => void;
 }) {
   const { scopeKey } = useCurrentUser();
@@ -206,7 +253,9 @@ function TransferForm({
         },
       ];
     }
-    const body = removing ? { ...change, remove: mode.id } : { ...change, add };
+    const body = removing
+      ? { ...change, remove: mode.id }
+      : { ...change, add, skip_existing: mode === 'paste' };
     const target = mode === 'paste' ? add[0].run_id : runId;
     setError('');
     const receipt = await command.run(
@@ -217,9 +266,9 @@ function TransferForm({
       toast.success(
         removing
           ? 'Seed link removed.'
-          : add.length === 1
-            ? 'Seed link saved.'
-            : add.length + ' seed links saved.'
+          : mode === 'paste'
+            ? add.length - receipt.added + ' already linked, ' + receipt.added + ' new'
+            : 'Seed link saved.'
       );
       onClose();
     }
@@ -234,15 +283,15 @@ function TransferForm({
     >
       <fieldset disabled={command.busy} className="min-w-0 space-y-3">
         {removing ? (
-          <legend className="font-medium">
-            Unlink {train.runs.find((run) => run.id === mode.source_run_id)?.name ?? mode.bank} →{' '}
-            {train.runs.find((run) => run.id === mode.run_id)?.name}?
+          <legend className="font-medium" tabIndex={-1} ref={focusLegend}>
+            {confirmation}?
           </legend>
         ) : mode === 'paste' ? (
           <label className="block">
             Paste up to 200 rows without headers. Use tab-separated source and recipient run names
             or IDs, then optional mL and time with UTC offset.
             <textarea
+              autoFocus
               className={textareaClass}
               name="links"
               required
@@ -252,26 +301,41 @@ function TransferForm({
         ) : (
           <div className="grid gap-3 sm:grid-cols-3">
             {chooseRun ? (
-              <label>
+              <div className="min-w-0">
                 {mode === 'source' ? 'Source run' : 'Recipient run'}
-                <OptionSelect
-                  aria-label={mode === 'source' ? 'Source run' : 'Recipient run'}
-                  value={other}
-                  onChange={setOther}
-                  placeholder="Choose run"
-                  options={train.runs
-                    .filter((run) => run.id !== runId && run.status !== 'archived')
-                    .map((run) => ({
-                      value: run.id,
-                      label: run.name + ' · ' + run.id.slice(0, 8),
-                    }))}
-                />
-              </label>
+                {other ? (
+                  <Button
+                    autoFocus
+                    type="button"
+                    className="w-full"
+                    variant="picker"
+                    onClick={() => setOther('')}
+                  >
+                    <span className="truncate">
+                      {train.runs.find((run) => run.id === other)?.name} · {other.slice(0, 8)}
+                    </span>
+                  </Button>
+                ) : (
+                  <PickerList
+                    searchLabel={mode === 'source' ? 'Source run' : 'Recipient run'}
+                    onSelect={setOther}
+                    placeholder="Search runs"
+                    items={train.runs
+                      .filter((run) => run.id !== runId && run.status !== 'archived')
+                      .map((run) => ({
+                        id: run.id,
+                        label: run.name,
+                        keywords: run.id,
+                        note: run.id.slice(0, 8),
+                      }))}
+                  />
+                )}
+              </div>
             ) : (
               <>
                 <label>
                   Vial or cell bank
-                  <Input name="bank" required maxLength={200} />
+                  <Input autoFocus name="bank" required maxLength={200} />
                 </label>
                 <label>
                   Lot
