@@ -41,6 +41,7 @@ export function useRevisionPreview(stagedId: string | null, revision: SourceProf
   );
   return {
     preview,
+    loadOmissions: read.data?.loadOmissions,
     inspection: inspection.data,
     vessels: vessels.data,
     failed,
@@ -186,6 +187,7 @@ export function RevisionEvidence({
       </div>
       <LayoutReviewPreview
         preview={preview}
+        loadOmissions={evidence.loadOmissions}
         stale={false}
         zone={revision.example_timezone ?? ''}
         rule={({ binding, column_position, first, last }) => (

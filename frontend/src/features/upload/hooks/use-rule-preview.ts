@@ -9,7 +9,7 @@ import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type ChannelChoice, choicesFor, rulesOf, unitMissing } from '../lib/channel-choices';
 
-import { type SavedLayoutReview, trackReview, useReplaceReview } from './source-review';
+import { type SavedLayout, trackReview, useReplaceReview } from './source-review';
 
 const NO_RULES: ChannelRules = {};
 const NO_EDITS: Readonly<Record<string, ChannelChoice>> = {};
@@ -27,16 +27,21 @@ export function previewOptions(
     queryFn:
       stagedId === null || layout === null
         ? skipToken
-        : async ({ signal, client, queryKey }) => ({
-            profile: layout,
-            channels,
-            preview: await sourceFilesAPI.preview(
-              stagedId,
-              { layout_profile: layout, channels, timezone: zone },
-              { signal },
-              trackReview(client, scopeKey, stagedId, queryKey)
-            ),
-          }),
+        : async ({ signal, client, queryKey }) => {
+            const read = (offset?: number) =>
+              sourceFilesAPI.preview(
+                stagedId,
+                { layout_profile: layout, channels, timezone: zone, omission_offset: offset },
+                { signal },
+                trackReview(client, scopeKey, stagedId, offset ? [...queryKey, offset] : queryKey)
+              );
+            return {
+              profile: layout,
+              channels,
+              preview: await read(),
+              loadOmissions: async (offset: number) => (await read(offset)).accounting?.omissions,
+            };
+          },
     retry: false,
   });
 }
@@ -56,7 +61,7 @@ export function useRulePreview(
     repair = false,
     initialEdits,
   }: {
-    initialEdits?: SavedLayoutReview['edited'];
+    initialEdits?: SavedLayout['edited'];
     kept?: ChannelRules;
     editable?: (channel: string) => boolean;
     repair?: boolean;

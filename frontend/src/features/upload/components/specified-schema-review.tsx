@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
@@ -58,6 +58,7 @@ export function SpecifiedSchemaReview({
   onUpload: (stagedId: string, options: SpecifiedSchemaUpload) => void;
 }) {
   const { scopeKey } = useCurrentUser();
+  const client = useQueryClient();
   const saved = 'stagedId' in file ? file : null;
   const stage = useStagedFile('stagedId' in file ? null : file, blockedReason === null);
   const stagedId = saved?.stagedId ?? stage.stagedId;
@@ -78,18 +79,18 @@ export function SpecifiedSchemaReview({
   }, [scopeKey, file.name, stagedId, timezone, worksheet, corrections]);
   const sheet = worksheet?.name ?? null;
   const request = { sheet, timezone, corrections };
+  const key = ['source-file-specified-schema', scopeKey, stagedId, request];
+  const read = (id: string, signal?: AbortSignal, offset?: number) =>
+    sourceFilesAPI.specifiedSchema(
+      id,
+      { ...request, omission_offset: offset },
+      { signal },
+      trackReview(client, scopeKey, id, offset ? [...key, offset] : key)
+    );
   const review = useQuery({
-    queryKey: ['source-file-specified-schema', scopeKey, stagedId, request],
+    queryKey: key,
     queryFn:
-      stagedId && timezone && !blockedReason
-        ? ({ signal, client, queryKey }) =>
-            sourceFilesAPI.specifiedSchema(
-              stagedId,
-              request,
-              { signal },
-              trackReview(client, scopeKey, stagedId, queryKey)
-            )
-        : skipToken,
+      stagedId && timezone && !blockedReason ? ({ signal }) => read(stagedId, signal) : skipToken,
     staleTime: 0,
     retry: false,
   });
@@ -214,7 +215,16 @@ export function SpecifiedSchemaReview({
       {preview?.refusal ? (
         <LayoutRefusalAlert title="Cannot read this file" refusal={preview.refusal} />
       ) : preview ? (
-        <LayoutReviewPreview preview={preview} zone={timezone} stale={!!resetConflict} />
+        <LayoutReviewPreview
+          preview={preview}
+          loadOmissions={async (offset) =>
+            stagedId
+              ? (await read(stagedId, undefined, offset)).preview?.accounting?.omissions
+              : undefined
+          }
+          zone={timezone}
+          stale={!!resetConflict}
+        />
       ) : null}
       {resetConflict && !blockedReason ? (
         <Button

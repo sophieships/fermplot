@@ -18,7 +18,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
 import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
-import { reviewSlot, type SavedLayoutReview, trackReview, useReplaceReview } from './source-review';
+import { reviewSlot, type SavedLayout, trackReview, useReplaceReview } from './source-review';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
 
@@ -48,7 +48,7 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: File | SavedLayoutReview, timezone: string) {
+export function useLayoutReview(file: File | SavedLayout, timezone: string, existingId?: string) {
   const restored = 'stagedId' in file ? file : null;
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
@@ -76,7 +76,7 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
       }
     },
   });
-  const stagedId = restored?.stagedId ?? stage.receipt?.result.id ?? null;
+  const stagedId = existingId ?? restored?.stagedId ?? stage.receipt?.result.id ?? null;
   const replaceReview = useReplaceReview(scopeKey, stagedId);
   const [choice, setChoice] = useState<TableChoice>(restored?.choice ?? PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>(
@@ -84,9 +84,7 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
   );
   const [route, setRoute] = useState<MatchRoute>(restored?.route ?? 'matches');
 
-  const [profileName, setName] = useState(
-    restored?.profileName ?? file.name.replace(/\.[^.]+$/, '')
-  );
+  const [name, setName] = useState(restored?.profileName ?? file.name.replace(/\.[^.]+$/, ''));
   const inspectionOf = (target: TableChoice) => inspectionOptions(scopeKey, stagedId, target);
   const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
   // The table shown changes only once its inspection is in: a refused choice keeps the last one.
@@ -121,32 +119,23 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
   );
 
   const target = reinspect.isPending ? reinspect.variables : choice;
+  const key = existingId ? null : reviewSlot(scopeKey);
+  const { edited } = rules;
   useEffect(() => {
-    if (splitting) removeSession(reviewSlot(scopeKey));
-    else if (stagedId) {
-      writeSessionJson(reviewSlot(scopeKey), {
+    if (!key) return;
+    if (splitting) removeSession(key);
+    else if (stagedId)
+      writeSessionJson(key, {
         stagedId,
         name: file.name,
         timezone,
         choice: target,
         answered,
-        edited: rules.edited,
+        edited,
         route,
-        profileName,
+        profileName: name,
       });
-    }
-  }, [
-    scopeKey,
-    stagedId,
-    file.name,
-    timezone,
-    target,
-    answered,
-    route,
-    rules.edited,
-    splitting,
-    profileName,
-  ]);
+  }, [key, stagedId, file.name, timezone, target, answered, route, edited, splitting, name]);
 
   const answer = (key: string, optionId: string) => {
     if (answers[key] !== optionId) replaceReview();
@@ -174,7 +163,7 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
   };
 
   return {
-    name: profileName,
+    name,
     setName,
     stage: () =>
       'stagedId' in file

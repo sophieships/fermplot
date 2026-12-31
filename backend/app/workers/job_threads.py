@@ -46,10 +46,7 @@ def _small_file(db: Session, job: models.Job) -> bool:
     if job.kind == source_preview.SOURCE_PREVIEW_KIND.name:
         size = db.scalar(
             select(models.StagedSourceFile.size_bytes)
-            .join(
-                models.SourcePreviewJob,
-                models.SourcePreviewJob.source_file_id == models.StagedSourceFile.id,
-            )
+            .join(models.SourcePreviewJob)
             .where(models.SourcePreviewJob.id == job.id)
         )
     else:

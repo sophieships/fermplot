@@ -304,6 +304,7 @@ def read_scale_descriptors(
             part for part in chunks if part.eligibility.reason is None or part.eligibility.reviewed
         ]
         for (_, code), chunks in stats.items()
+        if not any(part.import_gap for part in chunks)
     }
     endpoints = _endpoints(db, actor, run.id, groups)
     agitation = _agitation(db, endpoints.get(_AGITATION))

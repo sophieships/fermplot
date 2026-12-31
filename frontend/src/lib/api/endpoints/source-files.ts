@@ -11,7 +11,7 @@ import {
 import { type ChannelRules, ChannelRulesSchema } from '@/lib/validation/source-profiles.schema';
 import { waitForRetry } from '../client';
 import { isAPIError, ValidationError } from '../errors';
-import type { components } from '../generated/openapi';
+import type { components, operations } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import { problemCode } from '../problem';
 import type { RequestConfig } from '../types';
@@ -90,15 +90,12 @@ export interface ReviewTracker {
   progress: (pending: PendingReview | null, retain?: boolean) => void;
 }
 
+type JobResponses = operations['read_source_preview_job']['responses'];
+type ReviewResult = JobResponses[200 | 202]['content']['application/json'];
+
 async function reviewResult(
   id: string,
-  start: () => Promise<
-    | PendingReview
-    | Schemas['SourceFileInspection']
-    | SourceFilePreview
-    | SourceFileSeries
-    | Schemas['SpecifiedSchemaReview']
-  >,
+  start: () => Promise<ReviewResult>,
   config: RequestConfig,
   tracker?: ReviewTracker
 ) {
@@ -133,13 +130,8 @@ async function reviewResult(
       if (error.status === 404)
         throw new Error('This file is no longer available. Upload it again.');
       const code = problemCode(error.body);
-      if (
-        code === 'source_preview_cancelled' ||
-        code === 'source_preview_failed' ||
-        code === 'scientific_read_unavailable'
-      ) {
+      if (code?.startsWith('source_preview_') || code === 'scientific_read_unavailable')
         throw new Error(importText(code));
-      }
     } else retain = true;
     throw error;
   } finally {
@@ -158,6 +150,11 @@ export const sourceFilesAPI = {
       { ...config, schema: StageReceiptChecks }
     );
   },
+
+  remove: (id: string, key: string) =>
+    openapiRequest('delete', '/api/source-files/{source_file_id}', {
+      params: { path: { source_file_id: id }, header: { 'Idempotency-Key': key } },
+    }),
 
   get: (id: string, config: RequestConfig = {}) =>
     openapiRequest(
@@ -219,7 +216,12 @@ export const sourceFilesAPI = {
 
   preview: async (
     id: string,
-    body: { layout_profile: LayoutFields; channels: ChannelRules; timezone: string | null },
+    body: {
+      layout_profile: LayoutFields;
+      channels: ChannelRules;
+      timezone: string | null;
+      omission_offset?: number;
+    },
     config: RequestConfig = {},
     tracker?: ReviewTracker
   ) => {
@@ -312,7 +314,7 @@ export const sourceFilesAPI = {
     ),
 
   list: (
-    params: { source_profile_revision_id: string; limit: number; cursor?: string },
+    params: { source_profile_revision_id?: string; limit: number; cursor?: string },
     config: RequestConfig = {}
   ) =>
     openapiRequest(

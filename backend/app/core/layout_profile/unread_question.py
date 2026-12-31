@@ -6,8 +6,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from itertools import chain
 from typing import Any
 
-from app.core.layout_profile.cells import CellRejected, is_missing, read_time
-from app.core.layout_profile.columns import TimeEncoding
+from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, read_time
+from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import UNREAD_TEXT_CHARS, UNREAD_TEXTS
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
@@ -85,6 +85,8 @@ def _clock_status(
         text = cells[position]
         if is_missing(text, missing):
             continue
+        if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
+            text = join_clock(text, cells[encoding.clock_column])
         try:
             read_time(
                 encoding, text, decimal=decimal, zone="UTC", row_number=index + 1, column_name=""

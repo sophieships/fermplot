@@ -53,9 +53,7 @@ def _read(db: Session, claim: JobClaim, stop: Event) -> tuple[str, str | None]:
     if "layout_profile" in body:
         request = SourceFilePreviewRequest.model_validate(body)
         layout = parse_profile(canonical_bytes(request.layout_profile, ASCII_COMPACT_FINITE))
-        read = read_staged_file(
-            db, row, path, layout, request.timezone, request.channels, stop=stop
-        )
+        read = read_staged_file(db, row, path, layout, request, request.channels, stop)
         return read.preview.model_dump_json(), canonical_bytes(
             read.layout_signature, ASCII_COMPACT_FINITE
         ).decode()

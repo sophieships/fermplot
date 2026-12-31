@@ -485,6 +485,15 @@ BIOPROCESS_METRICS: list[SeedMetric] = [
         "quantity_kind": "concentration",
         "species": "lactose",
     },
+    {
+        "code": "airflow_vvm",
+        "name": "Air flow per volume",
+        "description": "Air volumes per working volume per minute",
+        "measurement_category": "process_variable",
+        "is_timeseries": True,
+        "alternative_names": ["Aeration per volume"],
+        "valid_range_min": 0,
+    },
     *BALANCE_METRICS,
 ]
 

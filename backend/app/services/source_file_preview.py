@@ -40,7 +40,9 @@ from app.schemas.source_files import (
     SeriesRead,
     SourceCellRead,
     SourceFilePreview,
+    SourceFilePreviewRequest,
     SourceFileRefusalRead,
+    SpecifiedSchemaRequest,
     UnitRef,
 )
 from app.services.channel_rules import (
@@ -58,6 +60,7 @@ from app.services.empty_ingestion import (
     unparsed_failure,
 )
 from app.services.gas_flow_check import GasProblem
+from app.services.import_omissions import omission_page
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.preview_records import PreviewRecords
@@ -329,6 +332,7 @@ def _read_preview(
     rules: Rules,
     producer: ProfiledTableProducer,
     result: ParseResult,
+    omission_offset: int,
 ) -> SourceFilePreview:
     def refused(code: str, context: Mapping[str, Any]) -> SourceFilePreview:
         return SourceFilePreview(
@@ -396,13 +400,17 @@ def _read_preview(
         ],
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
+            omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
+            missing_channels=sorted(
+                set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
+            ),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
             selected_sample=_selected_sample(result["raw_records"], metadata["first_column"]),
             **{
                 key: value
                 for key, value in metadata["accounting"].items()
-                if key != "records_per_channel"
+                if key not in {"records_per_channel", "omissions", "omitted_channels"}
             },
         ),
         refusal=refusal,
@@ -426,10 +434,9 @@ def read_staged_file(
     row: StagedSourceFile,
     path: Path,
     profile: LayoutProfile,
-    timezone: str | None,
+    request: SourceFilePreviewRequest | SpecifiedSchemaRequest,
     rules: Rules,
-    *,
-    stop: Event | None = None,
+    stop: Event | None,
 ) -> Previewed:
     """Parse a staged file in full under ``profile`` and bind channels without writing.
 
@@ -442,9 +449,10 @@ def read_staged_file(
         ScientificReadUnavailable: When the catalog snapshot exhausts its budget.
     """
     admit_size(row, profile.container.kind)
+    timezone = request.timezone
     interpretation = profiled_interpretation(profile, timezone)
     result: ParseResult
-    batch = PreviewRecords(profile, stop)
+    batch = PreviewRecords(profile, stop, request.omission_offset)
     if profile.target == "samples":
         try:
             result = preview_samples(
@@ -466,7 +474,9 @@ def read_staged_file(
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])
-    return describe_profile_read(db, row, profile, timezone, rules, result)
+    return describe_profile_read(
+        db, row, profile, timezone, rules, result, omission_offset=request.omission_offset
+    )
 
 
 def describe_profile_read(
@@ -476,10 +486,14 @@ def describe_profile_read(
     timezone: str | None,
     rules: Rules,
     result: ParseResult,
+    *,
+    omission_offset: int = 0,
 ) -> Previewed:
     """Bind channels for a completed parse result inside a read-only catalog snapshot."""
     with scientific_read_session(db.get_bind()) as snapshot:
         producer = ProfiledTableProducer(profiled_interpretation(profile, timezone))
-        preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
+        preview = _read_preview(
+            snapshot, row, profile, timezone, rules, producer, result, omission_offset
+        )
     signature = result["metadata"]["layout_signature"] if result["success"] else None
     return Previewed(preview, signature)

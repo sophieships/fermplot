@@ -45,7 +45,7 @@ export function RunQualityCell({ summary, loading, running }: RunQualityCellProp
     return (
       <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
         <Glyph quality="good" />
-        {running ? 'Clean so far' : 'Clean'}
+        {running ? 'No flags so far' : 'No flags'}
       </span>
     );
   }

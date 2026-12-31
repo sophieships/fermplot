@@ -137,15 +137,9 @@ def _interpretations(
     if staged.reservation_id is None:
         return {}
     row = visible_staged_file(db, active_workspace(actor).id, staged.id)
-    result = verified_result(
-        db,
-        actor,
-        row,
-        {
-            "series": profile.model_dump(mode="json"),
-            "read": sorted({item.series for item in body.rows}),
-        },
-    )
+    selected = sorted({item.series for item in body.rows})
+    request = {"series": profile.model_dump(mode="json"), "read": selected}
+    result = verified_result(db, actor, row, request)
     assert result.result is not None
     labels = SourceFileSeriesRead.model_validate_json(result.result).series
     found = {}

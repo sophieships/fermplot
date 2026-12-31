@@ -13,34 +13,37 @@ export function SourceReviewProgress({ id }: { id: string }) {
     queryFn: skipToken,
   });
   const cancel = useMutation({ mutationFn: (job: string) => sourceFilesAPI.cancelReview(id, job) });
-  const cancelling = cancel.variables === data?.job_id && (cancel.isPending || cancel.isSuccess);
+  if (!data) return null;
+  const current = cancel.variables === data.job_id;
+  const cancelling = current && (cancel.isPending || cancel.isSuccess);
+  const stop = () => {
+    message.current?.focus();
+    cancel.mutate(data.job_id);
+  };
   return (
-    <div className={data ? 'my-3 flex flex-wrap items-center gap-3' : undefined}>
+    <div className="my-3 flex flex-wrap items-center gap-3">
       <span ref={message} role="status" tabIndex={-1} className="text-sm">
-        {data &&
-          (cancelling
-            ? 'Cancelling review…'
-            : data.state === 'queued'
-              ? 'Waiting to read file…'
-              : 'Reading file…')}
+        {cancelling
+          ? 'Cancelling review…'
+          : data.state === 'queued'
+            ? 'Waiting to read file…'
+            : 'Reading file…'}
       </span>
-      {data && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={cancelling}
-          onClick={() => {
-            message.current?.focus();
-            cancel.mutate(data.job_id);
-          }}
-        >
-          Cancel review
-        </Button>
-      )}
-      {data && cancel.isError && cancel.variables === data.job_id && (
-        <span role="alert">Could not cancel. Try again.</span>
-      )}
+      <Button type="button" variant="outline" size="sm" disabled={cancelling} onClick={stop}>
+        Cancel review
+      </Button>
+      {current && cancel.isError && <span role="alert">Could not cancel. Try again.</span>}
+    </div>
+  );
+}
+
+export function ReviewHeading({ title, dismiss }: { title: string; dismiss: () => void }) {
+  return (
+    <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+      <h3 className="break-all font-medium">{title}</h3>
+      <Button type="button" variant="outline" onClick={dismiss}>
+        Dismiss review
+      </Button>
     </div>
   );
 }

@@ -22,6 +22,7 @@ faults = ["decimal_comma", "day_first", "repeated_header"]
 
 [files."At-line.xlsx"]
 kind = "offline"
+report_mg_l = ["Product Concentration (g/L)"]
 columns = ["Dry Cell Weight (g/L)", "Product Concentration (g/L)"]
 faults = ["units_row", "merged_header", "elapsed_hours"]
 
@@ -32,3 +33,17 @@ faults = ["duplicate_sample", "elapsed_hours"]
 
 [files."Shift notes.txt"]
 kind = "notes"
+
+[metrics]
+"Temperature" = "temperature"
+"DO" = "do"
+"pH" = "ph"
+"Agitation" = "agitation"
+"Feed Delivered" = "feed_delivered"
+"Vessel Volume" = "vessel_volume"
+"O2" = "o2_percent"
+"CO2" = "co2_percent"
+"Dry Cell Weight" = "dry_cell_weight"
+"Product Concentration" = "product_concentration"
+"Glucose" = "glucose"
+"Acetate" = "acetate_conc"

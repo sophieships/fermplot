@@ -20,6 +20,7 @@ from app.core.layout_profile import (
 )
 from app.core.rate_limit import DATA_LIMIT, STAGE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import NotVisible
 from app.models.domain import SourcePreviewJob, StagedSourceFile
 from app.schemas.auth import Principal
 from app.schemas.source_files import (
@@ -36,11 +37,10 @@ from app.schemas.source_files import (
 from app.services import source_preview_jobs as jobs
 from app.services.channel_rules import RULE_INVALID, pin_rules
 from app.services.command_transactions import execute_bounded_command
-from app.services.source_file_preview import (
-    PREVIEW_BOUND_EXCEEDED,
-    admit_preview,
-)
+from app.services.source_file_inspection import inspect_staged_file
+from app.services.source_file_preview import PREVIEW_BOUND_EXCEEDED, admit_preview
 from app.services.staged_source_files import visible_staged_file
+from app.services.upload_storage import resolve_upload_path
 
 TOO_LARGE_CODE = "source_file_preview_too_large"
 
@@ -170,7 +170,7 @@ def inspect_source_file(
     header_row: int | None = Query(None, ge=1),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-) -> Response:
+) -> SourceFileInspection | Response:
     """Read a staged file's table, its draft layout profile, its matches and metric suggestions.
 
     A workbook lists its sheets, their tables and the sheets that share a layout.
@@ -181,6 +181,18 @@ def inspect_source_file(
     exactly a person picks one.
     """
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
+    if (
+        request.headers.get("Prefer") == "return=representation"
+        and row.size_bytes <= 512 * 1024
+        and row.original_name.lower().endswith(".csv")
+    ):
+        path = resolve_upload_path(row.file_path)
+        try:
+            return inspect_staged_file(db, row, path, sheet, header_row)
+        except FileNotFoundError as exc:
+            raise NotVisible() from exc
+        except LayoutRefusal as exc:
+            raise upload_options.coded_refusal(exc) from exc
     return _submit(request, db, actor, row, {"sheet": sheet, "header_row": header_row})
 
 
@@ -221,7 +233,8 @@ def preview_source_file(
     except LayoutRefusal as exc:
         raise upload_options.coded_refusal(exc) from exc
     rules = pin_rules(db, body.channels)
-    return _submit(request, db, actor, row, jobs.preview_request(profile, body.timezone, rules))
+    review = jobs.preview_request(profile, body.timezone, rules, body.omission_offset)
+    return _submit(request, db, actor, row, review)
 
 
 @router.post(

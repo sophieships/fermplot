@@ -14,6 +14,49 @@ mismatched repeat returns `409 idempotency_key_mismatch`, a busy run lock return
 different options, profile, or reader map returns `409 source_interpretation_conflict`).
 Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`).
 
+## Folders and archives
+
+Drop multiple files, a folder or a ZIP on Upload. The browser reads ZIP entries in
+sequence and stages individual files. A folder path identifies the file in the list.
+Only the file name is sent for storage. Each ZIP can contain up to 1,000 entries,
+50 MiB per file, 128 MiB expanded in total and a compression ratio up to 100 to 1.
+The ZIP itself may be up to 50 MiB. Extract nested archives first. Links, paths outside
+the archive and encrypted entries are refused. An ambr station package stays intact.
+
+Inspection compares each table with saved workspace layouts and built-in examples.
+A possible match needs review. Analyzer reports use the reader identified from their
+content, with metric choices for the keys in the full file. Approving a layout saves a
+workspace profile. The other files must match that revision exactly before they can use
+it. This browser remembers analyzer choices for your account and workspace when the
+reader, keys and units match. It also remembers manual choices between time series
+and assays for CSVs with the same layout fingerprint.
+
+Check the proposed run for each file. Suggestions come from the file name, reactor folder,
+sheet or vessel names across the inspected table. If several files share only a reactor
+folder, confirm that they belong together. Repeated reactor names across folders or
+drops need a separate choice for each experiment. A saved workbook layout uses its own
+sheet for the run proposal. For runs created on the same day you can make one choice
+to add to the existing runs or create new ones, then adjust individual rows.
+
+Confirm any saved series selection before importing it. When no CSV measurement column
+matches a metric, review the column mapping. For a table with several vessels, import
+the individual runs first, then review the layout and split the table. Matching vessels
+use the run IDs from that folder and drop. Check each destination before submitting.
+For layouts that cannot split, export separate files.
+
+Confirm the ready files together. An unreadable or unresolved row stays out of the import.
+Select files and assign them together when their names differ but they belong to one run.
+A duplicate names the earlier file. For a partly imported file, choose Review unread
+series to split the remaining vessels under the original layout. If a job fails,
+choose Review again to restage the original file on this page. A new, empty run with
+only failed imports leaves the default list until you retry it.
+Remove deletes the staged copy. If you leave early, Upload lists the files still staged
+from your last drop in this browser.
+
+The first staged upload for a new run sends `new_run_name` to `POST /api/upload`.
+Subsequent files use the returned `run_id`. Each upload has its own idempotency key.
+Leave the page open while the browser submits the files.
+
 ## Event logs
 
 On a run’s **Events** tab, choose **Import events**. A scientist can select a delimited
@@ -103,7 +146,14 @@ curated values, and quality, filtered by `quality`, `measurement_type_id`, and i
 The unified worker inspects and previews staged files up to 50 MiB. The same parser
 limits apply as at ingestion, including 2,000,000 readings and the workbook expansion
 and cell limits. A preview counts every reading and retains the displayed samples and
-channel endpoints.
+channel endpoints. For small CSV time series in a folder, the client requests an
+inline inspection with `Prefer: return=representation`. Only CSV files up to 512 KiB
+can use that path. The CSV reader validates every cell and keeps the first reading.
+
+For each reason that readings were left out, the preview shows up to 50 cells. Send
+the same preview or specified-schema request with `omission_offset` set to 50 for the
+second page, 100 for the third, and so on. The worker reads the file again for a page
+that is not in the recent results. Paging does not change the preview digest.
 
 Inspection, preview and specified-schema requests return the result directly when the
 worker finishes quickly. For a longer read, or with `Prefer: respond-async`, a `202`

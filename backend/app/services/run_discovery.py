@@ -40,9 +40,10 @@ from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
 from app.core.record_producers import OriginKind
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
-from app.models.domain import Experiment, Note, Organism, Run, SeedLink
+from app.models.domain import DataSource, Experiment, Note, Organism, Run, SeedLink
 from app.schemas.runs import MAX_SEED, MIN_SEED, RunSortField, RunSortOrder
 from app.services.flagged_channel_points import holds_flagged_point
+from app.services.staged_source_files import active_source
 
 DISCOVERY_STRING_FIELDS = (
     "program",
@@ -268,6 +269,23 @@ class _Filterable(Protocol):
     def filter(self, *criteria: ColumnElement[bool]) -> Self: ...
 
 
+def failed_drop_draft() -> ColumnElement[bool]:
+    """Keep failed attempts for audit and retry without listing an empty upload as a run."""
+    sources = (
+        select(DataSource.id)
+        .where(DataSource.run_id == Run.id, DataSource.workspace_id == Run.workspace_id)
+        .correlate(Run)
+    )
+    return and_(
+        Run.status == RunStatus.DRAFT,
+        Run.data_revision == 0,
+        Run.experiment_id.is_(None),
+        Run.run_metadata["drop_created"].astext.is_not_distinct_from("true"),
+        sources.exists(),
+        ~sources.where(active_source()).exists(),
+    )
+
+
 def apply_run_discovery_filters[Statement: _Filterable](
     query: Statement,
     filters: RunDiscoveryFilters,
@@ -289,7 +307,7 @@ def apply_run_discovery_filters[Statement: _Filterable](
         query = query.filter(Run.status.in_(filters.statuses))
     else:
         # Archived runs are hidden from the list and facets unless a caller names the status.
-        query = query.filter(Run.status != ARCHIVED_RUN_STATUS)
+        query = query.filter(Run.status != ARCHIVED_RUN_STATUS, ~failed_drop_draft())
     if filters.experiment_id is not None:
         query = query.filter(Run.experiment_id == filters.experiment_id)
     if filters.unassigned:
@@ -302,6 +320,8 @@ def apply_run_discovery_filters[Statement: _Filterable](
             or_(
                 Run.name.ilike(pattern, escape="\\"),
                 Run.description.ilike(pattern, escape="\\"),
+                Run.strain.ilike(pattern, escape="\\"),
+                _metadata_text("medium").ilike(pattern, escape="\\"),
                 select(Note.id)
                 .where(
                     Note.workspace_id == Run.workspace_id,

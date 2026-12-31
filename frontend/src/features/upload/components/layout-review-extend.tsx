@@ -117,6 +117,7 @@ export default function LayoutReviewExtend({
       {layout && displayed && !wrongTable && (
         <LayoutReviewPreview
           preview={displayed}
+          loadOmissions={(preview.data ?? rules.listing)?.loadOmissions}
           preambleOnly={Boolean(series && (series.reason || !current))}
           zone={timezone}
           stale={current === null || preview.isFetching}

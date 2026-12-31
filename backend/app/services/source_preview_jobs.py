@@ -20,9 +20,9 @@ from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import Job, SourcePreviewJob, StagedSourceFile
 from app.schemas.auth import Principal
 from app.schemas.source_files import SourcePreviewPending
+from app.services import jobs
 from app.services.channel_rules import Rules, rules_document
 from app.services.command_transactions import execute_bounded_command
-from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, wake_on_commit
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.staged_source_files import visible_staged_file
 
@@ -30,11 +30,14 @@ SOURCE_PREVIEW = "source_preview"
 VERSIONS = [PARSER_VERSION, SAMPLE_VERSION]
 
 
-def preview_request(layout: LayoutProfile, timezone: str | None, rules: Rules) -> dict[str, Any]:
+def preview_request(
+    layout: LayoutProfile, timezone: str | None, rules: Rules, omission_offset: int = 0
+) -> dict[str, Any]:
     return dict(
         layout_profile=layout.model_dump(mode="json"),
         timezone=timezone,
         channels=rules_document(rules),
+        omission_offset=omission_offset,
     )
 
 
@@ -63,7 +66,7 @@ def _enqueue(db: Session, actor: Principal, file_id: UUID, body: str, reuse: boo
         if cached is not None:
             return cached.id
     for job in active:
-        request_cancel(db, job)
+        jobs.request_cancel(db, job)
     old = (
         previous.with_only_columns(Job.id)
         .where(Job.finished_at.is_not(None), Job.backend_pid.is_(None))
@@ -71,10 +74,9 @@ def _enqueue(db: Session, actor: Principal, file_id: UUID, body: str, reuse: boo
         .offset(3)
     )
     db.execute(delete(Job).where(Job.id.in_(old)))
-    job_id = enqueue_unreceipted(
-        db,
-        actor,
-        NewJob(kind=SOURCE_PREVIEW, max_attempts=FAMILY_POLICIES[SOURCE_PREVIEW].max_attempts),
+    attempts = FAMILY_POLICIES[SOURCE_PREVIEW].max_attempts
+    job_id = jobs.enqueue_unreceipted(
+        db, actor, jobs.NewJob(kind=SOURCE_PREVIEW, max_attempts=attempts)
     )
     db.add(
         SourcePreviewJob(
@@ -85,7 +87,7 @@ def _enqueue(db: Session, actor: Principal, file_id: UUID, body: str, reuse: boo
             catalog_epoch=epoch,
         )
     )
-    wake_on_commit(db, SOURCE_PREVIEW)
+    jobs.wake_on_commit(db, SOURCE_PREVIEW)
     return job_id
 
 
@@ -93,25 +95,16 @@ def _visible(
     db: Session, workspace: UUID, file_id: UUID, job_id: UUID, *, lock: bool = False
 ) -> tuple[Job, SourcePreviewJob]:
     visible_staged_file(db, workspace, file_id)
-    statement = (
-        select(Job, SourcePreviewJob)
-        .join(SourcePreviewJob, SourcePreviewJob.id == Job.id)
-        .where(
-            Job.id == job_id,
-            Job.workspace_id == workspace,
-            Job.kind == SOURCE_PREVIEW,
-            SourcePreviewJob.source_file_id == file_id,
-        )
-    )
-    row = db.execute(statement.with_for_update(of=Job) if lock else statement).one_or_none()
-    if row is None:
+    job = jobs.visible_job(db, workspace, job_id, lock=lock)
+    subject = db.get(SourcePreviewJob, job_id)
+    if job.kind != SOURCE_PREVIEW or subject is None or subject.source_file_id != file_id:
         raise NotVisible()
-    return row[0], row[1]
+    return job, subject
 
 
 def cancel(db: Session, actor: Principal, file_id: UUID, job_id: UUID) -> None:
     job, _ = _visible(db, active_workspace(actor).id, file_id, job_id, lock=True)
-    request_cancel(db, job)
+    jobs.request_cancel(db, job)
 
 
 def outcome(
@@ -149,6 +142,7 @@ def submit(
     """Release the caller's transaction before waiting for an inline result or a job ID."""
     workspace, file_id = active_workspace(actor).id, row.id
     document = canonical_bytes(dict(body, versions=VERSIONS), ASCII_COMPACT_FINITE).decode()
+    reuse = reuse or bool(body.get("omission_offset"))
     db.rollback()
     with Session(db.get_bind()) as control:
         job_id = execute_bounded_command(

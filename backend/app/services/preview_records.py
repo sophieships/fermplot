@@ -9,8 +9,9 @@ from app.core.record_producers import RawRecord
 class PreviewRecords:
     """Keep only the displayed cells and the endpoints needed to compute elapsed time."""
 
-    def __init__(self, profile: LayoutProfile, stop: Event | None) -> None:
+    def __init__(self, profile: LayoutProfile, stop: Event | None, omission_offset: int) -> None:
         self.stop = stop
+        self.omission_offset = omission_offset
         self.profile = profile
         self.counts: dict[str, int] = {}
         self.units: dict[str, tuple[int, str | None]] = {}
