@@ -9,6 +9,7 @@ from typing import Any, get_args
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
+from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.time_typing import (
@@ -373,7 +374,11 @@ class _Draft:
         ]
         rows = dict(self.sheet.rows)
         labels = [p for p in candidates if p in texts]
-        question = series_question(rows, clocks, self.decimal, tag, candidates, self.find, labels)
+        question = (
+            section_question(self.sheet.sections, units is not None)
+            if self.sheet.sections
+            else series_question(rows, clocks, self.decimal, tag, candidates, self.find, labels)
+        )
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)

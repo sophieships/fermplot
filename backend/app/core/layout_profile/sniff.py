@@ -28,6 +28,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
+from app.core.layout_profile.sections import Section, sections
 from app.core.layout_profile.units import marks_units_row
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
@@ -83,6 +84,7 @@ class Sheet:
 
     records: UnreadRows | None = None
     omitted: tuple[tuple[int, str], ...] = ()
+    sections: tuple[Section, ...] = ()
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
@@ -147,6 +149,14 @@ def _data_like(cells: list[str]) -> bool:
 def _header(lines: list[str], char: str, width: int) -> int:
     rows = [(index, loose_cells(line, char)) for index, line in enumerate(lines) if line.strip()]
     data = [len(cells) == width and _data_like(cells) for _, cells in rows]
+    names = Counter(
+        tuple(cell.strip() for cell in cells)
+        for (_, cells), reading in zip(rows, data, strict=True)
+        if len(cells) == width and not reading
+    )
+    for n, (index, cells) in enumerate(rows[:-1]):
+        if not data[n] and data[n + 1] and names[tuple(c.strip() for c in cells)] > 1:
+            return index
     for start in range(len(rows)):
         run = data[start : start + DATA_RUN]
         if not run[0] or sum(run) < len(run) - (len(run) == DATA_RUN):
@@ -247,10 +257,19 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
         below = lines[header_index + 1] if header_index + 1 < len(lines) else ""
         cells = loose_cells(below, char)
         units_index = header_index + 1 if len(cells) == width and _unit_like(cells) else None
-    rows = data_rows(lines, header_index, char, width)
+
+    def trimmed(row: int) -> tuple[str, ...]:
+        return tuple(cell.strip() for cell in loose_cells(lines[row], char))
+
+    find = trimmed(header_index)
+    matches = [row for row in range(len(lines)) if trimmed(row) == find]
+    parts = sections(matches, len(lines), trimmed, units_index is not None)
+    if parts:
+        header_index = parts[0].header
+    rows = data_rows(lines, header_index, char, width, parts[0].end if parts else None)
     header = tuple(cell.strip() for cell in next(rows)[1] or ())
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
     body = tuple((index, cells) for index, cells in rows if cells is not None)
-    return Sheet(container, header_index, header, units, body)
+    return Sheet(container, header_index, header, units, body, sections=parts)

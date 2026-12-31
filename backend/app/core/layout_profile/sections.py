@@ -1,0 +1,145 @@
+"""Repeated one-row headers, optionally preceded by a vessel or sample name."""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from app.core.layout_profile.blocks import MARKER_CHARS, MAX_BLOCKS
+from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.proposal import Cell, Option, Question
+from app.core.layout_profile.refusal import (
+    LAYOUT_BLOCK_ABSENT,
+    LAYOUT_BLOCK_REPEATED,
+    LAYOUT_BLOCK_UNDECLARED,
+    LayoutRefusal,
+    echo,
+    repeated_header,
+)
+from app.core.numeric_cells import CellReading, read_cell
+
+
+@dataclass(frozen=True)
+class Section:
+    header: int
+    end: int
+    title: str | None
+    count: int
+
+    @property
+    def label(self) -> str:
+        return self.title or f"Row {self.header + 1}"
+
+
+def sections(
+    headers: Sequence[int], height: int, cells: Callable[[int], Sequence[str]], units: bool
+) -> tuple[Section, ...]:
+    if len(headers) < 2:
+        return ()
+    if len(headers) > MAX_BLOCKS:
+        raise repeated_header(headers)
+    titles: dict[int, str] = {}
+    for row in headers:
+        if not row:
+            continue
+        above = cells(row - 1)
+        if not above or not above[0] or any(above[1:]):
+            continue
+        if read_cell(above[0])[0] is not CellReading.FINITE:
+            titles[row] = above[0]
+    found = []
+    seen: set[str] = set()
+    for i, row in enumerate(headers):
+        end = height
+        if i + 1 < len(headers):
+            following = headers[i + 1]
+            end = following - int(following in titles)
+        count = sum(any(cells(n)) for n in range(row + 1 + units, end))
+        part = Section(row, end, titles.get(row), count)
+        if not count or len(part.label) > MARKER_CHARS:
+            raise repeated_header(headers)
+        if part.label in seen:
+            raise LayoutRefusal(
+                LAYOUT_BLOCK_REPEATED,
+                f"Row {row} repeats the title {echo(part.label)!r}. Use distinct titles.",
+                {
+                    "marker": echo(part.label),
+                    "rows": [r for r, t in titles.items() if t == part.label],
+                    "row": row,
+                },
+            )
+        seen.add(part.label)
+        found.append(part)
+    return tuple(found)
+
+
+def section_question(parts: tuple[Section, ...], units: bool) -> Question:
+    markers = [part.label for part in parts]
+    sets = {
+        "blocks": {"source": "headers", "read": [{"marker": label} for label in markers]},
+        "series": {"select": markers[0]},
+    }
+    options = [Option("separate", f"Separate tables · preview {markers[0]}", sets)]
+    if not units and all(part.title is None for part in parts):
+        options.append(Option("join", "One run with repeated headers", {"header.repeat": True}))
+    evidence = tuple(
+        Cell(part.header + 1, 0, f"{part.label} · rows {part.header + 1}–{part.end}")
+        for part in parts[:10]
+    )
+    return Question("", "series", (), tuple(options), evidence)
+
+
+@dataclass(frozen=True)
+class SectionRead:
+    start: int
+    end: int
+    series: tuple[tuple[str, int, int], ...]
+    repeated: frozenset[int]
+
+    def accounting(self, height: int, header: Sequence[str]) -> dict[str, object]:
+        if self.repeated:
+            numbers = sorted(row + 1 for row in self.repeated)
+            return {
+                "unread_row_numbers": numbers,
+                "rows_unread": len(numbers),
+                "unread_sample": [
+                    {"row": row, "cells": [echo(cell) for cell in header]} for row in numbers[:5]
+                ],
+            }
+        return {"rows_outside_block": height - (self.end - self.start), "preamble_rows": 0}
+
+
+def read_sections(
+    profile: LayoutProfile,
+    headers: Sequence[int],
+    height: int,
+    cells: Callable[[int], Sequence[str]],
+) -> SectionRead:
+    parts = sections(headers, height, cells, profile.units == "row_below_header")
+    if profile.header.repeat:
+        if not parts or any(part.title is not None for part in parts):
+            raise LayoutRefusal(
+                LAYOUT_BLOCK_ABSENT,
+                "Check the repeated headers and table titles.",
+                {"marker": "repeated header"},
+            )
+        return SectionRead(headers[0], height, (), frozenset(headers[1:]))
+    assert profile.blocks is not None
+    expected = profile.blocks.markers()
+    for part in parts:
+        if part.label not in expected:
+            raise LayoutRefusal(
+                LAYOUT_BLOCK_UNDECLARED,
+                f"Check the title above row {part.header + 1}.",
+                {"row": part.header + 1, "value": echo(part.label)},
+            )
+    missing = sorted(expected - {part.label for part in parts})
+    if missing:
+        raise LayoutRefusal(
+            LAYOUT_BLOCK_ABSENT,
+            f"Missing table {echo(missing[0])!r}. Check the headers.",
+            {"marker": echo(missing[0])},
+        )
+    block = profile.read_block()
+    assert block is not None
+    chosen = next(part for part in parts if part.label == block.label)
+    series = tuple((part.label, part.header, part.count) for part in parts)
+    return SectionRead(chosen.header, chosen.end, series, frozenset())

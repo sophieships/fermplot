@@ -38,6 +38,13 @@ function OptionHint({
   );
 }
 
+function reviewHeading(question: LayoutQuestion) {
+  const fields = question.options[0]?.sets;
+  if (asRecord(fields?.unread_rows)?.reading) return 'Which records hold measurements?';
+  if (asRecord(fields?.blocks)?.source === 'headers') return 'What do the repeated headers mean?';
+  return questionHeading(question.kind);
+}
+
 export function LayoutReviewQuestion({
   question,
   header,
@@ -51,9 +58,7 @@ export function LayoutReviewQuestion({
   onAnswer: (key: string, optionId: string) => void;
   spanOf: (column: number) => ElapsedSpan | null;
 }) {
-  const heading = asRecord(question.options[0]?.sets.unread_rows)?.reading
-    ? 'Which records hold measurements?'
-    : questionHeading(question.kind);
+  const heading = reviewHeading(question);
   const slots = answerSlots(question);
   return (heading === undefined && slots.length === 0 ? [null] : slots).map((column) => {
     const key = answerKey(question, column);

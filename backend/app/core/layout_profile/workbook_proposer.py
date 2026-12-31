@@ -19,6 +19,7 @@ from app.core.layout_profile.refusal import (
     LayoutRefusal,
     echo,
 )
+from app.core.layout_profile.sections import sections
 from app.core.layout_profile.sniff import Sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
 from app.core.layout_profile.workbook_cells import raw_text, shown
@@ -182,7 +183,28 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
+    repeats = ()
+    if candidate.header_rows == 1:
+
+        def trimmed(row: int) -> tuple[str, ...]:
+            return tuple(
+                shown(cells.value(row, c)).strip()
+                for c in range(candidate.left, candidate.right + 1)
+            )
+
+        matches = [
+            row
+            for row in range(cells.height)
+            if shown(cells.value(row, candidate.left)).strip() == candidate.header[0]
+            and trimmed(row) == candidate.header
+        ]
+        repeats = sections(matches, cells.height, trimmed, candidate.units)
+        if repeats:
+            candidate = cells.chosen(repeats[0].header)
     table = _read(cells, chosen.name, candidate, parts.facts)
+    if repeats:
+        body = tuple((row, values) for row, values in table.rows if row < repeats[0].end)
+        table = replace(table, rows=body, sections=repeats, trailing=())
     return candidate, table, list(table.groups or ())
 
 
@@ -271,7 +293,7 @@ def propose_workbook(
     chosen = _sheet(survey, sheet, header_row)
     candidate, table, groups = _drafted(data, chosen, header_row)
     proposal = _group_units(groups, candidate, propose_sheet(table))
-    if header_row is None:
+    if header_row is None and not table.sections:
         others = _others(survey, chosen, candidate, sheet is not None)
         if others:
             options = [_option(1, chosen.name, candidate, drafted=True)]
