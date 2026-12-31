@@ -220,6 +220,19 @@ def test_a_censored_assay_does_not_supply_its_reporting_limit_as_a_value():
     assert (result.accounting.included, result.accounting.missing_value) == (1, 1)
 
 
+@pytest.mark.reference
+@pytest.mark.parametrize("direction", ["left", "right"])
+def test_event_match_does_not_step_over_a_censored_harvest(direction):
+    spec = _event_spec("prior", 4)
+    earlier = _obs("earlier", 8.2, 0)
+    at_harvest = replace(_obs("harvest", 0.1, 4), censoring=direction)
+    result = evaluate(spec, _at_event(4, earlier, at_harvest))
+    assert (result.value, result.reason) == (None, "result_censored")
+    assert (result.censoring, result.reporting_limit) == (direction, 0.1)
+    absent = evaluate(spec, _at_event(4, earlier, _obs("absent", None, 4)))
+    assert (absent.value, absent.distance_hours) == (8.2, 4)
+
+
 def test_untimed_observations_cannot_enter_a_time_window():
     observations = [_obs("timed", 5.0, 2.0), _obs("assay", 50.0)]
 

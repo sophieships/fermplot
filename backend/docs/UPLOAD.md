@@ -126,6 +126,10 @@ The preview and confirmation routes are documented in OpenAPI under
   The preview lists K and R rows as unread with their original row numbers. Only these
   declared types may differ in width. Check the named row if another type occurs or
   an M row differs from the header width.
+  For identical headers down a sheet, choose separate tables or confirm one continuous
+  run when no titles or separate units rows intervene. A title in the first cell just
+  above a header names that series. Untitled tables use their header row numbers.
+  Check the proposed ranges, preview the first series, then assign series to runs.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

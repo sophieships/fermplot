@@ -69,6 +69,24 @@ def test_starter_catalogue_plots_and_calculates_on_first_upload(
     assert _last(client, headers, run_id) == 0.9
     assert client.get("/api/catalogue-status", headers=headers).json()["pilot_plan"] == "current"
 
+    job = ingest(
+        client,
+        headers["Authorization"],
+        "extra.csv",
+        "Time (h),Fluorimeter 2 (RFU),Agitation\n0,47,300\n1,52,310\n",
+        run_id,
+    )
+    assert job["status"] == "completed", job
+    assert {
+        series["display_only_reason"]
+        for series in _data(client, headers, run_id)["reported_variables"]
+    } == {"mapping_unconfirmed", "reported_unit_missing"}
+    inputs = client.get(f"/api/runs/{run_id}/quantities/inputs", headers=headers)
+    assert inputs.status_code == 200, inputs.text
+    assert {series["metric_id"] for series in inputs.json()["series"]} == {
+        series["descriptor"]["metric_id"] for series in data["variables"]
+    }
+
 
 def test_reported_readings_keep_their_units_and_stay_out_of_summary(
     requires_postgres, monkeypatch, tmp_path, client

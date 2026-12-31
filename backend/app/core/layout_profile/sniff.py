@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import codecs
-import re
 from collections import Counter, deque
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import CancelledError
@@ -27,12 +26,12 @@ from app.core.layout_profile.grammar import (
     UnreadRows,
     WorkbookContainer,
 )
-from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.refusal import (
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
+from app.core.layout_profile.sections import Section, looks_valued, named_header, sections
 from app.core.layout_profile.units import marks_units_row
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -41,11 +40,6 @@ DRAFT_ROWS = 2_000
 DATA_RUN = 4
 DATA_SHARE = 3
 UNIT_TOKEN_CHARS = 24
-TIMEISH = re.compile(
-    r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}(?:[ T]+\d{1,2}:\d{2}\S*(?: ?[AaPp][Mm])?)?"
-    r"|\d+:\d{2}(?::\d{2})?(?:\.\d+)?",
-    re.ASCII,
-)
 
 
 @dataclass(frozen=True)
@@ -95,6 +89,7 @@ class Sheet:
     packed: PackedRows | None = None
     records: UnreadRows | None = None
     omitted: tuple[tuple[int, str], ...] = ()
+    sections: tuple[Section, ...] = ()
 
     def all_rows(self) -> Iterator[tuple[int, list[str]]]:
         return iter(self.rows if self.packed is None else self.packed)
@@ -110,12 +105,6 @@ class Sheet:
 
 def _not_tabular(message: str, reason: str) -> LayoutRefusal:
     return LayoutRefusal(LAYOUT_NOT_TABULAR, message, {"reason": reason})
-
-
-def looks_valued(text: str) -> bool:
-    """Return whether a cell reads as a number under either decimal, or looks like a time."""
-    token = text.strip()
-    return TIMEISH.fullmatch(token) is not None or any(number_formats(token))
 
 
 def _decoded(data: bytes) -> tuple[Encoding, str]:
@@ -164,6 +153,21 @@ def _header(lines: list[str], char: str, width: int, stop: Event | None) -> int:
                 fits = len(cells) == width
                 yield index, fits, fits and _data_like(cells)
 
+    headers: dict[tuple[str, ...], int] = {}
+    for index, fits, data in candidates():
+        if not fits or data:
+            continue
+        names = tuple(c.strip() for c in loose_cells(lines[index], char))
+        if names in headers:
+            return headers[names]
+        if named_header(names) and index + 1 < len(lines):
+            below = loose_cells(lines[index + 1], char)
+            if (
+                len(below) == width
+                and _data_like(below)
+                and all(h or not v.strip() for h, v in zip(names, below, strict=True))
+            ):
+                headers[names] = index
     rows = candidates()
     run = deque(islice(rows, DATA_RUN))
     previous = None
@@ -289,7 +293,16 @@ def read_sheet(
         below = lines[header_index + 1] if header_index + 1 < len(lines) else ""
         cells = loose_cells(below, char)
         units_index = header_index + 1 if len(cells) == width and _unit_like(cells) else None
-    rows = data_rows(lines, header_index, char, width)
+
+    def trimmed(row: int) -> tuple[str, ...]:
+        return tuple(cell.strip() for cell in loose_cells(lines[row], char))
+
+    find = trimmed(header_index)
+    matches = [row for row in range(len(lines)) if trimmed(row) == find]
+    parts = sections(matches, len(lines), trimmed, units_index is not None)
+    if parts:
+        header_index = parts[0].header
+    rows = data_rows(lines, header_index, char, width, parts[0].end if parts else None)
     header = tuple(cell.strip() for cell in next(rows)[1] or ())
     if records is not None:
         rows = data_rows(lines, header_index + 1, char, width, records=records)
@@ -328,6 +341,7 @@ def read_sheet(
         header,
         units,
         tuple(body),
+        sections=parts,
         time_axis=axis,
         labview=labview,
         packed=packed,

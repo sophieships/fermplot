@@ -9,16 +9,16 @@ from threading import Event
 from typing import Literal
 
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.sections import looks_valued
 from app.core.layout_profile.sniff import (
     DATA_RUN,
     DATA_SHARE,
     UNIT_TOKEN_CHARS,
-    looks_valued,
 )
 from app.core.layout_profile.time_typing import type_time
 from app.core.layout_profile.units import marks_units_row
-from app.core.layout_profile.workbook import combine
 from app.core.layout_profile.workbook_cells import shown
+from app.core.layout_profile.workbook_headers import combine
 from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
 from app.core.layout_profile.xlsx_parts import SheetKind
 
@@ -205,6 +205,12 @@ class SheetCells:
             run = data[:DATA_RUN]
             like = [self._data_like(row, self.filled(row)) for row in run]
             short = ended and len(data) < DATA_RUN
+            if short and rows == 1 and data:
+                next_header = next(
+                    (n for n in range(data[-1] + 1, self.height) if self.filled(n)), None
+                )
+                if next_header is not None and self.grid.rows[next_header] == self.grid.rows[top]:
+                    short = False
             if not run or not like[0] or sum(like) < len(run) - (len(run) == DATA_RUN) or short:
                 return None
         header = tuple(shown(self.value(names, column)) for column in range(left, right + 1))
