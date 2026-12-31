@@ -14,9 +14,7 @@ from app.core.layout_profile.workbook_cells import cell_text
 from app.core.layout_profile.workbook_survey import survey_workbook
 
 
-def _worksheets(
-    data: bytes, profile: LayoutProfile, stop: Event | None
-) -> list[tuple[str, int]]:
+def _worksheets(data: bytes, profile: LayoutProfile, stop: Event | None) -> list[tuple[str, int]]:
     assert profile.blocks is not None and isinstance(profile.container, WorkbookContainer)
     survey = survey_workbook(data, stop=stop)
     reference = survey.sheet(profile.container.sheet)
