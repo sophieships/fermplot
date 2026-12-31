@@ -1,5 +1,5 @@
-import { skipToken, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
@@ -7,10 +7,13 @@ import { Label } from '@/components/ui/label';
 import { useUnitCatalogue } from '@/hooks/use-unit-symbols';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { type SpecifiedSchemaUpload, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { writeSessionJson } from '@/lib/storage';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { reviewSlot, type SavedSchema, trackReview } from '../hooks/source-review';
 import { useStagedFile } from '../hooks/use-staged-file';
 import { boundRefusal, CommandError, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
+import { SourceReviewProgress } from './source-review-progress';
 import { SELECT_CLASS } from './upload-read-options';
 
 function HeaderExample() {
@@ -47,7 +50,7 @@ export function SpecifiedSchemaReview({
   resetConflict,
   onUpload,
 }: {
-  file: File;
+  file: File | SavedSchema;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
@@ -55,19 +58,39 @@ export function SpecifiedSchemaReview({
   onUpload: (stagedId: string, options: SpecifiedSchemaUpload) => void;
 }) {
   const { scopeKey } = useCurrentUser();
-  const stage = useStagedFile(file, blockedReason === null);
-  const { stagedId } = stage;
-  const [worksheet, setWorksheet] = useState<{ name: string; choices: string[] } | null>(null);
+  const client = useQueryClient();
+  const saved = 'stagedId' in file ? file : null;
+  const stage = useStagedFile('stagedId' in file ? null : file, blockedReason === null);
+  const stagedId = saved?.stagedId ?? stage.stagedId;
+  const [worksheet, setWorksheet] = useState<{ name: string; choices: string[] } | null>(
+    saved?.worksheet ?? null
+  );
   const [showFormat, setShowFormat] = useState(false);
-  const [corrections, setCorrections] = useState<Record<string, string>>({});
+  const [corrections, setCorrections] = useState<Record<string, string>>(saved?.corrections ?? {});
+  useEffect(() => {
+    if (stagedId && timezone)
+      writeSessionJson(reviewSlot(scopeKey), {
+        name: file.name,
+        stagedId,
+        timezone,
+        worksheet,
+        corrections,
+      });
+  }, [scopeKey, file.name, stagedId, timezone, worksheet, corrections]);
   const sheet = worksheet?.name ?? null;
   const request = { sheet, timezone, corrections };
+  const key = ['source-file-specified-schema', scopeKey, stagedId, request];
+  const read = (id: string, signal?: AbortSignal, offset?: number) =>
+    sourceFilesAPI.specifiedSchema(
+      id,
+      { ...request, omission_offset: offset },
+      { signal },
+      trackReview(client, scopeKey, id, offset ? [...key, offset] : key)
+    );
   const review = useQuery({
-    queryKey: ['source-file-specified-schema', scopeKey, stagedId, request],
+    queryKey: key,
     queryFn:
-      stagedId && timezone && !blockedReason
-        ? ({ signal }) => sourceFilesAPI.specifiedSchema(stagedId, request, { signal })
-        : skipToken,
+      stagedId && timezone && !blockedReason ? ({ signal }) => read(stagedId, signal) : skipToken,
     staleTime: 0,
     retry: false,
   });
@@ -92,6 +115,7 @@ export function SpecifiedSchemaReview({
       <h3 id="schema-heading" className="text-lg font-medium">
         Review time series
       </h3>
+      {stagedId && <SourceReviewProgress id={stagedId} />}
       <details className="text-sm" onToggle={(event) => setShowFormat(event.currentTarget.open)}>
         <summary className="cursor-pointer font-medium">Header format</summary>
         <p className="mt-1 text-muted-foreground">
@@ -130,11 +154,6 @@ export function SpecifiedSchemaReview({
             ))}
           </select>
         </div>
-      )}
-      {(stage.busy || review.isFetching) && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Reading the file…
-        </p>
       )}
       {bound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={bound} />
@@ -200,12 +219,7 @@ export function SpecifiedSchemaReview({
           preview={preview}
           loadOmissions={async (offset) =>
             stagedId
-              ? (
-                  await sourceFilesAPI.specifiedSchema(stagedId, {
-                    ...request,
-                    omission_offset: offset,
-                  })
-                ).preview?.accounting?.omissions
+              ? (await read(stagedId, undefined, offset)).preview?.accounting?.omissions
               : undefined
           }
           zone={timezone}
