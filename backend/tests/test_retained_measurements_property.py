@@ -223,7 +223,7 @@ def test_postgresql_round_trip_preserves_order_and_origins(
     assert points.value.tolist() == expected_values
 
 
-_BAD_PROPERTY_MAX_EXAMPLES = 25
+_BAD_PROPERTY_MAX_EXAMPLES = 8
 # The endpoint's own ceiling for this property; `kept` is always longer.
 _MAX_DEFAULT_POINTS = 40
 

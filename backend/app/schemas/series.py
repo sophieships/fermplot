@@ -168,7 +168,7 @@ class AcquisitionRead(ResponseModel):
     id: UUID
     run_id: UUID
     source_kind: Literal["timeseries", "assay"]
-    identity_status: Literal["recorded", "legacy_proven"]
+    identity_status: Literal["recorded"]
     native_origin: NativeOrigin
     instrument_label: str | None = None
     channel_label: str | None = None

@@ -134,8 +134,8 @@ def test_five_concurrent_small_attempts_fit_one_workspace_allowance(scalar_fixtu
         assert db.get_one(ScientificStorageBudget, DEVELOPMENT_SANDBOX_ID).reserved_bytes == 0
 
 
-def _run(fixture, limit_bytes=8 * 1024**2):
-    _admit(fixture)
+def _run(fixture, limit_bytes=8 * 1024**2, *, manual=False):
+    _admit(fixture, manual=manual)
     claim = claim_response(fixture.engine)
     refused = run_claimed(
         claim,
@@ -155,9 +155,12 @@ def _run(fixture, limit_bytes=8 * 1024**2):
     return refused, reservation, stored
 
 
-def test_an_attempt_whose_chunks_exceed_the_limit_is_refused_as_before(history_fixture):
-    refused, reservation, _stored = _run(history_fixture, limit_bytes=512)
+def test_an_attempt_over_its_limit_or_with_a_limit_above_two_gib_is_refused(history_fixture):
+    refused, reservation, stored = _run(history_fixture, limit_bytes=MAX_RETAINED_BYTES + 1)
+    assert refused.code == "internal_error"
+    assert (reservation, stored) == (None, 0)
 
+    refused, reservation, _stored = _run(history_fixture, limit_bytes=512, manual=True)
     assert (refused.code, refused.detail["refusal"]) == (
         "storage_refused",
         "retained_reservation_exhausted",
@@ -183,10 +186,3 @@ def test_an_estimate_one_byte_over_the_limit_reserves_the_limit_and_publishes(
     assert refused is None
     assert (reservation.state, reservation.byte_ceiling) == ("published", estimates[0] - 1)
     assert 0 < stored < reservation.byte_ceiling
-
-
-def test_a_limit_above_two_gib_fails_even_a_small_attempt_before_it_reserves(history_fixture):
-    refused, reservation, stored = _run(history_fixture, limit_bytes=MAX_RETAINED_BYTES + 1)
-
-    assert refused.code == "internal_error"
-    assert (reservation, stored) == (None, 0)

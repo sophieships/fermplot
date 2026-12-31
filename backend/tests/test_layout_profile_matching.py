@@ -1,16 +1,28 @@
 """A file's layout fingerprint, and the reviewed layouts it matches exactly or in part."""
 
+import json
+
 import pytest
 
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.fingerprint import fingerprint_layout
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.matching import Known, Matches, match
 from app.core.layout_profile.proposer import propose_sheet
 from app.core.layout_profile.sniff import read_sheet
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import survey_workbook
-from tests.layout_profile_fixtures import DAYS, HOURS, profile, value
+from app.services.profile_library import entry
+from app.services.source_profile_tables import requires_series_review
+from tests.layout_profile_fixtures import (
+    DAYS,
+    HOURS,
+    SAMPLE_CODE,
+    analyte,
+    labelled,
+    profile,
+    value,
+)
 from tests.workbook_fixtures import Sheet, one_sheet, sheet_profile, workbook
 
 UNITS_ROW = profile(
@@ -250,3 +262,48 @@ def test_a_two_row_header_split_at_another_row_matches_nothing_exactly() -> None
 
     assert [table.header for table in survey.sheets[0].candidates][0] == tuple(joined)
     assert found.exact == {}
+
+
+@pytest.mark.parametrize(
+    ("one", "two", "review"),
+    [
+        ("pH A", "pH B", False),
+        ("pH A01", "pH B", True),
+        ("pH A B", "pH B", True),
+        ("pH (A)", "pH (B)", True),
+        ("Left", "Right", True),
+    ],
+)
+def test_a_series_is_reused_only_when_each_header_names_its_label_alone(one, two, review) -> None:
+    layout = profile(["Time (h)", one, two], [HOURS, labelled("A"), labelled("B")], series="A")
+
+    assert requires_series_review(layout) is review
+
+
+def test_repeated_measurement_headers_need_their_own_assignments() -> None:
+    clocks = profile(["Time (h)", "pH", "Time (h)", "DO"], [HOURS, value(), HOURS, value(2)])
+    samples = profile(
+        ["Sample", "Time (h)", "Concentration", "Concentration"],
+        [SAMPLE_CODE, HOURS, analyte("glucose", "g/L"), analyte("lactate_conc", "g/L")],
+        target="samples",
+    )
+    block = profile(
+        ["Time (h)", "Temperature", "Note"],
+        [HOURS, value(), {"role": "unread", "reason": "other"}],
+        series="B",
+        blocks={"read": [{"marker": "B", "header": ["Time (h)", "pH", "pH"]}]},
+    )
+
+    assert not requires_series_review(clocks)
+    assert requires_series_review(samples)
+    assert requires_series_review(block)
+
+
+def test_only_the_checked_dasgip_layout_reuses_its_abbreviated_vessel_headers() -> None:
+    checked = entry("dasgip-53-columns").profile.layout
+    document = checked.model_dump(mode="json")
+    columns = document["columns"]
+    columns[2]["series"], columns[3]["series"] = "MUTs", "FLSCN8_AOX1"
+
+    assert not requires_series_review(checked)
+    assert requires_series_review(parse_profile(json.dumps(document)))

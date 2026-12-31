@@ -20,7 +20,7 @@ from tests.layout_profile_fixtures import (
     value,
 )
 from tests.pilot_fedbatch.forward import CASE, to_minute
-from tests.pilot_fedbatch.writer import CONTROLLER, OFFLINE, SAMPLED_VOLUME, sample_code
+from tests.pilot_fedbatch.writer import CONTROLLER, OFFLINE, sample_code
 from tests.unit_resolution_support import adopt_default_units, keyed
 from tests.upload_fixtures import _approved_revision, _promote, _stage, metric_rule
 
@@ -98,10 +98,9 @@ def prepare_catalog(engine):
 
 
 def controller_layout(variant: dict) -> dict:
-    headers = [*CONTROLLER, SAMPLED_VOLUME] if variant.get("add_sample_total") else CONTROLLER
     return document(
-        list(headers),
-        [timestamp(), SERIES_KEY, *(value() for _ in headers[2:])],
+        list(CONTROLLER),
+        [timestamp(), SERIES_KEY, *(value() for _ in CONTROLLER[2:])],
         delimiter="semicolon",
         decimal=",",
         missing=tuple(variant.get("profile_missing", ())),
@@ -138,8 +137,6 @@ def _completed(client, response):
 
 def upload_controller(client, run_id, path, variant):
     rules = {header: metric_rule(metric, unit) for header, (metric, unit) in CHANNELS.items()}
-    if variant.get("add_sample_total"):
-        rules[SAMPLED_VOLUME] = metric_rule("sampled_volume", "mL")
     staged = _stage(client, {}, content=path.read_bytes(), filename=path.name, media="text/csv")
     assert staged.status_code == 201, staged.text
     staged_id = staged.json()["result"]["id"]

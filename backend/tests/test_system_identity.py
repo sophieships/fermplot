@@ -181,54 +181,51 @@ def test_system_admits_and_publishes_in_two_workspaces(retained_study):
             assert published.plan_registration_id == registration
 
 
-@pytest.mark.parametrize("replay", [False, True])
-def test_workspace_runner_refuses_and_audits_other_operations(retained_study, http_request, replay):
+def test_workspace_runner_refuses_and_audits_other_operations(retained_study, http_request):
     actor = system_principal(DEVELOPMENT_SANDBOX_ID)
-    command = CommandRequest(
-        "run.update", "refused-run-update", {"run_id": str(retained_study.run_id)}, {}
-    )
-    with Session(retained_study.engine) as db:
-        db.execute(
-            update(Run).where(Run.id == retained_study.run_id).values(name="Uncommitted rename")
+    run_id = retained_study.run_id
+    command = CommandRequest("run.update", "refused-run-update", {"run_id": str(run_id)}, {})
+
+    def replay(db):
+        replay_command(db, actor=actor, minimum_role="scientist", capability=None, request=command)
+
+    def run(db):
+        run_scoped_command(
+            http_request(method="PATCH"),
+            db,
+            actor,
+            command,
+            handler=lambda _: pytest.fail("Refused command reached the handler"),
+            check_visibility=lambda: pytest.fail("Refused command checked visibility"),
+            minimum_role="scientist",
+            capability=None,
         )
-        if replay:
-            attempt = partial(
-                replay_command,
-                db,
-                actor=actor,
-                minimum_role="scientist",
-                capability=None,
-                request=command,
-            )
-        else:
-            attempt = partial(
-                run_scoped_command,
-                http_request(method="PATCH"),
-                db,
-                actor,
-                command,
-                handler=lambda _: pytest.fail("Refused command reached the handler"),
-                check_visibility=lambda: pytest.fail("Refused command checked visibility"),
-                minimum_role="scientist",
-                capability=None,
-            )
-        with pytest.raises(HTTPException) as refused:
-            attempt()
-    assert (refused.value.status_code, refused.value.detail) == (
-        403,
-        {"code": "system_scope_refused"},
-    )
-    with Session(retained_study.engine) as db:
-        assert db.get_one(Run, retained_study.run_id).name == "Retained run"
-        assert db.scalars(select(CommandReceipt).filter_by(principal_id=actor.id)).first() is None
-        audit = db.scalars(select(AuditLog).filter_by(principal_id=actor.id, action="refuse")).one()
-        assert (audit.workspace_id, audit.receipt_id, audit.target_type) == (
-            DEVELOPMENT_SANDBOX_ID,
-            None,
-            "system_command",
+
+    for audited, attempt in enumerate((run, replay), start=1):
+        with Session(retained_study.engine) as db:
+            db.execute(update(Run).where(Run.id == run_id).values(name="Uncommitted rename"))
+            with pytest.raises(HTTPException) as refused:
+                attempt(db)
+        assert (refused.value.status_code, refused.value.detail) == (
+            403,
+            {"code": "system_scope_refused"},
         )
-        assert audit.after_json["operation"] == "run.update"
-        assert audit.after_json["code"] == "system_scope_refused"
+        with Session(retained_study.engine) as db:
+            assert db.get_one(Run, run_id).name == "Retained run"
+            receipts = select(CommandReceipt).filter_by(principal_id=actor.id)
+            assert db.scalars(receipts).first() is None
+            audits = db.scalars(
+                select(AuditLog).filter_by(principal_id=actor.id, action="refuse")
+            ).all()
+        assert len(audits) == audited
+        for audit in audits:
+            assert (audit.workspace_id, audit.receipt_id, audit.target_type) == (
+                DEVELOPMENT_SANDBOX_ID,
+                None,
+                "system_command",
+            )
+            assert audit.after_json["operation"] == "run.update"
+            assert audit.after_json["code"] == "system_scope_refused"
 
 
 def test_database_confines_system_memberships_receipts_jobs_and_batches(retained_study):
@@ -297,31 +294,6 @@ def test_database_confines_system_memberships_receipts_jobs_and_batches(retained
             assert refused.value.orig.diag.constraint_name == constraint
 
 
-def test_platform_runner_refuses_the_system_identity(responses):
-    _, engine, _, _ = responses
-    with Session(engine) as db, pytest.raises(HTTPException) as refused:
-        run_global_command(
-            db,
-            actor=system_principal(DEVELOPMENT_SANDBOX_ID),
-            audit_operation="unit.update",
-            handler=lambda _: pytest.fail("System reached the platform handler"),
-            serializer=lambda: pytest.fail("System reached the platform serializer"),
-        )
-    assert (refused.value.status_code, refused.value.detail) == (
-        403,
-        {"code": "system_scope_refused"},
-    )
-    with Session(engine) as db:
-        audit = db.scalars(
-            select(AuditLog).filter_by(
-                principal_id=SYSTEM_PRINCIPAL_ID,
-                action="refuse",
-                target_type="system_command",
-            )
-        ).one()
-        assert audit.after_json["operation"] == "unit.update"
-
-
 def test_workspace_authority_and_role_checks_refuse_system_principal(responses):
     _, engine, _, _ = responses
     actor = system_principal(DEVELOPMENT_SANDBOX_ID)
@@ -338,46 +310,55 @@ def test_workspace_authority_and_role_checks_refuse_system_principal(responses):
             )
 
 
-@pytest.mark.parametrize("busy_writes", [1, 2])
-def test_refusal_survives_a_busy_audit_write(responses, monkeypatch, caplog, busy_writes):
+def test_platform_runner_refuses_the_system_identity_even_when_its_audit_is_busy(
+    responses, monkeypatch, caplog
+):
     _, engine, _, _ = responses
     stage = system_command_audit.stage_required_audit
-    remaining = busy_writes
+    busy_writes = 0
 
     def stage_after_contention(*args, **kwargs):
-        nonlocal remaining
-        if remaining:
-            remaining -= 1
+        nonlocal busy_writes
+        if busy_writes:
+            busy_writes -= 1
             raise CommandBusyError()
         return stage(*args, **kwargs)
 
-    monkeypatch.setattr(system_command_audit, "stage_required_audit", stage_after_contention)
-    with Session(engine) as db, pytest.raises(HTTPException) as refused:
-        run_global_command(
-            db,
-            actor=system_principal(DEVELOPMENT_SANDBOX_ID),
-            audit_operation="unit.update",
-            handler=lambda _: pytest.fail("System reached the platform handler"),
+    def refuse() -> HTTPException:
+        with Session(engine) as db, pytest.raises(HTTPException) as refused:
+            run_global_command(
+                db,
+                actor=system_principal(DEVELOPMENT_SANDBOX_ID),
+                audit_operation="unit.update",
+                handler=lambda _: pytest.fail("System reached the platform handler"),
+                serializer=lambda: pytest.fail("System reached the platform serializer"),
+            )
+        assert (refused.value.status_code, refused.value.detail) == (
+            403,
+            {"code": "system_scope_refused"},
         )
-    assert (refused.value.status_code, refused.value.detail) == (
-        403,
-        {"code": "system_scope_refused"},
-    )
-    with Session(engine) as db:
-        rows = db.scalars(
-            select(AuditLog).filter_by(
-                principal_id=SYSTEM_PRINCIPAL_ID,
-                action="refuse",
+        return refused.value
+
+    def audited() -> list[str]:
+        with Session(engine) as db:
+            rows = db.scalars(
+                select(AuditLog).filter_by(
+                    principal_id=SYSTEM_PRINCIPAL_ID, action="refuse", target_type="system_command"
+                )
             )
-        ).all()
-        if busy_writes == 1:
-            assert [row.after_json["operation"] for row in rows] == ["unit.update"]
-        else:
-            assert rows == []
-            assert refused.value.__cause__ is None
-            assert refused.value.__context__ is None
-            assert (
-                "Refusal audit failed for unit.update (CommandBusyError)."
-                in refused.value.__notes__
-            )
-            assert "Failed to audit refused system command unit.update" in caplog.text
+            return [(row.after_json or {})["operation"] for row in rows]
+
+    monkeypatch.setattr(system_command_audit, "stage_required_audit", stage_after_contention)
+    busy_writes = 2
+    unaudited = refuse()
+    assert audited() == []
+    assert unaudited.__cause__ is None
+    assert unaudited.__context__ is None
+    assert "Refusal audit failed for unit.update (CommandBusyError)." in unaudited.__notes__
+    assert "Failed to audit refused system command unit.update" in caplog.text
+
+    busy_writes = 1
+    refuse()
+    assert audited() == ["unit.update"]
+    refuse()
+    assert audited() == ["unit.update", "unit.update"]

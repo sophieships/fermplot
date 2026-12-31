@@ -94,22 +94,7 @@ def test_revocation_revokes_once_and_writes_one_audit_row(delegated):
         (str(row.id), row.idempotency_key, row.status_code, str(row.result_id)) for row in receipts
     ] == [(first.headers["Command-Receipt-ID"], token_id, 200, token_id)]
     assert second.headers["Command-Receipt-ID"] == first.headers["Command-Receipt-ID"]
-
-
-def test_revocation_is_idempotent_and_immediately_denies_the_credential(delegated):
-    client, _ = delegated
-    secret, payload = _mint(client)
-    token_id = payload["credential"]["id"]
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
-
-    first = _revoke(client, token_id)
-    second = _revoke(client, token_id)
     after = client.get("/api/runs", headers=_bearer(secret))
-
-    assert first.status_code == 200
-    assert first.json()["status"] == "revoked"
-    assert second.status_code == 200
-    assert second.json()["revoked_at"] == first.json()["revoked_at"]
     assert after.status_code == 401
     assert after.json()["detail"] == {"code": "invalid_token"}
 
@@ -134,19 +119,10 @@ def test_a_hidden_or_unknown_credential_is_not_found_and_unwritten(delegated):
         )
     assert audited is None
     assert _receipts(engine) == []
-
-
-def test_a_malformed_token_id_is_refused_privately(delegated):
-    client, _ = delegated
-
-    refused = _revoke(client, "not-a-uuid")
-
-    assert refused.status_code == 422
-    assert refused.json()["detail"] == {
-        "code": "invalid_credential_request",
-        "message": "Check the request fields and try again.",
-    }
-    assert refused.headers["Cache-Control"] == "private, no-store"
+    malformed = _revoke(client, "not-a-uuid")
+    assert malformed.status_code == 422
+    assert malformed.json()["detail"]["code"] == "invalid_credential_request"
+    assert malformed.headers["Cache-Control"] == "private, no-store"
 
 
 def test_a_persona_without_a_session_may_not_revoke(delegated, monkeypatch):
@@ -206,30 +182,28 @@ def test_revocation_projection_failure_rolls_back(delegated, monkeypatch):
     assert _revoke(client, token_id).status_code == 200
 
 
-@pytest.mark.parametrize(
-    ("lock_ms", "budget_ms"), [("150", "1000"), ("5000", "400")], ids=["lock", "budget"]
-)
 def test_revocation_audit_contention_rolls_back_and_is_retryable(
-    delegated, guarded_database, monkeypatch, lock_ms, budget_ms
+    delegated, guarded_database, monkeypatch
 ):
     client, engine = delegated
     secret, payload = _mint(client)
     token_id = payload["credential"]["id"]
     owner = create_engine(guarded_database.migration_database_url)
     try:
-        with monkeypatch.context() as budget, owner.connect() as blocker:
-            budget.setenv("COMMAND_LOCK_TIMEOUT_MS", lock_ms)
-            budget.setenv("COMMAND_STATEMENT_TIMEOUT_MS", budget_ms)
-            blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
-            busy = _revoke(client, token_id)
-            blocker.rollback()
+        for lock_ms, budget_ms in (("150", "1000"), ("5000", "400")):
+            with monkeypatch.context() as budget, owner.connect() as blocker:
+                budget.setenv("COMMAND_LOCK_TIMEOUT_MS", lock_ms)
+                budget.setenv("COMMAND_STATEMENT_TIMEOUT_MS", budget_ms)
+                blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
+                busy = _revoke(client, token_id)
+                blocker.rollback()
+            assert busy.status_code == 409, busy.text
+            assert busy.json()["detail"] == {"code": "command_busy"}
+            assert busy.headers["Retry-After"] == "1"
+            _unrevoked(client, engine, secret, token_id)
     finally:
         owner.dispose()
 
-    assert busy.status_code == 409, busy.text
-    assert busy.json()["detail"] == {"code": "command_busy"}
-    assert busy.headers["Retry-After"] == "1"
-    _unrevoked(client, engine, secret, token_id)
     retry = _revoke(client, token_id)
     assert retry.status_code == 200, retry.text
     assert len(_revocations(engine, token_id)) == 1

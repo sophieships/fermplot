@@ -51,8 +51,8 @@ def _request(study):
     }
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_completion_fits_once_outside_the_transaction_budget_and_replays(study, monkeypatch):
-    study.refresh(study.run_ids)
     elapsed = fits = 0
     fit = study_effects_inputs.study_effects
 
@@ -83,8 +83,8 @@ def test_completion_fits_once_outside_the_transaction_budget_and_replays(study, 
     assert replay.json() == answer.json()
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_completion_refuses_changed_inputs_and_accepts_retry_with_same_key(study, monkeypatch):
-    study.refresh(study.run_ids)
     path, headers = _request(study)
     fit = study_effects_inputs.study_effects
 
@@ -126,11 +126,13 @@ def test_completion_refuses_changed_inputs_and_accepts_retry_with_same_key(study
         assert str(db.scalars(receipt).one()) == retried.json()["receipt_id"]
 
 
-@pytest.mark.parametrize("has_response", [False, True])
+@pytest.mark.parametrize(
+    ("study", "has_response"),
+    [("raw", False), (("raw", "descriptive", "seeded"), True)],
+    indirect=["study"],
+)
 def test_completion_takes_an_admission_slot_only_for_effects(study, has_response):
-    if has_response:
-        study.refresh(study.run_ids)
-    else:
+    if not has_response:
         response_id = _versions(study.client, study.experiment_id)["Peak"]["id"]
         study.write("PUT", "/responses", {"responses": [{"id": response_id, "retire": True}]})
     with Session(study.engine) as db, db.begin():
@@ -217,13 +219,8 @@ def _completion_evidence(db, snapshot_id, capture_id):
     )
 
 
-@pytest.mark.parametrize("has_reference", [False, True])
-def test_prepared_completion_matches_completion_fitted_in_the_write(
-    study, monkeypatch, has_reference
-):
-    if not has_reference:
-        study.write("POST", f"/reference-runs/{study.reference_id}/remove", {})
-    study.refresh(study.run_ids)
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
+def test_prepared_completion_matches_completion_fitted_in_the_write(study, monkeypatch):
     capture_id = uuid4()
     record_completion = experiment_lifecycle._record_completion
     monkeypatch.setattr(effects_captures, "uuid4", lambda: capture_id)

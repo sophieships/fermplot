@@ -90,7 +90,6 @@ RunComparisonWarningCode = Literal[
     "missing_anchor",
     "missing_phase",
     "unsafe_conversion",
-    "legacy_metric_identity",
     "series_downsampled",
     "missing_absolute_timestamps",
     "metadata_incomplete",

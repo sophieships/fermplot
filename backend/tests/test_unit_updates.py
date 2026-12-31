@@ -61,76 +61,76 @@ def test_update_unit_sets_ratio_base_and_returns_chain(admin):
     assert after.epoch == before.epoch + 1
 
 
-@pytest.mark.parametrize(
-    "base,links,cross_type,status,code",
-    [
-        ("edited", {}, False, 422, "unit_base_is_self"),
-        ("base", {}, True, 422, "unit_type_mismatch"),
-        ("base", {"base": "edited"}, False, 422, "unit_base_cycle"),
-        ("base", {"base": "tail", "tail": "base"}, False, 422, "unit_base_chain_cycle"),
-        ("missing", {}, False, 404, "base_unit_not_found"),
-    ],
-    ids=["self", "cross-type", "indirect-cycle", "existing-cycle", "missing-base"],
-)
-def test_update_unit_rejects_invalid_base_chains(admin, base, links, cross_type, status, code):
-    ids = {
-        "edited": create_unit("e-edit", unit_type="edit_other" if cross_type else "edit_test"),
-        "base": create_unit("e-base"),
-        "tail": create_unit("e-tail"),
-        "missing": uuid4(),
-    }
-    for child, parent in links.items():
-        set_base(ids[child], ids[parent])
-    before = unit_state(ids["edited"])
-
-    response = admin.put(
-        f"/api/units/{ids['edited']}",
-        json={"conversion_factor": 1.0, "base_unit_id": str(ids[base])},
-    )
-
-    assert response.status_code == status, response.text
-    assert response.json()["detail"]["code"] == code
-    assert unit_state(ids["edited"]) == before
-    assert before.audit_rows == 0
+INVALID_BASES = [
+    ("edited", {}, False, 422, "unit_base_is_self"),
+    ("base", {}, True, 422, "unit_type_mismatch"),
+    ("base", {"base": "edited"}, False, 422, "unit_base_cycle"),
+    ("base", {"base": "tail", "tail": "base"}, False, 422, "unit_base_chain_cycle"),
+    ("missing", {}, False, 404, "base_unit_not_found"),
+]
 
 
-@pytest.mark.parametrize("factor", [0, "0/5", -1, "-5/9"])
-@pytest.mark.parametrize("existing", [None, Fraction(1, 1000)], ids=["new", "edited"])
-def test_update_unit_refuses_a_factor_that_is_not_positive(admin, factor, existing):
-    root = create_unit("e-positive-root")
-    unit = create_unit("e-positive", base=root if existing else None, factor=existing)
-    before = unit_state(unit)
-    body = {"conversion_factor": factor}
-    if existing is None:
-        body["base_unit_id"] = str(root)
-
-    response = admin.put(f"/api/units/{unit}", json=body)
-
-    assert response.status_code == 422, response.text
-    assert response.json() == {
-        "detail": {"code": "conversion_factor_not_positive", "field": "conversion_factor"}
-    }
-    assert unit_state(unit) == before
-    assert before.audit_rows == 0
-
-
-@pytest.mark.parametrize("numerator", [0, -1])
-def test_database_refuses_a_unit_whose_factor_is_not_positive(requires_postgres, numerator):
-    root = create_unit("e-db-root")
-
-    with SessionLocal() as db, pytest.raises(IntegrityError) as refused:
-        db.execute(
-            text(
-                "INSERT INTO units (symbol, name, unit_type, base_unit_id, "
-                "conversion_factor_numerator, conversion_factor_denominator) "
-                "VALUES ('e-db', 'e-db', 'edit_test', :root, :numerator, 1)"
+def test_update_unit_rejects_invalid_base_chains(admin):
+    for case, (base, links, cross_type, status, code) in enumerate(INVALID_BASES):
+        ids = {
+            "edited": create_unit(
+                f"e-edit-{case}", unit_type="edit_other" if cross_type else "edit_test"
             ),
-            {"root": root, "numerator": numerator},
+            "base": create_unit(f"e-base-{case}"),
+            "tail": create_unit(f"e-tail-{case}"),
+            "missing": uuid4(),
+        }
+        for child, parent in links.items():
+            set_base(ids[child], ids[parent])
+        before = unit_state(ids["edited"])
+
+        response = admin.put(
+            f"/api/units/{ids['edited']}",
+            json={"conversion_factor": 1.0, "base_unit_id": str(ids[base])},
         )
 
-    assert refused.value.orig.diag.constraint_name == "chk_units_factor_ratio"
-    with SessionLocal() as db:
-        assert db.scalar(select(Unit.id).where(Unit.symbol == "e-db")) is None
+        assert response.status_code == status, response.text
+        assert response.json()["detail"]["code"] == code
+        assert unit_state(ids["edited"]) == before
+        assert before.audit_rows == 0
+
+
+def test_update_unit_refuses_a_factor_that_is_not_positive(admin):
+    root = create_unit("e-positive-root")
+    new = create_unit("e-positive-new")
+    edited = create_unit("e-positive-edited", base=root, factor=Fraction(1, 1000))
+    for unit, base in ((new, {"base_unit_id": str(root)}), (edited, {})):
+        before = unit_state(unit)
+        assert before.audit_rows == 0
+        for factor in (0, "0/5", -1, "-5/9"):
+            response = admin.put(f"/api/units/{unit}", json={"conversion_factor": factor, **base})
+
+            assert response.status_code == 422, response.text
+            assert response.json() == {
+                "detail": {"code": "conversion_factor_not_positive", "field": "conversion_factor"}
+            }
+            assert unit_state(unit) == before
+
+
+NOT_POSITIVE = [0, -1]
+
+
+def test_database_refuses_a_unit_whose_factor_is_not_positive(requires_postgres):
+    root = create_unit("e-db-root")
+
+    for numerator in NOT_POSITIVE:
+        with SessionLocal() as db, pytest.raises(IntegrityError, match="chk_units_factor_ratio"):
+            db.execute(
+                text(
+                    "INSERT INTO units (symbol, name, unit_type, base_unit_id, "
+                    "conversion_factor_numerator, conversion_factor_denominator) "
+                    "VALUES ('e-db', 'e-db', 'edit_test', :root, :numerator, 1)"
+                ),
+                {"root": root, "numerator": numerator},
+            )
+
+        with SessionLocal() as db:
+            assert db.scalar(select(Unit.id).where(Unit.symbol == "e-db")) is None
 
 
 def test_update_unit_requires_factor_when_base_unit_set(admin):
@@ -288,16 +288,3 @@ def test_update_unit_records_the_admin_and_previous_factor(admin):
         "conversion_factor": "1/100",
         "conversion_offset": None,
     }
-
-
-def test_rejected_unit_update_records_no_audit_row(admin):
-    base_id = create_unit("audit-g", unit_type="audit_mass")
-    unit_id = create_unit(
-        "audit-mg", unit_type="audit_mass", base=base_id, factor=Fraction(1, 1000)
-    )
-
-    response = admin.put(f"/api/units/{unit_id}", json={"base_unit_id": str(unit_id)})
-
-    assert response.status_code == 422
-    assert _audit_rows(unit_id) == []
-    assert unit_state(unit_id).columns == (base_id, 1, 1000, None, None)

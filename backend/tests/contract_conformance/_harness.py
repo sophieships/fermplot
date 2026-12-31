@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qsl
 from uuid import uuid4
 
@@ -319,7 +320,53 @@ def check_case(
     return response
 
 
-def assert_nul_refused(response, *location):
-    """Assert the request-boundary refusal of a NUL character at ``location``."""
-    assert response.status_code == 422
-    assert response.json() == {"detail": {"code": "nul_character", "location": list(location)}}
+def send(client, headers, key, *, path=None, query=None, body=NOT_SET, **checks):
+    """Check one literal request for the operation ``key`` and return its response.
+
+    A path parameter that ``path`` does not give names a row that does not exist.
+    """
+    method, route = key.split(" ", 1)
+    operation = schema[route][method.lower()]
+    kwargs: dict[str, Any] = {}
+    if body is not NOT_SET:
+        kwargs = {"body": body, "media_type": "application/json"}
+    case = operation.Case(
+        path_parameters={
+            parameter.name: str((path or {}).get(parameter.name, uuid4()))
+            for parameter in operation.path_parameters
+        },
+        query=query,
+        headers={"Idempotency-Key": str(uuid4()), **headers},
+        **kwargs,
+    )
+    return check_case(case, client, **checks)
+
+
+def refusal(response):
+    """Return the status of a refusal with its code, or with its detail when it has none."""
+    detail = response.json()["detail"]
+    return response.status_code, detail["code"] if isinstance(detail, dict) else detail
+
+
+def missing_refusals(client, headers, operations, rows, bodies, queries=None):
+    """Return the refusal of each operation when one path parameter names no row.
+
+    Every parameter is tried in turn while ``rows`` names real rows for the others, so a
+    route that skips the check on a parent or on a child answers something else here.
+    ``bodies`` and ``queries`` give an operation the body and query it requires.
+    """
+    return {
+        (key, parameter.name): refusal(
+            send(
+                client,
+                headers,
+                key,
+                path={**rows, parameter.name: uuid4()},
+                query=(queries or {}).get(key),
+                body=bodies[key] if operation.body else NOT_SET,
+            )
+        )
+        for operation in operations
+        for key in [operation_key(operation)]
+        for parameter in operation.path_parameters
+    }

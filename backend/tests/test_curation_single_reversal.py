@@ -59,6 +59,8 @@ def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
     assert sorted(response.status_code for response in responses) == [200, 409], [
         response.text for response in responses
     ]
+    (refused,) = (response for response in responses if response.status_code == 409)
+    assert refused.json()["detail"]["code"] == "curation_action_not_applied"
     with SessionLocal() as db:
         reversals = (
             db.query(CurationAction)

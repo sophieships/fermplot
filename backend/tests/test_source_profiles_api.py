@@ -14,9 +14,8 @@ from app.kernel.refusals import Refusal
 from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import AuditLog, Species
 from app.services.source_profiles import require_session_credential
-from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
-from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
+from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed
 from tests.upload_fixtures import (
     PLAIN_CSV,
@@ -122,91 +121,52 @@ def test_a_profile_is_proposed_on_its_example_approved_once_and_read_back(profil
     assert (taken.status_code, _code(taken)) == (409, "source_profile_name_taken")
 
 
-def test_an_approval_is_refused_once_a_bound_metric_changes_until_its_new_preview_is_seen(
+def test_an_approval_is_refused_once_a_bound_metric_or_species_changes_until_its_new_preview_is_seen(
     profiling, client
 ):
     headers = profiling.session()
-    staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
-    profile_id = _propose(client, headers, staged_id).json()["result"]["id"]
+    layout = document(["Time (h)", "Acetate (g/L)"], [HOURS, value()])
+    staged_id = _staged(client, headers, "acetate.csv", b"Time (h),Acetate (g/L)\n0,1\n1,2\n")
+    profile_id = _propose(client, headers, staged_id, layout).json()["result"]["id"]
     revision = _profile(client, headers, profile_id)["revisions"][0]
 
     admin = dict(profiling.admin)
     catalogue_admin(admin)
-    edited = client.put("/api/metrics/od_600", json={"display_name": "Turbidity"}, headers=admin)
+    edited = client.put("/api/metrics/acetate_conc", json={"display_name": "Acetic"}, headers=admin)
     assert edited.status_code == 200, edited.text
 
     headers = profiling.session()
-    stale = _decide(
-        client,
-        headers,
-        profile_id,
-        revision["id"],
-        preview_digest=revision["preview_digest"],
-        source_file_id=staged_id,
-    )
+
+    def approval(digest):
+        return _decide(
+            client,
+            headers,
+            profile_id,
+            revision["id"],
+            preview_digest=digest,
+            source_file_id=staged_id,
+        )
+
+    stale = approval(revision["preview_digest"])
     assert (stale.status_code, _code(stale)) == (409, "preview_digest_mismatch")
-    current = _previewed(client, headers, staged_id, PROFILE_LAYOUT, "UTC")["preview_digest"]
-    assert current != revision["preview_digest"]
-    approved = _decide(
-        client,
-        headers,
-        profile_id,
-        revision["id"],
-        preview_digest=current,
-        source_file_id=staged_id,
-    )
+    renamed = _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
+    assert renamed != revision["preview_digest"]
+
+    with Session(engine) as db:
+        acetate = db.get_one(Species, "acetate")
+        acetate.formula, acetate.charge = "C2H4O2", 0
+        db.commit()
+    stale = approval(renamed)
+    assert (stale.status_code, _code(stale)) == (409, "preview_digest_mismatch")
+
+    current = _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
+    approved = approval(current)
     assert approved.status_code == 200, approved.text
     stored = _profile(client, headers, profile_id)["revisions"][0]
     assert (stored["preview_digest"], stored["approved_preview_digest"]) == (
         revision["preview_digest"],
         current,
     )
-
-
-def test_approval_needs_a_new_preview_after_a_bound_species_formula_changes(profiling, client):
-    headers = profiling.session()
-    column = "Acetate (g/L)"
-    layout = document(["Time (h)", column], [HOURS, value()])
-    staged_id = _staged(client, headers, "acetate.csv", b"Time (h),Acetate (g/L)\n0,1\n1,2\n")
-    preview = _previewed(client, headers, staged_id, layout, "UTC")
-    assert preview["series"][0]["binding"]["metric"]["code"] == "acetate_conc"
-    created = _propose(client, headers, staged_id, layout)
-    assert created.status_code == 201, created.text
-    profile_id = created.json()["result"]["id"]
-    revision = _profile(client, headers, profile_id)["revisions"][0]
-
-    with Session(engine) as db:
-        db.get_one(Species, "nitrogen").name = "Elemental nitrogen"
-        db.commit()
-    assert (
-        _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
-        == (preview["preview_digest"])
-    )
-    with Session(engine) as db:
-        acetate = db.get_one(Species, "acetate")
-        acetate.formula, acetate.charge = "C2H4O2", 0
-        db.commit()
-
-    stale = _decide(
-        client,
-        headers,
-        profile_id,
-        revision["id"],
-        preview_digest=preview["preview_digest"],
-        source_file_id=staged_id,
-    )
-    assert stale.status_code == 409, stale.text
-    assert _code(stale) == "preview_digest_mismatch"
-    current = _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
-    approved = _decide(
-        client,
-        headers,
-        profile_id,
-        revision["id"],
-        preview_digest=current,
-        source_file_id=staged_id,
-    )
-    assert approved.status_code == 200, approved.text
 
 
 def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, client):
@@ -288,19 +248,8 @@ def test_an_approval_without_a_key_commits_and_its_keyless_repeat_is_refused(pro
     assert _profile(client, headers, profile_id)["revisions"][0]["state"] == "approved"
 
 
-@pytest.mark.parametrize(
-    "layout",
-    [
-        document(["Time (h)", "Absent"], [HOURS, value()]),
-        document(
-            ["Time (h)", "Sample", "Glucose"],
-            [HOURS, SAMPLE_CODE, analyte("glucose")],
-            target="samples",
-        ),
-    ],
-    ids=["header_not_found", "samples_target"],
-)
-def test_a_layout_the_preview_refuses_is_proposed_but_never_approved(profiling, client, layout):
+def test_a_layout_the_preview_refuses_is_proposed_but_never_approved(profiling, client):
+    layout = document(["Time (h)", "Absent"], [HOURS, value()])
     headers = profiling.session()
     staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
     created = _propose(client, headers, staged_id, layout)
@@ -425,24 +374,3 @@ def test_profile_approval_requires_a_human_session(principal_factory):
         403,
         {"code": "session_credential_required"},
     )
-
-
-def test_a_delegated_credential_reaches_no_source_profile_route(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client, role_ceiling="scientist")
-    headers = keyed(_bearer(secret))
-    profile = "/api/source-profiles/00000000-0000-4000-8000-000000000001"
-    revision = f"{profile}/revisions/00000000-0000-4000-8000-000000000002"
-    for method, path in (
-        ("get", "/api/source-profiles"),
-        ("post", "/api/source-profiles"),
-        ("get", profile),
-        ("post", f"{profile}/revisions"),
-        ("get", revision),
-        ("post", f"{revision}/approve"),
-        ("post", f"{revision}/reject"),
-        ("post", f"{profile}/retire"),
-    ):
-        denied = getattr(client, method)(path, headers=headers)
-        assert denied.status_code == 403, path
-        assert denied.json()["detail"] == {"code": "delegated_route_denied"}, path

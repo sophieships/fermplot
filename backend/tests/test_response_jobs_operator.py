@@ -308,12 +308,12 @@ def test_the_database_admits_a_plan_digest_only_once_per_epoch(responses):
     registration = _activate_plan(engine, catalogue)
     columns = """
         plan, plan_digest, catalogue_digest, reviewer, reviewed_at,
-        operator_actor, audit_log_id, catalogue_epoch
+        operator_actor, audit_log_id, approved_catalogue, catalogue_epoch
     """
     statement = text(f"""
         INSERT INTO pilot_catalogue_registrations ({columns})
         SELECT plan, plan_digest, catalogue_digest, reviewer, reviewed_at,
-               operator_actor, audit_log_id, catalogue_epoch + :advance
+               operator_actor, audit_log_id, approved_catalogue, catalogue_epoch + :advance
         FROM pilot_catalogue_registrations WHERE id = :registration
     """)
     with engine.begin() as connection:

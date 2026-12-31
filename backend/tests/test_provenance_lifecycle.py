@@ -128,8 +128,7 @@ def _retained_cell(lab, source, generation, action):
     return study, cell
 
 
-@pytest.mark.parametrize("change", ["source_clock", "curation", "unit"])
-def test_published_cell_keeps_its_lineage_and_refuses_stale_republication(lab, monkeypatch, change):
+def test_published_cell_keeps_its_lineage_and_refuses_stale_republication(lab, monkeypatch):
     series_environment(monkeypatch)
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
     _inoculate(lab)
@@ -165,23 +164,21 @@ def test_published_cell_keeps_its_lineage_and_refuses_stale_republication(lab, m
     assert frozen["analysis_run_id"] == cell["analysis_run_id"]
     assert frozen["scalar"]["value"] == 3.25
 
-    if change == "source_clock":
-        withdrawn = lab.client.delete(clock, headers=keyed({}))
-        assert withdrawn.status_code == 200, withdrawn.text
-    elif change == "curation":
-        _correct(lab, 4.5)
-    else:
+    def add_unit_alias():
         with Session(study.engine) as db, db.begin():
             db.add(UnitAlias(unit_id=lab.units["mg/L"], alias="milligrams per liter"))
 
-    reason = "catalogue_changed" if change == "unit" else "run_changed"
-    stale = _matrix_cell(study)
-    assert stale["freshness"] == "stale" and reason in stale["freshness_reasons"]
-    freshness = _detail(study, table["id"])["artifact"]["freshness"]
-    assert freshness["data_state"] == "stale" and reason in freshness["reasons"]
-    refused = _publish(study, items)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "publication_inputs_changed"
+    changes = (add_unit_alias, "catalogue_changed"), (lambda: _correct(lab, 4.5), "run_changed")
+    for change, reason in changes:
+        assert reason not in _matrix_cell(study)["freshness_reasons"]
+        change()
+        stale = _matrix_cell(study)
+        assert stale["freshness"] == "stale" and reason in stale["freshness_reasons"]
+        freshness = _detail(study, table["id"])["artifact"]["freshness"]
+        assert freshness["data_state"] == "stale" and reason in freshness["reasons"]
+        refused = _publish(study, items)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "publication_inputs_changed"
     with Session(study.engine) as db:
         assert list(db.scalars(select(ReportPublication.id))) == [
             UUID(original["publication"]["id"])

@@ -89,15 +89,6 @@ export function ArtifactVersionDialog({
       setErrors(built.errors);
       return;
     }
-    if (
-      spec?.kind === 'timeseries:v1' &&
-      spec.query.metric_ids?.length === 0 &&
-      built.spec.kind === 'timeseries:v1' &&
-      built.spec.query.metric_ids === null
-    ) {
-      setErrors(['Choose at least one metric for this chart.']);
-      return;
-    }
     setErrors([]);
     const attempt = { draft, spec: built.spec, etag: revision.etag };
     setSubmitted(attempt);

@@ -142,59 +142,55 @@ def test_hourly_mapping_patch_refuses_a_minute_reference_and_keeps_an_hourly_ref
     )
 
 
-@pytest.mark.parametrize(
-    ("header", "unit_symbol", "rejected_factor", "code"),
-    [
-        ("Air Flow [sccm]", "SL/min 20°C 1 atm", None, "gas_unit_contradicts_header"),
-        ("Air Flow [sL/min]", "SL/min 20°C 1 atm", Fraction(5, 2), "unit_not_found"),
-        ("Air Flow [%]", "%", None, "gas_unit_not_molar_flow"),
-    ],
-    ids=["sccm", "invalid-catalog-uuid", "nonmolar"],
-)
-def test_mapping_patch_refuses_an_invalid_gas_unit(
-    gas_flow_ingest_env, client, header, unit_symbol, rejected_factor, code
-):
+def test_mapping_patch_refuses_an_invalid_gas_unit(gas_flow_ingest_env, client):
+    cases = (
+        ("Air Flow [sccm]", "SL/min 20°C 1 atm", "gas_unit_contradicts_header"),
+        ("Air Flow [%]", "%", "gas_unit_not_molar_flow"),
+        ("Air Flow [sL/min]", "SL/min 20°C 1 atm", "unit_not_found"),
+    )
     run_id = create_run("Refused unit choice")
+    headers = ",".join(header for header, _, _ in cases)
     detail = ingest(
         client,
         gas_flow_ingest_env,
         "flow.csv",
-        f"Time (h),{header},pH (pH)\n0,1.0,7.0\n",
+        f"Time (h),{headers},pH (pH)\n0,1.0,1.0,1.0,7.0\n",
         run_id,
     )
-    mapping = mapping_for(run_id, header)
-    with SessionLocal() as db:
-        reference = db.scalars(select(Unit).where(Unit.symbol == unit_symbol)).one()
-        unit_id = reference.id
-        if rejected_factor is not None:
-            reference.set_conversion_factor(rejected_factor)
-            db.commit()
+    for header, unit_symbol, code in cases:
+        with SessionLocal() as db:
+            reference = db.scalars(select(Unit).where(Unit.symbol == unit_symbol)).one()
+            unit_id = reference.id
+            if code == "unit_not_found":
+                reference.set_conversion_factor(Fraction(5, 2))
+                db.commit()
 
-    reply = client.patch(
-        f"/api/metric-mappings/{mapping.id}",
-        json={"unit_id": str(unit_id), "confirm": True},
-        headers=keyed({"Authorization": gas_flow_ingest_env}),
-    )
-    assert reply.status_code == 422, reply.text
-    assert reply.json()["detail"]["code"] == code
-    retained = mapping_for(run_id, header)
-    assert (
-        retained.unit_id,
-        retained.unit_resolution,
-        retained.unit_origin,
-        retained.is_confirmed,
-    ) == (None, "explicit_unresolved", None, False)
+        reply = client.patch(
+            f"/api/metric-mappings/{mapping_for(run_id, header).id}",
+            json={"unit_id": str(unit_id), "confirm": True},
+            headers=keyed({"Authorization": gas_flow_ingest_env}),
+        )
+        assert reply.status_code == 422, reply.text
+        assert reply.json()["detail"]["code"] == code
+        retained = mapping_for(run_id, header)
+        assert (
+            retained.unit_id,
+            retained.unit_resolution,
+            retained.unit_origin,
+            retained.is_confirmed,
+        ) == (None, "explicit_unresolved", None, False)
     assert curated_codes(run_id) == {"ph"}
 
     (original,) = channel_rows(run_id, "pH (pH)")
     reprocess_ingestion(client, gas_flow_ingest_env, detail["data_source_id"])
 
-    retained = mapping_for(run_id, header)
-    assert (retained.unit_id, retained.unit_resolution, retained.unit_origin) == (
-        None,
-        "explicit_unresolved",
-        None,
-    )
+    for header, _, _ in cases:
+        retained = mapping_for(run_id, header)
+        assert (retained.unit_id, retained.unit_resolution, retained.unit_origin) == (
+            None,
+            "explicit_unresolved",
+            None,
+        )
     (replacement,) = channel_rows(run_id, "pH (pH)")
     assert replacement.ingestion_job_id != original.ingestion_job_id
     assert curated_codes(run_id) == {"ph"}
@@ -286,38 +282,34 @@ def test_setpoint_metric_repair_refuses_a_reference_for_unrecognized_unit_text(
     assert stored_unit_values(run_id, "airflow_setpoint") == ({"mol/h"}, [1.0])
 
 
-@pytest.mark.parametrize(
-    ("header", "edit"),
-    [
-        ("Flow", {"measurement_type_code": "airflow_lpm"}),
-        ("Airflow [Nl/min]", {"clear_unit": True}),
-        ("pH", {"measurement_type_code": "airflow_lpm"}),
-    ],
-)
-def test_a_mapping_edit_cannot_give_gas_flow_an_assumed_unit(
-    gas_flow_ingest_env, client, header, edit
-):
+def test_a_mapping_edit_cannot_give_gas_flow_an_assumed_unit(gas_flow_ingest_env, client):
+    edits = {
+        "Flow": {"measurement_type_code": "airflow_lpm"},
+        "Airflow [Nl/min]": {"clear_unit": True},
+        "pH": {"measurement_type_code": "airflow_lpm"},
+    }
     run_id = create_run("flow mapping review")
     detail = ingest(
         client,
         gas_flow_ingest_env,
         "flow.csv",
-        f"Time (h),{header},Glucose (g/L)\n0,1.0,2.0\n",
+        f"Time (h),{','.join(edits)},Glucose (g/L)\n0,1.0,1.0,1.0,2.0\n",
         run_id,
     )
 
-    response = client.patch(
-        f"/api/metric-mappings/{mapping_for(run_id, header).id}",
-        json={**edit, "confirm": True},
-        headers=keyed({"Authorization": gas_flow_ingest_env}),
-    )
-    assert response.status_code == 200, response.text
-    mapping = mapping_for(run_id, header)
-    assert (mapping.unit_resolution, mapping.unit_id) == ("explicit_unresolved", None)
+    for header, edit in edits.items():
+        response = client.patch(
+            f"/api/metric-mappings/{mapping_for(run_id, header).id}",
+            json={**edit, "confirm": True},
+            headers=keyed({"Authorization": gas_flow_ingest_env}),
+        )
+        assert response.status_code == 200, response.text
+        mapping = mapping_for(run_id, header)
+        assert (mapping.unit_resolution, mapping.unit_id) == ("explicit_unresolved", None)
 
     reprocess_ingestion(client, gas_flow_ingest_env, detail["data_source_id"])
 
-    assert channel_rows(run_id, header) == []
+    assert [channel_rows(run_id, header) for header in edits] == [[], [], []]
     assert curated_codes(run_id) == {"glucose"}
 
 

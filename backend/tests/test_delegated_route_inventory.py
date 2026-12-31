@@ -6,6 +6,7 @@ import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from app.api.endpoints.api_tokens import require_holder_access, require_minting_access
+from app.api.nul_characters import refuse_nul_characters
 from app.auth import enforce_delegated_policy
 from app.core.delegated_inventory import (
     ALLOWED_OPERATIONS,
@@ -59,7 +60,7 @@ def test_only_the_documentation_routes_escape_the_openapi_inventory():
     assert unguarded == UNGUARDED_PATHS
 
 
-def test_every_api_route_runs_the_delegated_guard():
+def test_every_api_route_runs_the_delegated_guard_and_refuses_nul_characters():
     routes = [
         route
         for route in iter_route_contexts(app.routes)
@@ -68,7 +69,8 @@ def test_every_api_route_runs_the_delegated_guard():
 
     assert len(routes) == len(CLASSIFIED_OPERATIONS)
     for route in routes:
-        assert enforce_delegated_policy in _dependency_calls(route.dependant), route.path
+        calls = _dependency_calls(route.dependant)
+        assert {enforce_delegated_policy, refuse_nul_characters} <= calls, route.path
 
 
 def test_every_credential_management_route_runs_the_agent_access_gate():

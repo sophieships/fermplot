@@ -1,11 +1,7 @@
 """Listing the series a staged file holds under a profile that selects none (#2049)."""
 
-import json
-from uuid import uuid4
-
 import pytest
 
-from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, document, value
 from tests.upload_fixtures import _staged
@@ -55,17 +51,3 @@ def test_the_listing_names_each_well_in_file_order_or_the_cell_ingestion_refuses
     for invalid in (selected, keyless):
         assert invalid.status_code == 422, invalid.text
         assert invalid.json()["detail"]["code"] == "layout_profile_invalid"
-
-
-def test_the_listing_is_denied_to_a_delegated_credential(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client)
-
-    denied = client.post(
-        f"/api/source-files/{uuid4()}/series",
-        headers={**_bearer(secret), "Content-Type": "application/json"},
-        content=json.dumps({"layout_profile": PROFILE}),
-    )
-
-    assert denied.status_code == 403
-    assert denied.json()["detail"] == {"code": "delegated_route_denied"}

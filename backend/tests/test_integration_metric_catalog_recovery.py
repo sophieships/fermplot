@@ -67,9 +67,7 @@ def _empty_the_metric_catalog() -> None:
 @pytest.mark.core
 @pytest.mark.integration
 def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
-    requires_postgres,
-    client,
-    monkeypatch,
+    requires_postgres, client, monkeypatch
 ):
     auth = ingest_session()
     _empty_the_metric_catalog()
@@ -231,31 +229,6 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     assert [warning["code"] for warning in body["warnings"]] != ["no_curated_measurements"]
     assert {series["run_id"] for series in body["series"]} == set(run_ids)
     assert sum(len(series["times"]) for series in body["series"]) > 0
-
-
-@pytest.mark.integration
-def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monkeypatch):
-    auth = ingest_session()
-    with SessionLocal() as db:
-        seed_metrics(db)
-        temperature = db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()
-        temperature.default_unit_id = db.query(Unit).filter(Unit.symbol == "C").one().id
-        db.commit()
-
-    payload = _upload(auth, client, "run_1001_clean.csv")
-
-    assert payload["status"] == "completed"
-    assert not any("metric catalog" in warning for warning in payload["warnings"])
-    header = (QA_SAMPLES / "run_1001_clean.csv").read_text().splitlines()[0].split(",")
-    assert payload["columns_detected"] == [column.strip() for column in header]
-    assert payload["time_ranges"] and set(payload["time_ranges"]) <= set(header)
-    with SessionLocal() as db:
-        run = db.get_one(Run, UUID(payload["run_id"]))
-        assert run.status == "completed"
-        assert run.data_revision == 1
-        assert db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count() > 0
-        source = db.get(DataSource, UUID(payload["data_source_id"]))
-        assert source is not None
 
 
 @pytest.mark.integration

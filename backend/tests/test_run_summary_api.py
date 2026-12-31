@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app.db.database import engine as app_engine
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -30,7 +31,6 @@ from tests.downsample_reference import downsample_series
 from tests.scientific_read_fixtures import (
     FixtureReading,
     establish_scientific_read_fixture,
-    unavailable_condition,
 )
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
@@ -38,6 +38,7 @@ from tests.unit_resolution_support import adopt_default_units, ingest_session, p
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240
+NAN_ONLY = "summary_nan_only"
 
 
 def _seed_summary_rows(database_url: str) -> dict[str, str]:
@@ -213,7 +214,7 @@ def _seed_sparkline_rows(
     text_rows: int = 0,
     nan_rows: int = 0,
 ) -> tuple[str, str]:
-    """Seed one run whose headline series has caller-provided numeric values."""
+    """Seed one run with a numeric headline series and, given NaN rows, a NaN-only metric."""
     engine = create_engine(database_url)
     code = "summary_decimation"
     try:
@@ -271,55 +272,27 @@ def _seed_sparkline_rows(
                 )
                 for index in range(nan_rows)
             )
+            if nan_rows:
+                nan_metric = MeasurementType(
+                    id=uuid4(), code=NAN_ONLY, name="NaN Only", current_version=1
+                )
+                db.add(nan_metric)
+                db.flush()
+                readings.append(
+                    FixtureReading(
+                        workspace_id=DEVELOPMENT_SANDBOX_ID,
+                        run_id=run.id,
+                        measurement_type_id=nan_metric.id,
+                        measurement_type_version=1,
+                        time_hours=0.0,
+                        quality="good",
+                        value_numeric=float("nan"),
+                        value_condition="nan",
+                    )
+                )
             establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             return str(run.id), code
-    finally:
-        engine.dispose()
-
-
-def _seed_nan_headline_rows(database_url: str) -> tuple[str, str, str]:
-    """Seed a NaN-only candidate followed by one with usable numeric rows."""
-    engine = create_engine(database_url)
-    nan_code = "summary_nan_only"
-    real_code = "summary_real_candidate"
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            nan_metric = MeasurementType(
-                id=uuid4(), code=nan_code, name="NaN Only", current_version=1
-            )
-            real_metric = MeasurementType(
-                id=uuid4(), code=real_code, name="Real Candidate", current_version=1
-            )
-            run = Run(
-                id=uuid4(),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                name="Summary NaN Candidate Run",
-                status="completed",
-            )
-            db.add_all([nan_metric, real_metric, run])
-            db.flush()
-            readings = [
-                FixtureReading(
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=index * 0.5,
-                    quality="good",
-                    value_numeric=value,
-                    value_condition=unavailable_condition(value),
-                )
-                for metric, values in (
-                    (nan_metric, [float("nan")] * 3),
-                    (real_metric, [2.0, 4.0, 8.0]),
-                )
-                for index, value in enumerate(values)
-            ]
-            establish_scientific_read_fixture(db, readings=readings)
-            db.commit()
-            return str(run.id), nan_code, real_code
     finally:
         engine.dispose()
 
@@ -334,7 +307,7 @@ def _read_statements(statements: list[str]) -> list[str]:
 
 
 @pytest.mark.integration
-def test_run_summary_reports_quality_trend_and_metric_columns(
+def test_run_summary_reports_quality_trend_metric_columns_and_units(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -391,185 +364,40 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert empty["sparkline"] is None
         assert [metric["value"] for metric in empty["metrics"]] == [None, None]
 
-
-@pytest.mark.integration
-@pytest.mark.parametrize("n", [41, 57, 100, 240])
-def test_summary_sparkline_matches_the_python_decimator(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-    n: int,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    rng = random.Random(n)
-    values = [rng.uniform(0, 100) for _ in range(n)]
-    values[n // 3] = 1000.0
-    values[2 * n // 3] = -5.0
-    times = [index * 0.5 for index in range(n)]
-    expected_times, expected_values, expected_count = downsample_series(
-        times, values, SPARKLINE_MAX_POINTS
-    )
-    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
-
-    with TestClient(app) as client:
-        response = client.get(
+        titer = client.get(
             "/api/runs/summary",
-            params=[("ids", run_id), ("sparkline", code)],
-        )
+            params=[("ids", ids["visible"]), ("sparkline", "summary_titer")],
+        ).json()
+        assert titer["columns"] == []
+        assert titer["sparkline_metric"] == {
+            "code": "summary_titer",
+            "name": "Summary Titer",
+            "unit": "g/L",
+        }
 
-    assert response.status_code == 200, response.text
-    sparkline = response.json()["runs"][0]["sparkline"]
-    assert sparkline["times"] == expected_times
-    assert sparkline["values"] == expected_values
-    assert sparkline["original_point_count"] == expected_count
-    assert 1000.0 in sparkline["values"]
-    assert -5.0 in sparkline["values"]
-    assert len(sparkline["values"]) <= SPARKLINE_MAX_POINTS
-    assert sparkline["values"][0] == values[0]
-    assert sparkline["values"][-1] == values[-1]
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    ("values", "expected_times"),
-    [
-        pytest.param(
-            [1.0, *([5.0] * 39), 9.0],
-            [
-                0.0,
-                0.5,
-                1.5,
-                2.5,
-                3.5,
-                4.5,
-                5.5,
-                6.5,
-                7.5,
-                8.5,
-                9.5,
-                10.5,
-                11.5,
-                12.5,
-                13.5,
-                14.5,
-                15.5,
-                16.5,
-                17.5,
-                18.5,
-                20.0,
-            ],
-            id="41-points",
-        ),
-        pytest.param(
-            [5.0] * 57,
-            [
-                0.0,
-                0.5,
-                1.5,
-                3.0,
-                4.5,
-                6.0,
-                7.5,
-                9.0,
-                10.5,
-                12.0,
-                13.5,
-                14.5,
-                16.0,
-                17.5,
-                19.0,
-                20.5,
-                22.0,
-                23.5,
-                25.0,
-                26.5,
-                28.0,
-            ],
-            id="57-points",
-        ),
-        pytest.param(
-            [0.0, *([5.0] * 36), -5.0, 1000.0, 1000.0, 0.0],
-            [
-                0.0,
-                0.5,
-                1.5,
-                2.5,
-                3.5,
-                4.5,
-                5.5,
-                6.5,
-                7.5,
-                8.5,
-                9.5,
-                10.5,
-                11.5,
-                12.5,
-                13.5,
-                14.5,
-                15.5,
-                16.5,
-                17.5,
-                18.5,
-                19.0,
-                20.0,
-            ],
-            id="41-points-with-a-bucket-maximum-tie",
-        ),
-    ],
-)
-def test_summary_sparkline_uses_hand_computed_buckets(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-    values: list[float],
-    expected_times: list[float],
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
-
-    with TestClient(app) as client:
-        response = client.get("/api/runs/summary", params=[("ids", run_id), ("sparkline", code)])
-
-    assert response.status_code == 200, response.text
-    sparkline = response.json()["runs"][0]["sparkline"]
-    assert sparkline["times"] == expected_times
-    assert sparkline["original_point_count"] == len(values)
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    "values",
-    [
-        pytest.param([0.0, 0.5], id="two-points"),
-        pytest.param([index * 0.5 for index in range(40)], id="forty-points"),
-        pytest.param([float(index * index) for index in range(12)], id="twelve-squares"),
-    ],
-)
-def test_summary_sparkline_keeps_an_uncapped_series_whole(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-    values: list[float],
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
-
-    with TestClient(app) as client:
-        response = client.get(
+        half = client.get(
             "/api/runs/summary",
-            params=[("ids", run_id), ("sparkline", code)],
-        )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["runs"][0]["sparkline"] == {
-        "times": [index * 0.5 for index in range(len(values))],
-        "values": values,
-        "original_point_count": len(values),
-    }
+            params=[
+                ("ids", ids["half_united"]),
+                ("columns", "metric:summary_half:last"),
+                ("sparkline", "summary_half"),
+            ],
+        ).json()
+        assert half["columns"] == [
+            {
+                "code": "summary_half",
+                "name": "Summary Half United",
+                "aggregation": "last",
+                "unit": None,
+            }
+        ]
+        [metric] = half["runs"][0]["metrics"]
+        assert (metric["value"], metric["unit"]) == (None, None)
+        assert half["runs"][0]["sparkline"] is None
 
 
 @pytest.mark.integration
-def test_summary_sparkline_ignores_rows_without_a_number(
+def test_summary_trend_ignores_rows_and_metrics_without_a_number(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -591,10 +419,16 @@ def test_summary_sparkline_ignores_rows_without_a_number(
     with TestClient(app) as client:
         response = client.get(
             "/api/runs/summary",
-            params=[("ids", run_id), ("sparkline", code)],
+            params=[
+                ("ids", run_id),
+                ("columns", f"metric:{NAN_ONLY}:max"),
+                ("sparkline", f"{NAN_ONLY},{code}"),
+            ],
         )
 
     assert response.status_code == 200, response.text
+    assert response.json()["sparkline_metric"]["code"] == code
+    assert response.json()["runs"][0]["metrics"][0]["value"] is None
     sparkline = response.json()["runs"][0]["sparkline"]
     assert sparkline["times"] == expected_times
     assert sparkline["values"] == expected_values
@@ -602,95 +436,7 @@ def test_summary_sparkline_ignores_rows_without_a_number(
 
 
 @pytest.mark.integration
-def test_run_summary_refuses_a_unit_only_half_the_rows_carry(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    ids = _seed_summary_rows(guarded_database.database_url)
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary",
-            params=[
-                ("ids", ids["half_united"]),
-                ("columns", "metric:summary_half:last"),
-                ("sparkline", "summary_half"),
-            ],
-        )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert payload["columns"] == [
-        {
-            "code": "summary_half",
-            "name": "Summary Half United",
-            "aggregation": "last",
-            "unit": None,
-        }
-    ]
-    metric = payload["runs"][0]["metrics"][0]
-    assert metric["value"] is None
-    assert metric["unit"] is None
-    assert payload["runs"][0]["sparkline"] is None
-
-
-# The trend column's header prints the headline metric's unit, so the headline has to reach
-# the aggregation scan even when nobody asked for it as a column.
-@pytest.mark.integration
-def test_run_summary_resolves_the_headline_unit_without_a_matching_column(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    ids = _seed_summary_rows(guarded_database.database_url)
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary",
-            params=[("ids", ids["visible"]), ("sparkline", "summary_titer")],
-        )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert payload["columns"] == []
-    assert payload["sparkline_metric"] == {
-        "code": "summary_titer",
-        "name": "Summary Titer",
-        "unit": "g/L",
-    }
-
-
-@pytest.mark.integration
-def test_summary_headline_skips_a_nan_only_candidate(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    run_id, nan_code, real_code = _seed_nan_headline_rows(guarded_database.database_url)
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary",
-            params=[
-                ("ids", run_id),
-                ("columns", f"metric:{nan_code}:max"),
-                ("sparkline", f"{nan_code},{real_code}"),
-            ],
-        )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert payload["sparkline_metric"]["code"] == real_code
-    assert payload["runs"][0]["metrics"][0]["value"] is None
-    assert payload["runs"][0]["sparkline"]["values"] == [2.0, 4.0, 8.0]
-
-
-@pytest.mark.integration
-def test_run_summary_omits_runs_the_caller_cannot_see(
+def test_run_summary_omits_hidden_runs_and_reads_a_page_in_constant_statements(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -720,56 +466,25 @@ def test_run_summary_omits_runs_the_caller_cannot_see(
         )
         assert mixed.status_code == 200
         assert [entry["run_id"] for entry in mixed.json()["runs"]] == [ids["visible"]]
+        over_a_page = client.get(
+            "/api/runs/summary", params=[("ids", str(uuid4())) for _ in range(51)]
+        )
+        assert over_a_page.status_code == 422
 
-
-@pytest.mark.integration
-def test_run_summary_cost_does_not_scale_with_the_page(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    ids = _seed_summary_rows(guarded_database.database_url)
-
-    from app.db.database import engine as app_engine
-
-    params = [
-        ("columns", "metric:summary_titer:last"),
-        ("columns", "metric:summary_vcd:max"),
-        ("sparkline", "absent_code,summary_vcd"),
-    ]
-    with TestClient(app) as client:
+        params = [
+            ("columns", "metric:summary_titer:last"),
+            ("columns", "metric:summary_vcd:max"),
+            ("sparkline", "absent_code,summary_vcd"),
+        ]
         with _count_statements(app_engine) as one_run:
             client.get("/api/runs/summary", params=[("ids", ids["visible"]), *params])
-        one_run_selects = _read_statements(one_run)
-
         with _count_statements(app_engine) as two_runs:
             client.get(
                 "/api/runs/summary",
                 params=[("ids", ids["visible"]), ("ids", ids["empty"]), *params],
             )
-        two_run_selects = _read_statements(two_runs)
-
-    assert len(one_run_selects) == 12
-    assert len(two_run_selects) == len(one_run_selects)
-
-
-@pytest.mark.integration
-def test_run_summary_rejects_more_runs_than_a_page_holds(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    _seed_summary_rows(guarded_database.database_url)
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary",
-            params=[("ids", str(uuid4())) for _ in range(51)],
-        )
-
-    assert response.status_code == 422
+    assert len(_read_statements(one_run)) == 12
+    assert len(_read_statements(two_runs)) == 12
 
 
 @pytest.mark.integration

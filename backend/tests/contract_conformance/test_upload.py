@@ -2,10 +2,12 @@
 
 import json
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from hypothesis import given
+from schemathesis.core import NOT_SET
 from schemathesis.specs.openapi import checks as openapi_checks
 
 from app.schemas.source_files import PREVIEW_BODY_BYTES
@@ -14,9 +16,12 @@ from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
+    operation_key,
     operations,
+    refusal,
     registered,
     schema,
+    send,
     settings,
 )
 from tests.layout_profile_fixtures import CONTROLLER_GERMAN
@@ -119,328 +124,145 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         invalid()
 
 
-@pytest.mark.parametrize("missing,expected", [(False, 200), (True, 404)])
-def test_pin_revision_sources(upload_environment, series_study, ids, missing, expected):
+PROFILE = "/api/source-profiles/{profile_id}/revisions/{revision_id}/sources"
+STAGED = "/api/source-files/{source_file_id}"
+MULTIPART = "multipart/form-data"
+CEDEX = Path(__file__).parents[1] / "fixtures" / "analysers" / "roche_cedex_bioht_example04.txt"
+
+
+def _stage(client, name, content, media):
+    staged = client.post(
+        "/api/source-files", headers=keyed({}), files={"file": (name, content, media)}
+    )
+    assert staged.status_code == 201, staged.text
+    return staged.json()["result"]["id"]
+
+
+def _form(client, path, body):
+    case = schema[path]["post"].Case(body=body, media_type=MULTIPART, headers=keyed({}))
+    return check_case(case, client)
+
+
+def test_stored_sources_are_read(upload_environment, ambr_station_zip):
     client = upload_environment
     created = _propose(client, {}, _staged_source(client))
     assert created.status_code == 201, created.text
     profile = created.json()["result"]["id"]
     revision = _profile(client, {}, profile)["revisions"][0]["id"]
-    identifiers = ids(series_study, profile_id=profile, revision_id=revision)
-    path = "/api/source-profiles/{profile_id}/revisions/{revision_id}/sources"
-    parameters = {name: identifiers[name][missing] for name in ("profile_id", "revision_id")}
-    case = schema[path]["get"].Case(
-        path_parameters=parameters, headers=authorized_headers(series_study.actor)
+    sources = send(
+        client, {}, f"GET {PROFILE}", path={"profile_id": profile, "revision_id": revision}
     )
+    assert sources.json() == {"data_sources": [], "total": 0, "limit": 100, "offset": 0}
 
-    response = check_case(case, client)
-
-    assert response.status_code == expected, response.text
-    assert response.json() == (
-        {"detail": {"code": "not_found"}}
-        if missing
-        else {"data_sources": [], "total": 0, "limit": 100, "offset": 0}
-    )
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        pytest.param({"file": b"", "destination": "0"}, id="destination"),
-        pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries"),
-        pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone"),
-        pytest.param(
-            {"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
-            id="ambr-options-station",
-        ),
-    ],
-)
-def test_pin_upload_refusals(upload_environment, body):
-    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
-    check_case(
-        operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})),
-        upload_environment,
-    )
-
-
-@pytest.mark.parametrize(
-    "fields,code",
-    [
-        pytest.param({}, "upload_csv_extension_unsupported", id="plain"),
-        pytest.param(
-            {"file_kind": "ambr250_station", "timezone": "UTC"},
-            "ambr_zip_extension_unsupported",
-            id="station",
-        ),
-        pytest.param(
-            {
-                "file_kind": "assay",
-                "assay_reader": json.dumps(
-                    {"reader": "cedex_bio_ht", "analytes": {"ODB": "od_600"}}
-                ),
-            },
-            "assay_reader_extension_unsupported",
-            id="assay-reader",
-        ),
-    ],
-)
-def test_pin_upload_extension_refusals(upload_environment, fields, code):
-    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
-    response = check_case(
-        operation.Case(
-            body={"file": b"", **fields}, media_type="multipart/form-data", headers=keyed({})
-        ),
-        upload_environment,
-    )
-
-    assert (response.status_code, response.json()["detail"]["code"]) == (422, code)
-
-
-def test_pin_upload_station_channel_refusal(upload_environment, ambr_station_zip):
-    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
-    form = {
-        "file_kind": "ambr250_station",
-        "timezone": "UTC",
-        "ambr_options": json.dumps({"channels": ["Temperature_SP (°C)"]}),
-    }
-    case = operation.Case(body=form, media_type="multipart/form-data", headers=keyed({}))
     archive = ambr_station_zip().read_bytes()
-
-    response = upload_environment.post(
-        "/api/upload",
-        headers=case.headers,
-        files={"file": ("station.zip", archive, "application/zip")},
-        data=form,
+    station = {"source_file_id": _stage(client, "station.zip", archive, "application/zip")}
+    channels = send(client, {}, f"GET {STAGED}/ambr-channels", path=station)
+    assert channels.status_code == 200, channels.text
+    report = {"source_file_id": _stage(client, CEDEX.name, CEDEX.read_bytes(), "text/plain")}
+    keys = send(
+        client, {}, f"GET {STAGED}/assay-reader-keys", path=report, query={"reader": "cedex_bio_ht"}
     )
-
-    case.validate_response(response, checks=[openapi_checks.response_schema_conformance])
-    assert (response.status_code, response.json()["detail"]["code"]) == (
-        422,
-        "ambr_channel_setpoint",
-    )
+    assert keys.status_code == 200, keys.text
 
 
-def test_pin_upload_layout_refusal(upload_environment):
-    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
-    case = operation.Case(
-        body={"file": PLAIN_CSV, "layout_profile": "null"},
-        media_type="multipart/form-data",
-        headers=keyed({}),
-    )
-
-    response = check_case(case, upload_environment)
-
-    assert (response.status_code, response.json()["detail"]["code"]) == (
-        422,
-        "layout_profile_invalid",
-    )
-
-
-def test_pin_split_without_layout(upload_environment):
-    path = "/api/source-files/{source_file_id}/split"
-    operation = schema[path]["post"]
-    case = operation.Case(
-        path_parameters={"source_file_id": _staged_source(upload_environment)},
-        body={"rows": [{"series": "0", "destination": None, "new_run_name": ""}]},
-        media_type="application/json",
-        headers=keyed({}),
-    )
-
-    response = check_case(case, upload_environment)
-
-    assert (response.status_code, response.json()["detail"]["code"]) == (
-        422,
-        "invalid_source_file_split_request",
-    )
-
-
-STAGED_PINS = {
-    "stage-type": (
-        "POST",
-        "/api/source-files",
-        {"file": b"%PDF-1.7"},
-        422,
-        "source_file_type_unsupported",
-    ),
-    "stage-signature": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 415, None),
-    "stage-too-large": (
-        "POST",
-        "/api/source-files",
-        {"file": b"PK\x03\x04 not a zip"},
-        413,
-        "upload_too_large",
-    ),
-    "list-cursor": ("GET", "/api/source-files", None, 422, "invalid_cursor"),
-    "read-missing": ("GET", "/api/source-files/{source_file_id}", None, 404, "not_found"),
-    "delete-missing": ("DELETE", "/api/source-files/{source_file_id}", None, 404, "not_found"),
-    "promote-missing": ("POST", "/api/upload", {"staged_file_id": "missing"}, 404, "not_found"),
-    "promote-both": (
-        "POST",
-        "/api/upload",
-        {"staged_file_id": "staged", "file": PLAIN_CSV},
-        422,
-        "upload_source_invalid",
-    ),
-    "promote-consumed": (
-        "POST",
-        "/api/upload",
-        {"staged_file_id": "consumed"},
-        409,
-        "staged_file_consumed",
-    ),
-}
-
-
-@pytest.mark.parametrize("kind", sorted(STAGED_PINS))
-def test_pin_staged_source_refusals(upload_environment, monkeypatch, kind):
+def test_source_requests_for_a_missing_row_answer_not_found(upload_environment):
     client = upload_environment
-    method, path, body, status, code = STAGED_PINS[kind]
-    operation = next(op for op in OPERATIONS if (op.method.upper(), op.path) == (method, path))
-    staged = {
-        "missing": str(uuid4()),
-        "staged": _staged_source(client),
-        "consumed": _staged_source(client),
-    }
+    staged = [operation for operation in OPERATIONS if operation.path.startswith(STAGED)]
+    answers = {}
+    for operation in staged:
+        key = operation_key(operation)
+        if key in {f"POST {STAGED}/split", f"POST {STAGED}/split/preview"}:
+            continue
+        body = {"layout_profile": {}} if operation.body else NOT_SET
+        if key.endswith("specified-schema"):
+            body = {"timezone": "UTC"}
+        query = {"reader": "cedex_bio_ht"} if key.endswith("reader-keys") else None
+        answers[key] = refusal(send(client, {}, key, query=query, body=body))
+    answers["revision"] = refusal(send(client, {}, f"GET {PROFILE}"))
+    promoted = {"staged_file_id": str(uuid4()), "timezone": "UTC"}
+    answers["promotion"] = refusal(_form(client, "/api/upload", promoted))
+
+    assert answers == dict.fromkeys(answers, (404, "not_found"))
+
+
+def test_upload_form_refusals_conform(upload_environment, ambr_station_zip):
+    client = upload_environment
+    consumed = _staged_source(client)
     promoted = client.post(
         "/api/upload",
         headers=keyed({}),
-        files={"staged_file_id": (None, staged["consumed"]), "timezone": (None, "UTC")},
+        files={"staged_file_id": (None, consumed), "timezone": (None, "UTC")},
     )
     assert promoted.status_code == 202, promoted.text
-    if kind == "stage-too-large":
-        monkeypatch.setattr(upload_storage, "MAX_FILE_SIZE", 2)
-    kwargs = {"headers": keyed({})}
-    if isinstance(body, dict) and "staged_file_id" in body:
-        body = {**body, "staged_file_id": staged[body["staged_file_id"]], "timezone": "UTC"}
-    if body is not None:
-        kwargs.update(body=body, media_type="multipart/form-data")
-    if operation.path_parameters:
-        kwargs["path_parameters"] = {"source_file_id": str(uuid4())}
-    if kind == "list-cursor":
-        kwargs["query"] = {"cursor": ""}
+    station = {"file_kind": "ambr250_station", "timezone": "UTC"}
+    reader = json.dumps({"reader": "cedex_bio_ht", "analytes": {"ODB": "od_600"}})
+    for body, expected in (
+        ({"file": b""}, (422, "upload_csv_extension_unsupported")),
+        ({"file": b"", **station}, (422, "ambr_zip_extension_unsupported")),
+        (
+            {"file": b"", "file_kind": "assay", "assay_reader": reader},
+            (422, "assay_reader_extension_unsupported"),
+        ),
+        ({"file": PLAIN_CSV, "layout_profile": "null"}, (422, "layout_profile_invalid")),
+        (
+            {"staged_file_id": _staged_source(client), "file": PLAIN_CSV, "timezone": "UTC"},
+            (422, "upload_source_invalid"),
+        ),
+        ({"staged_file_id": consumed, "timezone": "UTC"}, (409, "staged_file_consumed")),
+    ):
+        assert refusal(_form(client, "/api/upload", body)) == expected, body
+    for body in (
+        {"file": b"", "destination": "0"},
+        {"file": b"", "ambr_options": "0"},
+        {"file": b"", "file_kind": "ambr250_station"},
+    ):
+        assert _form(client, "/api/upload", body).status_code == 422, body
 
-    response = check_case(operation.Case(**kwargs), client)
-
-    assert response.status_code == status, response.text
-    if code is not None:
-        assert response.json()["detail"]["code"] == code
-
-
-PREVIEW = "/api/source-files/{source_file_id}/preview"
-INSPECTION = "/api/source-files/{source_file_id}/inspection"
-PREVIEW_PINS = {
-    "inspect-missing": ("GET", INSPECTION, False, None, 404, "not_found"),
-    "inspect-bound": ("GET", INSPECTION, True, None, 413, "preview_bound_exceeded"),
-    "preview-bound": (
-        "POST",
-        PREVIEW,
-        True,
-        {"layout_profile": CONTROLLER_GERMAN},
-        413,
-        "preview_bound_exceeded",
-    ),
-    "preview-missing": ("POST", PREVIEW, False, {"layout_profile": {}}, 404, "not_found"),
-    "preview-profile": (
-        "POST",
-        PREVIEW,
-        True,
-        {"layout_profile": {"grammar_version": 1}},
-        422,
-        "layout_profile_invalid",
-    ),
-    "preview-too-large": (
-        "POST",
-        PREVIEW,
-        True,
-        {"layout_profile": {"pad": "x" * PREVIEW_BODY_BYTES}},
-        413,
-        "source_file_preview_too_large",
-    ),
-}
+    form: dict[str, Any] = {
+        **station,
+        "ambr_options": json.dumps({"channels": ["Temperature_SP (°C)"]}),
+    }
+    headers = keyed({})
+    case = schema["/api/upload"]["post"].Case(body=form, media_type=MULTIPART, headers=headers)
+    archive = ("station.zip", ambr_station_zip().read_bytes(), "application/zip")
+    response = client.post("/api/upload", headers=headers, files={"file": archive}, data=form)
+    case.validate_response(response, checks=[openapi_checks.response_schema_conformance])
+    assert refusal(response) == (422, "ambr_channel_setpoint")
 
 
-STATION_CHANNELS = "/api/source-files/{source_file_id}/ambr-channels"
-STATION_CHANNEL_PINS = {
-    "station": ("station.zip", 200, None),
-    "missing": (None, 404, "not_found"),
-    "not-a-zip": ("staged.csv", 422, "ambr_zip_invalid"),
-}
-
-
-@pytest.mark.parametrize("kind", sorted(STATION_CHANNEL_PINS))
-def test_pin_staged_station_channels(upload_environment, ambr_station_zip, kind):
+def test_staged_source_refusals_conform(upload_environment, monkeypatch):
     client = upload_environment
-    name, status, code = STATION_CHANNEL_PINS[kind]
-    operation = next(op for op in OPERATIONS if op.path == STATION_CHANNELS)
-    source_file_id = str(uuid4())
-    if name == "station.zip":
-        staged = client.post(
-            "/api/source-files",
-            headers=keyed({}),
-            files={"file": (name, ambr_station_zip().read_bytes(), "application/zip")},
-        )
-        assert staged.status_code == 201, staged.text
-        source_file_id = staged.json()["result"]["id"]
-    elif name is not None:
-        source_file_id = _staged_source(client)
-    case = operation.Case(headers=keyed({}), path_parameters={"source_file_id": source_file_id})
-
-    response = check_case(case, client)
-
-    assert response.status_code == status, response.text
-    if code is not None:
-        assert response.json()["detail"]["code"] == code
-
-
-@pytest.mark.parametrize("kind", sorted(PREVIEW_PINS))
-def test_pin_staged_source_preview_refusals(upload_environment, monkeypatch, kind):
-    client = upload_environment
-    method, path, staged, body, status, code = PREVIEW_PINS[kind]
+    source = {"source_file_id": _staged_source(client)}
+    preview = f"POST {STAGED}/preview"
+    split = {"rows": [{"series": "0", "destination": None, "new_run_name": ""}]}
+    not_a_zip = {"file": b"PK\x03\x04 not a zip"}
+    unsupported = _form(client, "/api/source-files", {"file": b"%PDF-1.7"})
+    assert refusal(unsupported) == (422, "source_file_type_unsupported")
+    assert _form(client, "/api/source-files", not_a_zip).status_code == 415
+    keys = f"GET {STAGED}/assay-reader-keys"
+    not_a_report = send(client, {}, keys, path=source, query={"reader": "cedex_bio_ht"})
+    assert refusal(not_a_report) == (422, "bio_ht_title_invalid")
     monkeypatch.setattr(source_file_preview, "PREVIEW_BYTES", {"delimited": 1, "workbook": 1})
-    operation = next(op for op in OPERATIONS if (op.method.upper(), op.path) == (method, path))
-    source_file_id = _staged_source(client) if staged else str(uuid4())
-    kwargs = {"headers": keyed({}), "path_parameters": {"source_file_id": source_file_id}}
-    if body is not None:
-        kwargs.update(body=body, media_type="application/json")
-
-    response = check_case(operation.Case(**kwargs), client)
-
-    assert (response.status_code, response.json()["detail"]["code"]) == (status, code)
-
-
-CEDEX = Path(__file__).parents[1] / "fixtures" / "analysers" / "roche_cedex_bioht_example04.txt"
-KEY_PINS = {
-    "keys-real": ("cedex", 200, None),
-    "keys-format": ("csv", 422, "bio_ht_title_invalid"),
-    "keys-missing": (None, 404, "not_found"),
-}
-
-
-@pytest.mark.parametrize("kind", sorted(KEY_PINS))
-def test_pin_assay_reader_keys(upload_environment, kind):
-    client = upload_environment
-    staged, status, code = KEY_PINS[kind]
-    operation = next(
-        op for op in OPERATIONS if op.path == "/api/source-files/{source_file_id}/assay-reader-keys"
-    )
-    if staged == "cedex":
-        response = client.post(
-            "/api/source-files",
-            headers=keyed({}),
-            files={"file": (CEDEX.name, CEDEX.read_bytes(), "text/plain")},
-        )
-        assert response.status_code == 201, response.text
-        source_file_id = response.json()["result"]["id"]
-    else:
-        source_file_id = _staged_source(client) if staged == "csv" else str(uuid4())
-    case = operation.Case(
-        path_parameters={"source_file_id": source_file_id},
-        query={"reader": "cedex_bio_ht"},
-        headers=keyed({}),
-    )
-
-    response = check_case(case, client)
-
-    assert response.status_code == status, response.text
-    if code is not None:
-        assert response.json()["detail"]["code"] == code
+    for key, query, body, expected in (
+        ("GET /api/source-files", {"cursor": ""}, NOT_SET, (422, "invalid_cursor")),
+        (f"POST {STAGED}/split", None, split, (422, "invalid_source_file_split_request")),
+        (f"GET {STAGED}/ambr-channels", None, NOT_SET, (422, "ambr_zip_invalid")),
+        (f"GET {STAGED}/inspection", None, NOT_SET, (413, "preview_bound_exceeded")),
+        (preview, None, {"layout_profile": CONTROLLER_GERMAN}, (413, "preview_bound_exceeded")),
+        (
+            preview,
+            None,
+            {"layout_profile": {"grammar_version": 1}},
+            (422, "layout_profile_invalid"),
+        ),
+        (
+            preview,
+            None,
+            {"layout_profile": {"pad": "x" * PREVIEW_BODY_BYTES}},
+            (413, "source_file_preview_too_large"),
+        ),
+    ):
+        response = send(client, {}, key, path=source, query=query, body=body)
+        assert refusal(response) == expected, (key, query)
+    monkeypatch.setattr(upload_storage, "MAX_FILE_SIZE", 2)
+    assert refusal(_form(client, "/api/source-files", not_a_zip)) == (413, "upload_too_large")

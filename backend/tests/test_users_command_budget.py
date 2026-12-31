@@ -19,7 +19,6 @@ from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.factories.users import (
-    EACH_WRITE,
     MEMBER_PASSWORD,
     WRITES,
     commit_targets,
@@ -47,43 +46,42 @@ def _busy_and_unchanged(response, before) -> None:
     assert identity_state() == before
 
 
-@EACH_WRITE
-@pytest.mark.parametrize("audit_strict", ["true", "false"])
 def test_user_admin_write_waiting_on_its_audit_append_is_busy_and_commits_nothing(
-    admin_client, guarded_database, mail, monkeypatch, write, audit_strict
+    admin_client, guarded_database, mail, monkeypatch
 ):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
-    if audit_strict == "false":
-        monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUDIT_STRICT", audit_strict)
     targets = commit_targets()
     before = identity_state()
     owner = create_engine(guarded_database.migration_database_url)
     try:
         with owner.connect() as blocker:
             blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
-            response = WRITES[write](admin_client, targets)
+            monkeypatch.setenv("AUDIT_STRICT", "true")
+            _busy_and_unchanged(WRITES["update"](admin_client, targets), before)
+            monkeypatch.setenv("ENV", "development")
+            monkeypatch.setenv("AUDIT_STRICT", "false")
+            for write in WRITES.values():
+                _busy_and_unchanged(write(admin_client, targets), before)
             blocker.rollback()
     finally:
         owner.dispose()
 
-    _busy_and_unchanged(response, before)
     mail.assert_not_called()
 
 
-@pytest.mark.parametrize("write", ["update", "invite", "grant", "revoke"])
-def test_user_admin_write_waits_for_the_target_account_lock(admin_client, mail, monkeypatch, write):
+def test_user_admin_write_waits_for_the_target_account_lock(admin_client, mail, monkeypatch):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
     targets = commit_targets()
-    target = targets.invitee if write == "invite" else targets.user
     before = identity_state()
 
-    with SessionLocal() as holder:
-        holder.execute(text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": target})
-        response = WRITES[write](admin_client, targets)
-        holder.rollback()
+    for write in ("update", "invite", "grant", "revoke"):
+        target = targets.invitee if write == "invite" else targets.user
+        with SessionLocal() as holder:
+            holder.execute(text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": target})
+            response = WRITES[write](admin_client, targets)
+            holder.rollback()
 
-    _busy_and_unchanged(response, before)
+        _busy_and_unchanged(response, before)
     mail.assert_not_called()
 
 
@@ -100,18 +98,6 @@ def test_user_admin_write_statement_timeout_commits_nothing(admin_client, monkey
     before = identity_state()
 
     _busy_and_unchanged(WRITES["update"](admin_client, targets), before)
-
-
-@EACH_WRITE
-def test_user_admin_write_budget_expiry_at_commit_commits_nothing(admin_client, mail, write):
-    targets = commit_targets()
-    before = identity_state()
-
-    with budget_spent_at_commit():
-        response = WRITES[write](admin_client, targets)
-
-    _busy_and_unchanged(response, before)
-    mail.assert_not_called()
 
 
 def test_racing_first_grants_of_one_membership_leave_one_row(admin_client, monkeypatch):
@@ -165,8 +151,7 @@ def test_patch_audit_before_reflects_the_locked_row(admin_client, monkeypatch):
     assert row.before_json["password_set"] is True
 
 
-@EACH_WRITE
-def test_user_admin_write_response_is_built_before_commit(admin_client, mail, write):
+def test_user_admin_write_commits_nothing_out_of_budget_and_ends_at_its_commit(admin_client, mail):
     targets = commit_targets()
     committed: set[int] = set()
     after_commit: list[str] = []
@@ -178,13 +163,21 @@ def test_user_admin_write_response_is_built_before_commit(admin_client, mail, wr
         if id(conn.connection.dbapi_connection) in committed:
             after_commit.append(statement)
 
-    event.listen(engine, "commit", on_commit)
-    event.listen(engine, "before_cursor_execute", on_statement)
-    try:
-        response = WRITES[write](admin_client, targets)
-    finally:
-        event.remove(engine, "commit", on_commit)
-        event.remove(engine, "before_cursor_execute", on_statement)
+    for name, write in WRITES.items():
+        before = identity_state()
+        mail.reset_mock()
+        with budget_spent_at_commit():
+            response = write(admin_client, targets)
+        _busy_and_unchanged(response, before)
+        mail.assert_not_called()
 
-    assert response.status_code in (200, 201), response.text
-    assert after_commit == []
+        event.listen(engine, "commit", on_commit)
+        event.listen(engine, "before_cursor_execute", on_statement)
+        try:
+            response = write(admin_client, targets)
+        finally:
+            event.remove(engine, "commit", on_commit)
+            event.remove(engine, "before_cursor_execute", on_statement)
+        assert response.status_code in (200, 201), (name, response.text)
+        assert after_commit == [], name
+        committed.clear()

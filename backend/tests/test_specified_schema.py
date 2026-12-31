@@ -78,8 +78,8 @@ def test_review_binds_by_header_and_unit_and_a_promotion_replays(client, preview
     }
 
 
-@pytest.mark.parametrize("wrong", ["Temprature [°C]", "Temperature [°c]"])
-def test_a_typo_needs_confirmation_and_cannot_change_after_review(client, previewing, wrong):
+def test_a_typo_needs_confirmation_and_cannot_change_after_review(client, previewing):
+    wrong = "Temprature [°C]"
     data = f"{wrong},Timestamp\n23,2026-01-01T00:00:00Z\n".encode()
     staged = _staged(client, previewing, "script.csv", data)
     suggestion = "Temperature [°C]"
@@ -124,7 +124,7 @@ def test_a_typo_needs_confirmation_and_cannot_change_after_review(client, previe
     )
 
 
-def test_workbook_requires_a_sheet_and_never_guesses_through_a_bad_unit(client, previewing):
+def test_a_review_asks_for_a_sheet_or_a_correction_and_never_guesses(client, previewing):
     data = workbook(
         {
             "Bad": Sheet([["Time [h]", "Temperature [mg/L]"], [0, 7]]),
@@ -140,26 +140,22 @@ def test_workbook_requires_a_sheet_and_never_guesses_through_a_bad_unit(client, 
     good = _review(client, previewing, staged, sheet="Good")
     assert good["upload"]["sheet"] == "Good"
 
+    for headers, wrong, suggestion in (
+        ("Temperature [°c],Time [min]", "Temperature [°c]", "Temperature [°C]"),
+        ("Temperature [°C],Tiem [min]", "Tiem [min]", "Time [min]"),
+    ):
+        staged = _staged(client, previewing, "script.csv", f"{headers}\n22,30\n".encode())
+        review = _review(client, previewing, staged)
+        assert review["columns"] == [{"header": wrong, "matched": False, "suggestion": suggestion}]
+        assert review["upload"] is None
+        reviewed = _review(client, previewing, staged, corrections={wrong: suggestion})
+        assert reviewed["preview"]["series"][0]["first"]["time_hours"] == 0.5
 
-def test_clock_suggestion_preserves_the_stated_scale_and_requires_acceptance(client, previewing):
-    data = "Temperature [°C],Tiem [min]\n22,30\n".encode()
-    staged = _staged(client, previewing, "script.csv", data)
-    review = _review(client, previewing, staged)
-    assert review["columns"] == [
-        {"header": "Tiem [min]", "matched": False, "suggestion": "Time [min]"}
-    ]
-    assert review["upload"] is None
-    reviewed = _review(client, previewing, staged, corrections={"Tiem [min]": "Time [min]"})
-    assert reviewed["preview"]["series"][0]["first"]["time_hours"] == 0.5
-
-
-@pytest.mark.parametrize("bad", ["Time [h],Time [d]", "Tiem [s],Tme [h]", "Time [ms],ph [pH]"])
-def test_an_ambiguous_or_unsupported_clock_has_no_guess(client, previewing, bad):
-    data = f"{bad},Temperature [°C]\n1,2,22\n".encode()
-    staged = _staged(client, previewing, "script.csv", data)
-    review = _review(client, previewing, staged)
-    assert review["upload"] is None and review["columns"] == []
-    assert "exactly one" in review["problem"]
+    for clocks in ("Time [h],Time [d]", "Tiem [s],Tme [h]", "Time [ms],ph [pH]"):
+        data = f"{clocks},Temperature [°C]\n1,2,22\n".encode()
+        review = _review(client, previewing, _staged(client, previewing, "script.csv", data))
+        assert review["upload"] is None and review["columns"] == [], clocks
+        assert "exactly one" in review["problem"], clocks
 
 
 def test_a_catalog_change_after_promotion_keeps_the_receipt_but_stops_ingestion(client, previewing):

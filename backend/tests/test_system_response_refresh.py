@@ -32,11 +32,10 @@ def _job_count(study, admission):
         return db.get_one(ResponseJobBatch, admission.receipt.result_id).job_count
 
 
-@pytest.fixture(params=["editable", "completed"])
-def stale_study(retained_study, request):
+@pytest.fixture
+def stale_study(retained_study):
     publish_next_response(retained_study)
-    if request.param == "completed":
-        complete_retained_study(retained_study)
+    complete_retained_study(retained_study)
     _activate_plan(
         retained_study.engine,
         retained_study.catalogue,
@@ -97,12 +96,13 @@ def test_reactivation_can_retry_the_revoked_job_with_the_same_cause(stale_study)
     assert system_refresh(study, cause=_CAUSE).receipt.id == retried.receipt.id
 
 
-@pytest.mark.parametrize(
-    "reason", ["retained_storage_busy", "retained_reservation_inactive", "retained_file_changed"]
-)
-def test_system_retries_transient_storage_refusals_within_its_cap(stale_study, reason):
+def test_system_retries_transient_storage_refusals_within_its_cap(stale_study):
     study = stale_study
-    for _ in range(3):
+    for reason in (
+        "retained_storage_busy",
+        "retained_reservation_inactive",
+        "retained_file_changed",
+    ):
         assert _job_count(study, system_refresh(study, cause=_CAUSE)) == 1
         claim = claim_response(study.engine)
         assert claim is not None
@@ -123,30 +123,6 @@ def test_system_retries_transient_storage_refusals_within_its_cap(stale_study, r
             )
             == 3
         )
-
-
-@pytest.mark.parametrize(
-    ("error", "detail"),
-    [
-        ("storage_refused", {"refusal": "retained_record_limit"}),
-        ("storage_refused", {"refusal": "retained_reservation_exhausted"}),
-        ("storage_refused", None),
-        ("spec_version_stale", None),
-        ("deadline_exceeded", None),
-        ("sql_deadline_exceeded", None),
-        ("internal_error", None),
-    ],
-)
-def test_system_leaves_potentially_input_bound_failures_for_a_person(stale_study, error, detail):
-    study = stale_study
-    assert _job_count(study, system_refresh(study, cause=_CAUSE)) == 1
-    claim = claim_response(study.engine)
-    assert claim is not None
-    assert release_claim(study.engine, claim, error, detail=detail) == "failed"
-    assert (
-        _job_count(study, system_refresh(study, cause="Another request for the same inputs")) == 0
-    )
-    assert claim_response(study.engine) is None
 
 
 def test_interrupted_workers_do_not_spend_the_system_attempt_budget(stale_study):

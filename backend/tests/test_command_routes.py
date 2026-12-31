@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -63,7 +63,7 @@ def _app(family, endpoint, *, dependencies=()):
     ],
 )
 def test_route_family_preserves_validation_and_cache_policy(family, code, private):
-    def endpoint(payload: Payload):
+    def endpoint(payload: Payload, offset: int = Query(0, ge=0, le=100)):
         headers = {"Cache-Control": "public", "Retry-After": "3"}
         if payload.refuse:
             raise HTTPException(409, detail={"code": "refused"}, headers=headers)
@@ -93,6 +93,11 @@ def test_route_family_preserves_validation_and_cache_policy(family, code, privat
             }
         }
         assert "cache-control" not in invalid.headers
+    for offset, error in ((-1, "greater_than_equal"), (101, "less_than_equal")):
+        outside = client.post("/probe", params={"offset": offset}, json={"value": 1})
+        assert outside.status_code == 422
+        (detail,) = outside.json()["detail"]
+        assert (detail["loc"], detail["type"]) == (["query", "offset"], error)
 
 
 @pytest.mark.parametrize(

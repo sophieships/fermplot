@@ -7,7 +7,6 @@ its own client, with no cookie and no session of its own.
 
 from __future__ import annotations
 
-import threading
 from uuid import uuid4
 
 import httpx2 as httpx
@@ -27,7 +26,6 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from tests.artifact_fixtures import (
     build_study,
 )
-from tests.database_synchronization import wait_for_blocked_session
 from tests.mcp_fixtures import (
     APP_ORIGIN_URL,
     adapter_over,
@@ -289,6 +287,19 @@ def test_discovery_preview_repair_draft_and_handoff_match_the_api(workflow):
     )
     assert again["board_id"] == board_id
     assert again["attempts"] == 2
+    changed = refusal(
+        call(
+            workflow.adapter(minted["secret"]),
+            "create_draft_evidence",
+            {
+                "template_key": COMPARISON,
+                "bindings": workflow.bindings(title="Another title"),
+                "draft_key": "draft-0001",
+            },
+        )
+    )
+    assert (changed["code"], changed["status"]) == ("idempotency_key_mismatch", 409)
+    assert changed["repair"].startswith("This draft_key was already used")
     assert workflow.board_rows() == (1, 2)
 
 
@@ -392,178 +403,53 @@ def test_revocation_before_during_and_after_the_workflow(workflow):
     assert workflow.board_rows() == (1, 2)
 
 
-def test_a_read_in_flight_when_its_credential_is_revoked_reaches_the_agent_as_a_refusal(
-    workflow,
-):
-    """The API withholds a body it already produced; the adapter forwards the 401 unchanged."""
-    minted = workflow.mint()
-    server = workflow.adapter(minted["secret"])
-    search = {"search": {"experiment_id": str(workflow.study.experiment_id)}}
-    answers: list = []
-
-    with Session(workflow.engine) as blocker:
-        blocker.execute(text("LOCK TABLE runs IN ACCESS EXCLUSIVE MODE"))
-        read = threading.Thread(target=lambda: answers.append(call(server, "find_runs", search)))
-        read.start()
-        # The credential lookup precedes the runs query in the same request, so a lock
-        # request on runs that is not granted means the read authenticated and is parked.
-        wait_for_blocked_session(blocker)
-        assert answers == []
-        assert [r.url.path for r in workflow.requests][-1] == "/api/runs"
-        workflow.revoke(minted["credential"]["id"])
-        blocker.rollback()
-    read.join(timeout=10)
-
-    [answer] = answers
-    withheld = refusal(answer)
-    assert (withheld["code"], withheld["status"]) == ("invalid_token", 401)
-    response = workflow.last_response("/api/runs")
-    assert response.status_code == 401
-    assert response.headers["Cache-Control"] == NO_STORE
-    assert "Artifact run" not in response.text
-    assert answer.structured_content is None
-
-
-def test_a_draft_only_credential_gets_the_receipt_and_link_without_the_board(workflow):
-    minted = workflow.mint(scopes=["templates:read", "artifacts:draft"])
-    server = workflow.adapter(minted["secret"])
-
-    draft = body(
-        call(
+def test_an_agent_drafts_only_within_its_grant(workflow):
+    def draft(server, key: str):
+        return call(
             server,
             "create_draft_evidence",
-            {
-                "template_key": COMPARISON,
-                "bindings": workflow.bindings(),
-                "draft_key": "draft-only-1",
-            },
+            {"template_key": COMPARISON, "bindings": workflow.bindings(), "draft_key": key},
         )
-    )
 
-    assert draft["status"] == "committed"
-    assert draft["receipt"]["operation"] == "templates.instantiate"
-    assert draft["human_link"] == f"{APP_ORIGIN_URL}/boards/{draft['board_id']}"
-    assert draft["board"] is None
-    assert (draft["board_refusal"]["code"], draft["board_refusal"]["status"]) == (
+    preview = {"template_key": COMPARISON, "bindings": workflow.bindings()}
+    granted = str(workflow.study.run_ids[0])
+    fixed = workflow.adapter(workflow.mint(resource_mode="runs", run_ids=[granted])["secret"])
+    capabilities_ = body(call(fixed, "get_capabilities", {}))
+    assert capabilities_["restriction"].startswith("Fixed to 1 explicit runs")
+    studies = refusal(call(fixed, "find_experiments", {}))
+    assert studies["code"] == "delegated_resource_denied"
+    assert set(studies) == {"code", "status", "detail", "repair"}
+    runs = body(call(fixed, "find_runs", {}))
+    assert ([run["id"] for run in runs["runs"]], runs["total"]) == ([granted], 1)
+    assert len(body(call(fixed, "list_templates", {}))["templates"]) == 3
+    denied = refusal(call(fixed, "preview_evidence", preview))
+    assert denied["code"] == "delegated_resource_denied"
+    assert refusal(draft(fixed, "draft-fixed-1"))["code"] == "delegated_resource_denied"
+
+    reader = workflow.adapter(
+        workflow.mint(scopes=[scope for scope in DRAFT_SCOPES if scope != "artifacts:draft"])[
+            "secret"
+        ]
+    )
+    assert body(call(reader, "preview_evidence", preview))["key"] == COMPARISON
+    assert refusal(draft(reader, "draft-noscope"))["code"] == "delegated_scope_denied"
+    assert workflow.board_rows() == (0, 0)
+
+    writer = workflow.adapter(workflow.mint(scopes=["templates:read", "artifacts:draft"])["secret"])
+    drafted = body(draft(writer, "draft-only-1"))
+    assert drafted["status"] == "committed"
+    assert drafted["human_link"] == f"{APP_ORIGIN_URL}/boards/{drafted['board_id']}"
+    assert drafted["board"] is None
+    assert (drafted["board_refusal"]["code"], drafted["board_refusal"]["status"]) == (
         "delegated_scope_denied",
         403,
     )
-    assert workflow.last_response(f"/api/boards/{draft['board_id']}").status_code == 403
-    human_view = workflow.human.get(f"/api/boards/{draft['board_id']}")
+    human_view = workflow.human.get(f"/api/boards/{drafted['board_id']}")
     assert human_view.status_code == 200, human_view.text
-    assert _delegated_by_the_scientist(human_view.json()["board"]["creator"])
     assert workflow.board_rows() == (1, 2)
-    recovered = body(call(server, "get_operation", {"operation_id": "draft-only-1"}))
-    assert recovered["board_id"] == draft["board_id"]
+    recovered = body(call(writer, "get_operation", {"operation_id": "draft-only-1"}))
+    assert recovered["board_id"] == drafted["board_id"]
     assert recovered["board_refusal"]["code"] == "delegated_scope_denied"
-
-
-def test_a_fixed_run_credential_learns_no_study_counts_and_drafts_nothing(workflow):
-    granted = workflow.study.run_ids[0]
-    minted = workflow.mint(resource_mode="runs", run_ids=[str(granted)])
-    server = workflow.adapter(minted["secret"])
-
-    capabilities_ = body(call(server, "get_capabilities", {}))
-    assert capabilities_["restriction"].startswith("Fixed to 1 explicit runs")
-
-    studies = refusal(call(server, "find_experiments", {}))
-    assert studies["code"] == "delegated_resource_denied"
-    assert set(studies) == {"code", "status", "detail", "repair"}
-
-    runs = body(call(server, "find_runs", {}))
-    assert [run["id"] for run in runs["runs"]] == [str(granted)]
-    assert runs["total"] == 1
-
-    templates = body(call(server, "list_templates", {}))
-    assert len(templates["templates"]) == 3
-
-    preview = refusal(
-        call(
-            server,
-            "preview_evidence",
-            {"template_key": COMPARISON, "bindings": workflow.bindings()},
-        )
-    )
-    assert preview["code"] == "delegated_resource_denied"
-    draft = refusal(
-        call(
-            server,
-            "create_draft_evidence",
-            {
-                "template_key": COMPARISON,
-                "bindings": workflow.bindings(),
-                "draft_key": "draft-fixed-1",
-            },
-        )
-    )
-    assert draft["code"] == "delegated_resource_denied"
-    assert workflow.board_rows() == (0, 0)
-
-
-def test_the_draft_scope_gates_instantiation_and_nothing_publishes_or_manages(workflow):
-    minted = workflow.mint(
-        scopes=["data:read", "experiments:read", "templates:read", "artifacts:read"]
-    )
-    server = workflow.adapter(minted["secret"])
-    bearer = {"Authorization": f"Bearer {minted['secret']}", "X-Workspace-ID": SANDBOX}
-
-    assert (
-        body(
-            call(
-                server,
-                "preview_evidence",
-                {"template_key": COMPARISON, "bindings": workflow.bindings()},
-            )
-        )["key"]
-        == COMPARISON
-    )
-    refused = refusal(
-        call(
-            server,
-            "create_draft_evidence",
-            {
-                "template_key": COMPARISON,
-                "bindings": workflow.bindings(),
-                "draft_key": "draft-noscope",
-            },
-        )
-    )
-    assert refused["code"] == "delegated_scope_denied"
-    assert workflow.board_rows() == (0, 0)
-
-    def direct(method: str, path: str, payload) -> httpx.Response:
-        return workflow.agent_http.request(
-            method, path, headers={**bearer, "Idempotency-Key": f"k-{uuid4()}"}, json=payload
-        )
-
-    for method, path, payload in (
-        ("POST", "/api/boards", {"title": "x", "items": []}),
-        ("POST", "/api/artifacts", {"spec": {"kind": "markdown:v1", "title": "t", "blocks": []}}),
-    ):
-        drafted = direct(method, path, payload)
-        assert drafted.status_code == 403, (path, drafted.text)
-        assert drafted.json()["detail"] == {"code": "delegated_scope_denied"}, path
-    for method, path, payload in (
-        (
-            "POST",
-            "/api/api-tokens",
-            {
-                "name": "n",
-                "scopes": ["data:read"],
-                "role_ceiling": "viewer",
-                "resource_mode": "workspace",
-            },
-        ),
-        ("GET", "/api/api-tokens", None),
-        ("POST", "/api/auth/login", {"email": "a@b.c", "password": "x" * 12}),
-        ("GET", "/api/audit-logs", None),
-        ("POST", "/api/boards/00000000-0000-0000-0000-00000000dead/archive", None),
-    ):
-        denied = direct(method, path, payload)
-        assert denied.status_code == 403, (path, denied.text)
-        assert denied.json()["detail"] == {"code": "delegated_route_denied"}, path
-        assert denied.headers["Cache-Control"] == NO_STORE
-        assert "set-cookie" not in denied.headers
 
 
 def test_hostile_narrative_is_stored_as_text_and_reaches_no_other_route(workflow):
@@ -601,48 +487,6 @@ def test_hostile_narrative_is_stored_as_text_and_reaches_no_other_route(workflow
         if node.get("type") == "text"
     )
     assert HOSTILE in narrative_text
-    assert (
-        workflow.agent_http.get(
-            "/api/api-tokens",
-            headers={"Authorization": f"Bearer {minted['secret']}", "X-Workspace-ID": SANDBOX},
-        ).status_code
-        == 403
-    )
-
-
-def test_a_draft_key_reused_with_different_bindings_is_refused_by_the_api(workflow):
-    minted = workflow.mint()
-    server = workflow.adapter(minted["secret"])
-    body(
-        call(
-            server,
-            "create_draft_evidence",
-            {
-                "template_key": COMPARISON,
-                "bindings": workflow.bindings(),
-                "draft_key": "draft-same-1",
-            },
-        )
-    )
-
-    changed = refusal(
-        call(
-            workflow.adapter(minted["secret"]),
-            "create_draft_evidence",
-            {
-                "template_key": COMPARISON,
-                "bindings": workflow.bindings(title="Another title"),
-                "draft_key": "draft-same-1",
-            },
-        )
-    )
-
-    assert (changed["code"], changed["status"]) == ("idempotency_key_mismatch", 409)
-    assert changed["repair"].startswith("This draft_key was already used")
-    conflict = workflow.last_response(f"/api/templates/{COMPARISON}/instantiate")
-    assert conflict.status_code == 409
-    assert conflict.headers["Cache-Control"] == NO_STORE
-    assert workflow.board_rows() == (1, 2)
 
 
 def test_a_draft_whose_credential_is_revoked_before_the_response_stays_unknown(

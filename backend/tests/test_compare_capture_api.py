@@ -79,7 +79,7 @@ def _saved_evidence(study, artifact_id):
     )
 
 
-def test_compare_capture_prepares_inline_and_stale_pins_publish_nothing(series_study):
+def test_a_stale_capture_pin_publishes_no_artifact_and_no_version(series_study):
     study = series_study
     _record_shift(study, study.run_ids[0], 1)
     spec = _capture_spec(study)
@@ -104,8 +104,23 @@ def test_compare_capture_prepares_inline_and_stale_pins_publish_nothing(series_s
     assert saved.status_code == 201, saved.text
     assert saved.json()["result"]["kind"] == "artifact"
     assert study.client.get("/api/artifact-materialization-requests").json()["items"] == []
-    detail = _detail(study, saved.json()["result"]["id"])
+    artifact_id = saved.json()["result"]["id"]
+    detail = _detail(study, artifact_id)
     assert detail["head_materialization"]["payload"]["series"][1]["times"] == [-2.0, -1.0, 0.0]
+
+    before = _saved_evidence(study, artifact_id)
+    stale = _post_version(study, artifact_id, spec)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "compare_capture_inputs_changed"
+    assert _saved_evidence(study, artifact_id) == before
+
+    current_spec = _capture_spec(study)
+    saved = _post_version(study, artifact_id, current_spec)
+    assert saved.status_code == 200, saved.text
+    detail = _detail(study, artifact_id)
+    assert detail["artifact"]["version_count"] == 2
+    payload = detail["head_materialization"]["payload"]
+    assert payload["compare_capture"] == current_spec["compare_capture"]
 
 
 def test_compare_capture_uses_the_active_plan_pin(series_study):
@@ -130,8 +145,7 @@ def test_compare_capture_uses_the_active_plan_pin(series_study):
     )
 
 
-@pytest.mark.parametrize("operation", ["refresh", "versions"])
-def test_compare_evidence_recaptures_current_anchors(series_study, operation):
+def test_compare_evidence_recaptures_current_anchors(series_study):
     study = series_study
     first = _record_shift(study, study.run_ids[0], 1)
     spec = _capture_spec(study)
@@ -142,15 +156,14 @@ def test_compare_evidence_recaptures_current_anchors(series_study, operation):
 
     del spec["compare_capture"]
     reply = study.client.post(
-        f"/api/artifacts/{artifact_id}/{operation}",
+        f"/api/artifacts/{artifact_id}/refresh",
         headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
-        json={"spec": spec} if operation == "versions" else None,
     )
     complete_materialization(study, reply)
 
     detail = _detail(study, artifact_id)
     head = detail["head_materialization"]
-    assert detail["artifact"]["version_count"] == (2 if operation == "versions" else 1)
+    assert detail["artifact"]["version_count"] == 1
     assert head["id"] != before["head_materialization"]["id"]
     capture = head["payload"]["compare_capture"]
     assert [item["event_id"] for item in capture["event_alignment"]["anchors"]] == [first, latest]
@@ -167,29 +180,13 @@ def test_compare_evidence_recaptures_current_anchors(series_study, operation):
     assert original.json()["payload_hash"] == before["head_materialization"]["payload_hash"]
     assert old_capture["event_alignment"]["anchors"][1]["status"] == "missing"
 
-
-def test_a_stale_capture_pin_publishes_no_new_version(series_study):
-    study = series_study
-    _record_shift(study, study.run_ids[0], 1)
-    stale_spec = _capture_spec(study)
-    artifact_id = _created_artifact(study, stale_spec)
-    before = _saved_evidence(study, artifact_id)
-    _record_shift(study, study.run_ids[1], 2)
-
-    stale = _post_version(study, artifact_id, stale_spec)
-
-    assert stale.status_code == 409, stale.text
-    assert stale.json()["detail"]["code"] == "compare_capture_inputs_changed"
-    assert _saved_evidence(study, artifact_id) == before
-
-    current_spec = _capture_spec(study)
-    saved = _post_version(study, artifact_id, current_spec)
-
-    assert saved.status_code == 200, saved.text
+    versioned = _post_version(study, artifact_id, spec)
+    complete_materialization(study, versioned)
     detail = _detail(study, artifact_id)
     assert detail["artifact"]["version_count"] == 2
-    payload = detail["head_materialization"]["payload"]
-    assert payload["compare_capture"] == current_spec["compare_capture"]
+    recaptured = detail["head_materialization"]["payload"]["compare_capture"]
+    anchors = recaptured["event_alignment"]["anchors"]
+    assert [item["event_id"] for item in anchors] == [first, latest]
 
 
 def _record_second_shift(study):
@@ -197,7 +194,7 @@ def _record_second_shift(study):
 
 
 def _switch_active_plan(study):
-    _activate_plan(study.engine, study.catalogue)
+    _activate_plan(study.engine, study.catalogue, absent_unit="adopt_canonical")
 
 
 def _change_while_blocked(study, locked, change, command):
@@ -212,38 +209,32 @@ def _change_while_blocked(study, locked, change, command):
         return pending.result(timeout=30)
 
 
-@pytest.mark.parametrize("change", [_record_second_shift, _switch_active_plan])
-def test_a_capture_pin_outdated_after_preparation_publishes_no_new_version(series_study, change):
+def test_a_capture_pin_outdated_after_preparation_publishes_nothing(series_study):
     study = series_study
     _record_shift(study, study.run_ids[0], 1)
-    spec = _capture_spec(study)
-    artifact_id = _created_artifact(study, spec)
+    artifact_id = _created_artifact(study, _capture_spec(study))
     before = _saved_evidence(study, artifact_id)
 
-    refused = _change_while_blocked(
-        study,
-        (Artifact, artifact_id),
-        change,
-        lambda: _post_version(study, artifact_id, spec),
-    )
+    def refused(locked, change, command):
+        reply = _change_while_blocked(study, locked, change, command)
+        assert reply.status_code == 409, reply.text
+        assert reply.json()["detail"]["code"] == "compare_capture_inputs_changed"
+        assert _saved_evidence(study, artifact_id) == before
+        assert len(study.client.get("/api/artifacts").json()["items"]) == 1
 
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "compare_capture_inputs_changed"
-    assert _saved_evidence(study, artifact_id) == before
-
-
-def test_a_plan_switch_after_preparation_publishes_no_pinned_artifact(series_study):
-    study = series_study
-    _record_shift(study, study.run_ids[0], 1)
     spec = _capture_spec(study)
+    artifact = (Artifact, artifact_id)
+    refused(artifact, _record_second_shift, lambda: _post_version(study, artifact_id, spec))
 
-    refused = _change_while_blocked(
-        study, (Run, study.run_ids[0]), _switch_active_plan, lambda: _create(study, spec)
+    spec = _capture_spec(study)
+    refused(artifact, _switch_active_plan, lambda: _post_version(study, artifact_id, spec))
+
+    spec = _capture_spec(study)
+    refused(
+        (Run, study.run_ids[0]),
+        lambda study: _activate_plan(study.engine, study.catalogue),
+        lambda: _create(study, spec),
     )
-
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "compare_capture_inputs_changed"
-    assert study.client.get("/api/artifacts").json()["items"] == []
 
 
 def test_compare_capture_freezes_each_anchor_and_refuses_changed_inputs(artifact_study):

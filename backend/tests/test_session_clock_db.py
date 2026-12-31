@@ -82,21 +82,18 @@ def test_a_deactivation_racing_a_sign_out_keeps_the_sign_out_reason(requires_pos
     assert session_reasons(user_id) == {family_id: SessionRevocationReason.LOGOUT}
 
 
-@pytest.mark.parametrize(
-    ("column", "bound"),
-    [("created_at", session_ttl), ("last_rotated_at", lambda: refresh_ttl() + ROTATION_GRACE)],
-)
-def test_a_family_that_lapses_while_a_transaction_runs_is_not_live_after(
-    requires_postgres, column, bound
-):
+def test_a_family_that_lapses_while_a_transaction_runs_is_not_live_after(requires_postgres):
     user_id = account()
-    family_id = commit_session(user_id)
+    bounds = {"created_at": session_ttl(), "last_rotated_at": refresh_ttl() + ROTATION_GRACE}
+    lapsing = {column: commit_session(user_id) for column in bounds}
 
     with SessionLocal() as db:
-        _set_on_database_clock(db, family_id, column, bound() - timedelta(seconds=1))
+        for column, bound in bounds.items():
+            _set_on_database_clock(db, lapsing[column], column, bound - timedelta(seconds=1))
         db.execute(text("SELECT pg_sleep(1.2)"))
 
-        assert not session_is_live(db, family_id, user_id)
+        for column, family_id in lapsing.items():
+            assert not session_is_live(db, family_id, user_id), column
 
 
 def _rotated_once(client, user_id):
@@ -125,26 +122,22 @@ def test_a_replay_inside_the_grace_on_the_database_clock_answers_the_current_tok
     assert session_reasons(user_id) == {family_id: None}
 
 
-@pytest.mark.parametrize(
-    ("age", "refreshes"), [(timedelta(hours=-1), True), (timedelta(minutes=1), False)]
-)
-def test_the_demo_cap_counts_from_the_database_clock(
-    credential_client, demo_account, monkeypatch, age, refreshes
-):
+def test_the_demo_cap_counts_from_the_database_clock(credential_client, demo_account, monkeypatch):
     monkeypatch.setenv("DEMO_SESSION_HOURS", "24")
     token = assert_session_cookies(credential_client.post("/api/auth/demo"))
     [family] = families(demo_account)
-    with SessionLocal() as db:
-        _set_on_database_clock(db, family.id, "created_at", timedelta(hours=24) + age)
-        db.commit()
 
-    response = refresh_with(credential_client, token)
+    def refresh_at(age: timedelta, token: str):
+        with SessionLocal() as db:
+            _set_on_database_clock(db, family.id, "created_at", age)
+            db.commit()
+        return refresh_with(credential_client, token)
 
-    if refreshes:
-        assert response.status_code == 200, response.text
-    else:
-        assert coded(response) == INVALID_REFRESH
-        assert session_reasons(demo_account) == {family.id: "lifetime_exceeded"}
+    current = assert_session_cookies(refresh_at(timedelta(hours=23), token))
+    refused = refresh_at(timedelta(hours=24, minutes=1), current)
+
+    assert coded(refused) == INVALID_REFRESH
+    assert session_reasons(demo_account) == {family.id: "lifetime_exceeded"}
 
 
 def test_the_purge_drops_a_demo_family_past_its_cap_on_the_database_clock(

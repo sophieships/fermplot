@@ -6,16 +6,13 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Job
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from tests.response_fixtures import _put_responses, _versions, publish_next_response
-from tests.response_fixtures import resolver_without_choices as resolver_without_choices
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
 from tests.test_response_history import _admit, _history
 from tests.test_response_history import history_fixture as history_fixture
 from tests.test_response_history import scalar_fixture as scalar_fixture
-from tests.test_system_recompute import _cell, _check
 
 
 @pytest.mark.integration
@@ -117,36 +114,3 @@ def test_rate_definition_and_published_result_retain_choice_origins(
     [cell] = row["cells"]
     assert cell["non_default_choices"] == ["response_window"]
     assert "choices" not in cell and "choices" not in cell["scalar"]
-
-
-@pytest.mark.integration
-def test_system_recompute_republishes_legacy_result_with_choices(
-    resolver_without_choices, retained_study
-):
-    study = retained_study
-    publish_next_response(study)
-    _check(study)
-    path = f"/api/experiments/{study.experiment_id}/responses/{study.response_id}/history"
-
-    def history():
-        read = study.client.get(path, params={"run_id": str(study.run_id)})
-        assert read.status_code == 200, read.text
-        return read.json()["entries"]
-
-    [previous] = history()
-    assert previous["publication"]["freshness_reasons"] == []
-    assert "choices" not in previous["science"]
-    resolver_without_choices.undo()
-
-    assert _cell(study)["freshness_reasons"] == ["resolver_changed"]
-    _check(study)
-    claim = publish_next_response(study)
-    with Session(study.engine) as db:
-        assert db.get_one(Job, claim.job_id).credential_kind == "system"
-    current = _cell(study)
-    assert current["freshness"] == "current"
-    newest, older = history()
-    assert newest["analysis_result_id"] == current["analysis_result_id"]
-    assert newest["science"]["scalar"]["value"] == older["science"]["scalar"]["value"]
-    assert newest["science"]["choices"]
-    assert older == {**previous, "publication": None}

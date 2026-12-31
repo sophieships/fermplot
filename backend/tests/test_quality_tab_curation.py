@@ -65,10 +65,10 @@ def test_quality_tab_keeps_readings_visible_for_a_deactivated_metric(
 
 
 @pytest.mark.integration
-def test_quality_tab_rows_are_accepted_as_curation_targets(
+def test_quality_tab_rows_are_curation_targets_and_then_show_the_curated_value_and_quality(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """The rows the Quality tab lists carry the address its curation writes need (#1275)."""
+    """The rows the Quality tab lists carry the address its curation writes need (#1275, #1286)."""
     auth = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"Authorization": auth}
     run_id = create_run("Quality tab curation targets")
@@ -128,45 +128,8 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
     (series,) = plotted.json()["variables"]
     assert (series["values"], series["qualities"]) == ([13.0, 14.5], ["suspect", "good"])
 
-
-@pytest.mark.integration
-def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    """A curated edit shows on the Quality tab listing beside the stored value (#1286)."""
-    auth = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"Authorization": auth}
-    run_id = create_run("Quality tab curated values")
-    ingest(
-        client,
-        auth,
-        "quality-tab-curated.csv",
-        "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
-        run_id,
-    )
-
-    def listing():
-        response = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
-        assert response.status_code == 200, response.text
-        return response.json()["measurements"]
-
-    glucose_before = sorted(listing(), key=lambda row: row["time_hours"])
-    edited = _point(glucose_before[0])
-    suspect = client.post(
-        "/api/curation/measurements/mark-suspect",
-        json={"points": [edited], "reason": "Probe drift", "change_reason": "data_curation"},
-        headers=keyed(headers),
-    )
-    assert suspect.status_code == 200, suspect.text
-    edit = client.post(
-        "/api/curation/measurements/edit-value",
-        json=_edit(glucose_before[0], 12.5),
-        headers=keyed(headers),
-    )
-    assert edit.status_code == 200, edit.text
-
-    glucose = sorted(listing(), key=lambda row: row["time_hours"])
-    assert [
+    listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
+    assert sorted(
         (
             row["time_hours"],
             row["value_numeric"],
@@ -174,10 +137,10 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
             row["curated_value_numeric"],
             row["curated_quality"],
         )
-        for row in glucose
-    ] == [
-        (0.0, 13.0, "good", 12.5, "suspect"),
-        (2.0, 15.0, "good", 15.0, "good"),
+        for row in listing.json()["measurements"]
+    ) == [
+        (0.0, 13.0, "good", 13.0, "suspect"),
+        (2.0, 15.0, "good", 14.5, "good"),
     ]
 
 

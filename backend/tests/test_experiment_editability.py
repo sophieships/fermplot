@@ -14,8 +14,6 @@ from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
 
-_CLOSED = ["completed", "archived"]
-
 
 def _complete(engine, experiment_id):
     with Session(engine) as db:
@@ -26,30 +24,24 @@ def _complete(engine, experiment_id):
         db.commit()
 
 
-@pytest.mark.parametrize(
-    "status, editable",
-    [("planned", True), ("active", True)] + [(status, False) for status in _CLOSED],
-)
-def test_the_experiment_read_carries_its_editability(planning, status, editable):
+def test_the_experiment_read_carries_its_editability(planning):
     client, engine, _ = planning
-    experiment_id = uuid4()
+    statuses = ("planned", "active", "completed", "archived")
     with Session(engine) as db:
-        db.add(
-            Experiment(
-                id=experiment_id,
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                name="Study",
-                status=status,
-            )
+        db.add_all(
+            Experiment(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name=status, status=status)
+            for status in statuses
         )
         db.commit()
-    assert client.get(f"/api/experiments/{experiment_id}").json()["editable"] is editable
     listed = client.get("/api/experiments").json()["experiments"]
-    assert [row["editable"] for row in listed if row["id"] == str(experiment_id)] == [editable]
+    editable = {row["status"]: row["editable"] for row in listed}
+    assert editable == {"planned": True, "active": True, "completed": False, "archived": False}
+    for row in listed:
+        detail = client.get(f"/api/experiments/{row['id']}").json()
+        assert detail["editable"] is row["editable"]
 
 
-@pytest.mark.parametrize("status", _CLOSED)
-def test_a_move_into_a_closed_study_is_refused(planning, status):
+def test_a_move_into_a_closed_study_is_refused(planning):
     client, engine, _ = planning
     destination = uuid4()
     with Session(engine) as db:
@@ -58,7 +50,7 @@ def test_a_move_into_a_closed_study_is_refused(planning, status):
                 id=destination,
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 name="Closed",
-                status=status,
+                status="completed",
             )
         )
         db.commit()

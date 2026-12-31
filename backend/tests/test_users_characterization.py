@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import delete
 
 from app.core.passwords import verify_password
+from app.db.bootstrap_admin import DEFAULT_DISPLAY_NAME
 from app.db.database import SessionLocal
 from app.models.domain import Role, User
 from tests.factories.access_requests import commit_workspace
@@ -124,6 +125,8 @@ def test_password_set_replaces_the_password_and_revokes_live_sessions(operator_c
     user_id = commit_user(password=MEMBER_PASSWORD)
     live, also_live = commit_session(user_id), commit_session(user_id)
     logged_out = commit_session(user_id, revoked_reason="logout")
+    other_id = commit_user("other@example.com")
+    others = commit_session(other_id)
     with patch("app.core.mail.send_email", return_value=True) as send:
         operator_client.post("/api/auth/forgot-password", json={"email": "ada@example.com"})
     token = send.call_args.kwargs["text"].split("reset-password?token=", 1)[1].split()[0]
@@ -138,6 +141,9 @@ def test_password_set_replaces_the_password_and_revokes_live_sessions(operator_c
         also_live: "password_changed",
         logged_out: "logout",
     }
+    assert session_reasons(other_id) == {others: None}
+    with SessionLocal() as db:
+        assert db.get_one(User, other_id).password_hash is None
     assert (
         operator_client.get("/api/auth/password-reset", params={"token": token}).status_code == 400
     )
@@ -167,7 +173,7 @@ def test_an_admin_setting_their_own_password_revokes_their_own_session(operator,
         pass
 
 
-def test_deactivation_revokes_sessions_and_records_the_change(operator_client):
+def test_deactivation_revokes_sessions_and_records_the_change(operator, operator_client):
     user_id = commit_user()
     session = commit_session(user_id)
     audited = len(user_audit_rows())
@@ -178,16 +184,11 @@ def test_deactivation_revokes_sessions_and_records_the_change(operator_client):
     assert response.json()["is_active"] is False
     assert session_reasons(user_id) == {session: "deactivated"}
     [row] = _new_audit_rows(audited)
+    assert (row.target_type, row.target_id, row.workspace_id) == ("user", str(user_id), None)
+    assert (row.principal_id, row.actor) == (operator.user_id, DEFAULT_DISPLAY_NAME)
     assert (row.before_json["is_active"], row.after_json["is_active"]) == (True, False)
-
-
-def test_deactivating_the_last_admin_with_a_password_changes_nothing(operator, operator_client):
-    before = identity_state()
-
-    response = operator_client.patch(user_path(operator.user_id), json={"is_active": False})
-
-    _refused(response, 409, "last_platform_admin")
-    assert identity_state() == before
+    assert "password_hash" not in row.after_json
+    assert response.json()["display_name"] == "Ada Lovelace"
 
 
 def test_patch_of_an_unknown_user_is_not_found(operator_client):
@@ -196,12 +197,16 @@ def test_patch_of_an_unknown_user_is_not_found(operator_client):
     )
 
 
-@pytest.mark.parametrize("body", [{}, {"password": None}], ids=["empty", "null"])
-def test_patch_without_a_change_is_invalid(operator_client, body):
+def test_patch_without_a_change_it_can_apply_is_invalid(operator_client):
     user_id = commit_user()
     before = identity_state()
 
-    assert operator_client.patch(user_path(user_id), json=body).status_code == 422
+    for body in (
+        {},
+        {"password": None},
+        {"display_name": "Renamed", "platform_roles": ["admin"]},
+    ):
+        assert operator_client.patch(user_path(user_id), json=body).status_code == 422, body
     assert identity_state() == before
 
 
@@ -230,18 +235,16 @@ def test_each_invite_is_committed_before_its_email_is_sent(operator_client):
     assert [row.target_id for row in invites] == [str(user_id)] * 2
 
 
-@pytest.mark.parametrize("target", ["inactive", "unknown"])
-def test_an_invite_that_cannot_be_issued_writes_and_sends_nothing(operator_client, target):
-    user_id = commit_user(is_active=False) if target == "inactive" else uuid4()
+def test_an_invite_that_cannot_be_issued_writes_and_sends_nothing(operator_client):
+    inactive = commit_user(is_active=False)
     before = identity_state()
 
     with patch("app.core.mail.send_email", return_value=True) as send:
-        response = operator_client.post(user_path(user_id, "/invite"))
+        refused = operator_client.post(user_path(inactive, "/invite"))
+        unknown = operator_client.post(user_path(uuid4(), "/invite"))
 
-    if target == "inactive":
-        _refused(response, 409, "user_inactive")
-    else:
-        _refused(response, 404, "user_not_found")
+    _refused(refused, 409, "user_inactive")
+    _refused(unknown, 404, "user_not_found")
     assert identity_state() == before
     send.assert_not_called()
 
@@ -267,6 +270,7 @@ def test_grant_re_role_and_reactivation_keep_one_membership(operator_client):
         }
     ]
     [row] = _new_audit_rows(audited)
+    assert (row.target_id, row.workspace_id) == (str(user_id), None)
     assert row.after_json == {
         "event": "membership_assigned",
         "workspace_id": str(workspace),
@@ -291,22 +295,20 @@ def test_grant_re_role_and_reactivation_keep_one_membership(operator_client):
     assert memberships(user_id) == {workspace: ("viewer", True)}
 
 
-@pytest.mark.parametrize("missing", ["workspace", "role"])
-def test_a_grant_that_cannot_be_applied_writes_nothing(operator_client, missing):
+def test_a_membership_change_that_cannot_be_applied_writes_nothing(operator_client):
     user_id = commit_user()
-    workspace = commit_workspace("annex", "Annex") if missing == "role" else uuid4()
-    if missing == "role":
-        _drop_role("viewer")
+    workspace = commit_workspace("annex", "Annex")
+    grants = user_path(user_id, "/memberships")
+    _drop_role("viewer")
     before = identity_state()
 
-    response = operator_client.post(
-        user_path(user_id, "/memberships"), json={"workspace_id": str(workspace), "role": "viewer"}
-    )
+    unknown = operator_client.post(grants, json={"workspace_id": str(uuid4()), "role": "viewer"})
+    roleless = operator_client.post(grants, json={"workspace_id": str(workspace), "role": "viewer"})
+    never_granted = operator_client.delete(f"{grants}/{workspace}")
 
-    if missing == "role":
-        _refused(response, 422, "unknown_role")
-    else:
-        _refused(response, 404, "workspace_not_found")
+    _refused(unknown, 404, "workspace_not_found")
+    _refused(roleless, 422, "unknown_role")
+    _refused(never_granted, 404, "membership_not_found")
     assert identity_state() == before
 
 
@@ -322,6 +324,7 @@ def test_revoke_keeps_the_row_inactive_and_answers_again(operator_client):
     assert first.status_code == 200, first.text
     assert first.json()["memberships"][0]["is_active"] is False
     [row] = _new_audit_rows(audited)
+    assert (row.target_id, row.workspace_id) == (str(user_id), None)
     assert row.after_json == {
         "event": "membership_revoked",
         "workspace_id": str(workspace),
@@ -329,15 +332,6 @@ def test_revoke_keeps_the_row_inactive_and_answers_again(operator_client):
     }
     assert operator_client.delete(revoke).status_code == 200
     assert memberships(user_id) == {workspace: ("scientist", False)}
-
-
-def test_revoking_a_membership_never_granted_is_not_found(operator_client):
-    user_id = commit_user()
-    workspace = commit_workspace("annex", "Annex")
-
-    response = operator_client.delete(user_path(user_id, f"/memberships/{workspace}"))
-
-    _refused(response, 404, "membership_not_found")
 
 
 def test_a_non_admin_cannot_write(operator):

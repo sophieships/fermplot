@@ -58,6 +58,7 @@ def test_another_workspaces_profile_is_not_found_on_every_route(profiling, clien
     hidden = [
         client.get(profile, headers=stranger),
         client.get(f"{profile}/revisions/{revision}", headers=stranger),
+        client.get(f"{profile}/revisions/{revision}/sources", headers=stranger),
         client.post(
             f"{profile}/revisions",
             json={"source_file_id": own, "timezone": "UTC", "layout": PROFILE_LAYOUT},
@@ -85,31 +86,13 @@ def test_another_workspaces_profile_is_not_found_on_every_route(profiling, clien
     owner = profiling.session()
     review = client.get(f"{profile}/revisions/{revision}", headers=owner)
     assert review.json()["example_source_file_id"] == example
+    mismatched = client.get(f"{profile}/revisions/{approved}/sources", headers=owner)
+    assert (mismatched.status_code, mismatched.json()) == NOT_FOUND
     foreign_example = _decide(
         client, owner, profile_id, revision, preview_digest="0" * 64, source_file_id=own
     )
     assert (foreign_example.status_code, foreign_example.json()) == NOT_FOUND
     assert [_profile(client, owner, pid) for pid in (approved_profile, profile_id)] == before
-
-
-def test_a_revision_sources_list_hides_foreign_and_mismatched_revisions(
-    profiling, client, monkeypatch
-):
-    owner = profiling.session()
-    example = _staged(client, owner, "reader.csv", PLAIN_CSV)
-    profile, revision = _approved_revision(client, owner, example)
-    other_profile, _ = _approved_revision(client, owner, example, name="Other profile")
-
-    mismatched = client.get(
-        f"/api/source-profiles/{other_profile}/revisions/{revision}/sources", headers=owner
-    )
-    other_workspace()
-    hidden = client.get(
-        f"/api/source-profiles/{profile}/revisions/{revision}/sources",
-        headers=other_session(),
-    )
-
-    assert [(row.status_code, row.json()) for row in (mismatched, hidden)] == [NOT_FOUND] * 2
 
 
 def _refused(statement: str, constraint: str, **parameters) -> None:

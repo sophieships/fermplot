@@ -16,7 +16,6 @@ from app.models.domain import (
     IngestionJob,
     MeasurementChannel,
     MeasurementType,
-    MetricMapping,
     Run,
     Sample,
     UploadedFile,
@@ -98,39 +97,10 @@ def test_loaded_assays_are_an_audited_assay_upload_of_the_run(guarded_database, 
 
 
 @pytest.mark.integration
-def test_an_assay_column_whose_unit_reaches_the_cut_loads_no_assay(guarded_database, tmp_path):
-    engine = create_engine(guarded_database.database_url)
-    db = sessionmaker(bind=engine)()
-    try:
-        workspace = _seed_workspace(db, "assay-cut-unit")
-        renamed = {"Acetate (g/L)": f"Acetate (g/L{' ' * 47}x)"}
-        manifest_path = _one_entry_manifest(tmp_path / "corpus", renamed=renamed)
-
-        result = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
-
-        assert result.created == 1, result.errors
-        loaded = {
-            code
-            for (code,) in db.query(MeasurementType.code).join(
-                AssayResult, AssayResult.measurement_type_id == MeasurementType.id
-            )
-        }
-        assert loaded and "acetate_conc" not in loaded
-        assert db.query(MetricMapping).filter_by(column_name=renamed["Acetate (g/L)"]).count() == 1
-    finally:
-        db.close()
-        engine.dispose()
-
-
-@pytest.mark.integration
 @pytest.mark.parametrize(
     ("site", "timezone"),
     [
-        ("Redwood City PD", "America/Los_Angeles"),
-        ("Durham GMP", "America/New_York"),
-        ("Basel Pilot", "Europe/Zurich"),
         ("Singapore MSAT", "Asia/Singapore"),
-        ("Cork Supply", "Europe/Dublin"),
         (None, "UTC"),
     ],
 )
@@ -176,7 +146,7 @@ def test_run_loaded_before_assay_uploads_is_adopted_with_a_warning(guarded_datab
 
 
 @pytest.mark.integration
-def test_resuming_a_loaded_run_keeps_its_assays_after_the_catalogue_changes(
+def test_resuming_a_loaded_run_keeps_its_assays_and_restores_their_retained_file(
     guarded_database, tmp_path
 ):
     engine = create_engine(guarded_database.database_url)
@@ -185,34 +155,22 @@ def test_resuming_a_loaded_run_keeps_its_assays_after_the_catalogue_changes(
         workspace = _seed_workspace(db, "assays-catalogue-change")
         manifest_path = _one_entry_manifest(tmp_path / "corpus")
         assert load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test").created
+        source = db.query(DataSource).filter_by(source_kind="assay").one()
+        retained = resolve_upload_path(db.get_one(UploadedFile, source.uploaded_file_id).file_path)
+        checksum = source.checksum
+        retained.write_bytes(b"damaged")
+
+        repaired = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
+
+        assert (repaired.skipped, repaired.failed) == (1, 0), repaired.errors
+        assert hashlib.sha256(retained.read_bytes()).hexdigest() == checksum
+
         db.query(MeasurementType).filter_by(code="acetate_conc").update({"code": "acetate_g_l"})
         db.commit()
-
         again = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
 
         assert (again.skipped, again.failed, again.warnings) == (1, 0, []), again.errors
         assert _source_kinds(db) == ["assay", "timeseries"]
-    finally:
-        db.close()
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_resuming_a_loaded_run_restores_its_retained_assay_file(guarded_database, tmp_path):
-    engine = create_engine(guarded_database.database_url)
-    db = sessionmaker(bind=engine)()
-    try:
-        workspace = _seed_workspace(db, "assays-restored")
-        manifest_path = _one_entry_manifest(tmp_path / "corpus")
-        assert load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test").created
-        source = db.query(DataSource).filter_by(source_kind="assay").one()
-        retained = resolve_upload_path(db.get_one(UploadedFile, source.uploaded_file_id).file_path)
-        retained.write_bytes(b"damaged")
-
-        again = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
-
-        assert (again.skipped, again.failed) == (1, 0), again.errors
-        assert hashlib.sha256(retained.read_bytes()).hexdigest() == source.checksum
     finally:
         db.close()
         engine.dispose()

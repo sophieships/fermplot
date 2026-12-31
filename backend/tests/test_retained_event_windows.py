@@ -27,33 +27,8 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
-@pytest.mark.parametrize(
-    ("event_kinds", "expected_kind", "expected_reason"),
-    [
-        (["inoculation"], "event", None),
-        (["inoculation", "inoculation"], "unresolved", "event_repeated"),
-        (["induction"], "unresolved", "event_missing"),
-    ],
-)
-def test_an_event_window_matches_the_catalog_kind(
-    scalar_fixture, event_kinds, expected_kind, expected_reason
-):
+def test_an_event_window_matches_the_catalog_kind(scalar_fixture):
     fixture = scalar_fixture
-    with Session(fixture.engine) as db:
-        origin = db.get_one(Run, fixture.run_id).origin_ts_utc
-        event_ids = [uuid4() for _ in event_kinds]
-        db.add_all(
-            RunEvent(
-                id=event_id,
-                run_id=fixture.run_id,
-                event_type="Operation log",
-                event_kind=event_kind,
-                kind_origin={"kind": "person"},
-                event_ts_utc=origin + timedelta(hours=11),
-            )
-            for event_id, event_kind in zip(event_ids, event_kinds, strict=True)
-        )
-        db.commit()
     payload = fixture.spec.model_dump(mode="json")
     payload["selection"]["window"] = {
         "kind": "event",
@@ -62,22 +37,49 @@ def test_an_event_window_matches_the_catalog_kind(
     payload["calculation"] = {"method": "event_value:v1", "parameters": {"selection": "exact"}}
     fixture.spec = ScientificSpecV1.model_validate(payload)
 
-    prepared, guard = prepare(fixture)
+    def prepared_after(event_kind):
+        event_id = uuid4()
+        with Session(fixture.engine) as db:
+            origin = db.get_one(Run, fixture.run_id).origin_ts_utc
+            assert origin is not None
+            db.add(
+                RunEvent(
+                    id=event_id,
+                    run_id=fixture.run_id,
+                    event_type="Operation log",
+                    event_kind=event_kind,
+                    kind_origin={"kind": "person"},
+                    event_ts_utc=origin + timedelta(hours=11),
+                )
+            )
+            db.commit()
+        return event_id, *prepare(fixture)
 
+    _, missing, _ = prepared_after("induction")
+    assert (missing.context.window.kind, missing.context.window.reason) == (
+        "unresolved",
+        "event_missing",
+    )
+
+    event_id, prepared, guard = prepared_after("inoculation")
     recorded = prepared.context.window
-    assert (recorded.kind, recorded.reason) == (expected_kind, expected_reason)
-    if expected_kind == "event":
-        assert (recorded.instance_id, recorded.event_hours) == (event_ids[0], 11.0)
-        assert prepared.context.result.value == 3
-        published = publish(fixture, prepared, guard)
-        replayed = replay_retained_scalar(
-            fixture.engine,
-            fixture.actor,
-            published.execution_id,
-            storage_root=fixture.root,
-            checkpoint=guard.check_active,
-        )
-        assert replayed.value == 3
+    assert (recorded.kind, recorded.instance_id, recorded.event_hours) == ("event", event_id, 11.0)
+    assert prepared.context.result.value == 3
+    published = publish(fixture, prepared, guard)
+    replayed = replay_retained_scalar(
+        fixture.engine,
+        fixture.actor,
+        published.execution_id,
+        storage_root=fixture.root,
+        checkpoint=guard.check_active,
+    )
+    assert replayed.value == 3
+
+    _, repeated, _ = prepared_after("inoculation")
+    assert (repeated.context.window.kind, repeated.context.window.reason) == (
+        "unresolved",
+        "event_repeated",
+    )
 
 
 @pytest.fixture
@@ -133,33 +135,6 @@ def event_window_study(responses, guarded_database, tmp_path):
         '"window":{"kind":"event","event_kind":"induction","selection":"exact"}}'
     ).upsert(str(catalogue["metric_id"]), str(catalogue["unit_id"]))
     return client, experiment_id, response, add_run, publish_cells, read_cells
-
-
-def test_a_corpus_event_spec_resolves_by_kind_with_no_fallback(
-    event_window_study, alternate_induction_label
-):
-    client, experiment_id, response, add_run, publish_cells, _ = event_window_study
-    unique, _ = add_run("One induction", [(alternate_induction_label, 11), ("inoculation", 10)])
-    absent, _ = add_run(
-        "No induction", [("inoculation", 10), ("production_start", 11)], quota=False
-    )
-    repeated, _ = add_run(
-        "Two inductions", [(alternate_induction_label, 10), ("induction", 11)], quota=False
-    )
-    created = _put_responses(client, experiment_id, {"responses": [response]})
-    assert created.status_code == 200, created.text
-
-    cells = publish_cells([unique, absent, repeated])
-
-    assert cells[unique]["scalar"]["value"] == 3
-    assert (cells[absent]["scalar"]["outcome"], cells[absent]["scalar"]["reason"]) == (
-        "missing",
-        "event_missing",
-    )
-    assert (cells[repeated]["scalar"]["outcome"], cells[repeated]["scalar"]["reason"]) == (
-        "ambiguous",
-        "event_repeated",
-    )
 
 
 def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(

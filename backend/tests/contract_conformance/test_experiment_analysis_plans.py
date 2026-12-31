@@ -1,13 +1,25 @@
 """Golden-contract coverage for visible and hidden analysis plan paths."""
 
-from uuid import uuid4
-
 import pytest
 
-from tests.contract_conformance._harness import authorized_headers, check_case, registered, schema
+from tests.contract_conformance._harness import (
+    authorized_headers,
+    missing_refusals,
+    operation_key,
+    registered,
+    schema,
+    send,
+)
 
 pytestmark = pytest.mark.integration
 PATH = "/api/experiments/{experiment_id}/analysis-plan"
+BODIES = {
+    f"PUT {PATH}": {
+        "document": {"schema_version": 1, "primary_question": "best_condition"},
+        "change_reason": "protocol_update",
+    },
+    f"POST {PATH}/control-preview": {"units": [{"position": 1, "sample_role": "control"}]},
+}
 
 
 @pytest.mark.parametrize(
@@ -18,35 +30,16 @@ PATH = "/api/experiments/{experiment_id}/analysis-plan"
         registered(schema[PATH + "/control-preview"]["post"]),
     ],
 )
-@pytest.mark.parametrize("missing", [False, True])
-def test_analysis_plan_scope(operation, missing, series_study, authed_client):
+def test_analysis_plan_scope(operation, series_study, authed_client):
     client = authed_client(series_study)
-    experiment_id = str(series_study.experiment_id)
     headers = authorized_headers(series_study.actor)
-    kwargs = {}
-    if operation.method == "put":
-        headers["Idempotency-Key"] = str(uuid4())
-        headers["If-Match"] = client.get(
-            f"/api/experiments/{experiment_id}", headers=headers
-        ).headers["ETag"]
-        kwargs = {
-            "body": {
-                "document": {"schema_version": 1, "primary_question": "best_condition"},
-                "change_reason": "protocol_update",
-            },
-            "media_type": "application/json",
-        }
-    if operation.method == "post":
-        kwargs = {
-            "body": {"units": [{"position": 1, "sample_role": "control"}]},
-            "media_type": "application/json",
-        }
-    case = operation.Case(
-        path_parameters={"experiment_id": str(uuid4()) if missing else experiment_id},
-        headers=headers,
-        **kwargs,
-    )
-    response = check_case(case, client)
-    assert response.status_code == (404 if missing else 200)
-    if missing:
-        assert response.json()["detail"]["code"] == "not_found"
+    rows = {"experiment_id": series_study.experiment_id}
+    etag = client.get(f"/api/experiments/{series_study.experiment_id}", headers=headers)
+    headers["If-Match"] = etag.headers["ETag"]
+    key = operation_key(operation)
+
+    answers = missing_refusals(client, headers, [operation], rows, BODIES)
+    assert answers == dict.fromkeys(answers, (404, "not_found"))
+    body = {"body": BODIES[key]} if operation.body else {}
+    response = send(client, headers, key, path=rows, **body)
+    assert response.status_code == 200, response.text

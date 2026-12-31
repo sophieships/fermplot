@@ -186,63 +186,53 @@ def test_vessel_reference_and_oldshue_ratios_through_run_detail(client, headers)
     )
 
 
-@pytest.mark.parametrize(
-    ("flow_unit", "flow", "temperature", "temperature_log", "expected"),
-    [
-        ("NL/min 0°C 1 atm", 2, 37, None, 0.002851495824),
-        ("SL/h 20°C 100 kPa", 120, 37, None, 0.002622209786),
-        ("NL/min 0°C 1 atm", 2, "", None, None),
-        pytest.param(
-            "NL/min 0°C 1 atm",
-            2,
-            None,
-            "0.05,20\n0.95,35\n1.05,39\n",
-            0.002851495824,
-            id="offset-clock",
-        ),
-    ],
-)
-def test_gas_velocity_uses_temperature_at_airflow_time(
-    client, headers, flow_unit, flow, temperature, temperature_log, expected
-):
+def test_gas_velocity_uses_temperature_at_airflow_time(client, headers):
     _configure_channels()
     vessel = _create(client, headers).json()["result"]["id"]
-    run = _declare_run(
-        client,
-        headers,
-        vessel,
-        rpm=800,
-        liters=2,
-        flow_unit=flow_unit,
-        flow=flow,
-        temperature=temperature,
-    )
-    if temperature_log is not None:
-        detail = ingest(
+    normal, standard = "NL/min 0°C 1 atm", "SL/h 20°C 100 kPa"
+    offset_clock = "0.05,20\n0.95,35\n1.05,39\n"
+    for flow_unit, flow, temperature, temperature_log, expected in (
+        (normal, 2, 37, None, 0.002851495824),
+        (standard, 120, 37, None, 0.002622209786),
+        (normal, 2, "", None, None),
+        (normal, 2, None, offset_clock, 0.002851495824),
+    ):
+        run = _declare_run(
             client,
-            headers["Authorization"],
-            "temperature.csv",
-            f"Time (h),Temperature (C)\n{temperature_log}",
-            run,
+            headers,
+            vessel,
+            rpm=800,
+            liters=2,
+            label=f"{flow_unit}, temperature {temperature!r}",
+            flow_unit=flow_unit,
+            flow=flow,
+            temperature=temperature,
         )
-        assert detail["status"] == "completed", detail
-    descriptors = _read(client, headers, run)
-    assert descriptors["vvm"]["value"] == pytest.approx(1)
-    assert descriptors["vvm"]["inputs"]["flow"]["reference"] == flow_unit
+        if temperature_log is not None:
+            detail = ingest(
+                client,
+                headers["Authorization"],
+                "temperature.csv",
+                f"Time (h),Temperature (C)\n{temperature_log}",
+                run,
+            )
+            assert detail["status"] == "completed", detail
+        descriptors = _read(client, headers, run)
+        assert descriptors["vvm"]["value"] == pytest.approx(1)
+        assert descriptors["vvm"]["inputs"]["flow"]["reference"] == flow_unit
 
-    velocity = descriptors["superficial_gas_velocity"]
-    if expected is None:
-        assert velocity["value"] is None
-        assert velocity["reason"] == "no_temperature_channel"
-        return
-    assert velocity["value"] == pytest.approx(expected, abs=1e-12), velocity
-    assert velocity["reason"] is None
-    inputs = velocity["inputs"]
-    assert inputs["flow"]["reference"] == flow_unit
-    assert inputs["temperature"]["value"] == pytest.approx(310.15)
-    assert inputs["temperature"]["time_hours"] == 1
-    assert inputs["pressure"]["value"] == 101_325
-    assert inputs["pressure"]["source"] == "assumed_atmospheric_pressure"
+        velocity = descriptors["superficial_gas_velocity"]
+        if expected is None:
+            assert (velocity["value"], velocity["reason"]) == (None, "no_temperature_channel")
+            continue
+        assert velocity["value"] == pytest.approx(expected, abs=1e-12), velocity
+        assert velocity["reason"] is None
+        inputs = velocity["inputs"]
+        assert inputs["flow"]["reference"] == flow_unit
+        assert inputs["temperature"]["value"] == pytest.approx(310.15)
+        assert inputs["temperature"]["time_hours"] == 1
+        assert inputs["pressure"]["value"] == 101_325
+        assert inputs["pressure"]["source"] == "assumed_atmospheric_pressure"
 
 
 def test_scoped_crud_assignment_and_revision(client, headers):

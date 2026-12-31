@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import text
 
+from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.auth import JWT_ACCESS_COOKIE, require_auth
 from app.core.tokens import issue_access_token, refresh_ttl
 from app.db.database import SessionLocal
@@ -81,22 +82,19 @@ def _age_family(family_id: UUID, by: timedelta) -> None:
         db.commit()
 
 
-def test_a_live_session_reads(credential_client):
+def test_a_session_reads_until_it_is_signed_out(credential_client):
     _, workspace_id = _scientist()
-    access, _ = _signed_in(credential_client)
-
+    access, refresh = _signed_in(credential_client)
     assert _read_runs(credential_client, access, workspace_id).status_code == 200
 
-
-def test_a_signed_out_session_stops_reading(credential_client):
-    _, workspace_id = _scientist()
-    access, _ = _signed_in(credential_client)
+    credential_client.cookies.set(JWT_REFRESH_COOKIE, refresh)
     assert credential_client.post(LOGOUT).status_code == 204
 
     assert _refused(_read_runs(credential_client, access, workspace_id)) == EXPIRED_ACCESS
 
 
 def test_reuse_detection_stops_the_family_reading(credential_client):
+    """The grace covers only the most recent rotation, so an older token is a replay."""
     user_id, workspace_id = _scientist()
     access, original = _signed_in(credential_client)
     first = assert_session_cookies(refresh_with(credential_client, original))
@@ -128,76 +126,65 @@ def test_a_family_past_its_refresh_window_stops_reading_and_refreshing(credentia
     assert [family.revoked_at for family in families(user_id)] == [None]
 
 
-def _signed_in_since(client, user_id: UUID, beyond: timedelta) -> tuple[str, str]:
-    access, refresh = _signed_in(client)
-    [family] = families(user_id)
+def _outlive(family_id: UUID, beyond: timedelta) -> None:
     with SessionLocal() as db:
-        outlive_family(db, family.id, beyond=beyond)
+        outlive_family(db, family_id, beyond=beyond)
         db.commit()
-    return access, refresh
 
 
-def test_a_family_past_its_lifetime_cannot_refresh(credential_client):
-    user_id, _ = _scientist()
-    _, refresh = _signed_in_since(credential_client, user_id, PAST_LIFETIME)
+def test_a_family_reads_and_refreshes_only_inside_its_lifetime(credential_client):
+    user_id, workspace_id = _scientist()
+    access, refresh = _signed_in(credential_client)
+    [family] = families(user_id)
 
-    assert coded(refresh_with(credential_client, refresh)) == INVALID_REFRESH
+    _outlive(family.id, INSIDE_LIFETIME)
+    assert _read_runs(credential_client, access, workspace_id).status_code == 200
+    refreshed = refresh_with(credential_client, refresh)
+    current = assert_session_cookies(refreshed)
+
+    _outlive(family.id, PAST_LIFETIME)
+    assert _refused(_read_runs(credential_client, access, workspace_id)) == EXPIRED_ACCESS
+    assert coded(refresh_with(credential_client, current)) == INVALID_REFRESH
     assert [family.revoked_at for family in families(user_id)] == [None]
 
 
-def test_a_family_past_its_lifetime_cannot_read(credential_client):
+def test_an_access_token_without_its_own_live_family_is_refused(credential_client):
     user_id, workspace_id = _scientist()
-    access, _ = _signed_in_since(credential_client, user_id, PAST_LIFETIME)
+    anothers = commit_session(account("grace@example.com"))
 
-    assert _refused(_read_runs(credential_client, access, workspace_id)) == EXPIRED_ACCESS
-
-
-def test_a_family_just_inside_its_lifetime_reads_and_refreshes(credential_client):
-    user_id, workspace_id = _scientist()
-    access, refresh = _signed_in_since(credential_client, user_id, INSIDE_LIFETIME)
-
-    assert _read_runs(credential_client, access, workspace_id).status_code == 200
-    assert refresh_with(credential_client, refresh).status_code == 200
+    for session_id in (None, UUID(int=1), anothers):
+        access = issue_access_token(user_id, session_id=session_id)
+        refused = _refused(_read_runs(credential_client, access, workspace_id))
+        assert refused == EXPIRED_ACCESS, session_id
 
 
-@pytest.mark.parametrize("names", ["no_session", "unknown_session", "another_accounts_session"])
-def test_an_access_token_without_its_own_live_family_is_refused(credential_client, names):
-    user_id, workspace_id = _scientist()
-    other = account("grace@example.com")
-    session_id = {
-        "no_session": None,
-        "unknown_session": UUID(int=1),
-        "another_accounts_session": commit_session(other),
-    }[names]
-
-    access = issue_access_token(user_id, session_id=session_id)
-
-    assert _refused(_read_runs(credential_client, access, workspace_id)) == EXPIRED_ACCESS
-
-
-@pytest.mark.parametrize("source", ["cookie", "bearer", "both"])
-def test_require_auth_resolves_the_session_credential(credential_client, http_request, source):
+def test_require_auth_resolves_the_session_credential(credential_client, http_request):
     user_id = account(platform_roles=("scientist",))
     session_id = commit_session(user_id)
     token = issue_access_token(user_id, session_id=session_id)
-    cookie = [(b"cookie", f"{JWT_ACCESS_COOKIE}={token}".encode())] if source != "bearer" else []
-    bearer = issue_access_token(UUID(int=2)) if source == "both" else token
+    cookie = [(b"cookie", f"{JWT_ACCESS_COOKIE}={token}".encode())]
 
-    with SessionLocal() as db:
-        principal = require_auth(
-            request=http_request(path="/api/auth/me", headers=cookie),
-            authorization=None if source == "cookie" else f"Bearer {bearer}",
-            db=db,
+    for headers, bearer in (
+        (cookie, None),
+        ([], token),
+        (cookie, issue_access_token(UUID(int=2))),
+    ):
+        with SessionLocal() as db:
+            principal = require_auth(
+                request=http_request(path="/api/auth/me", headers=headers),
+                authorization=bearer and f"Bearer {bearer}",
+                db=db,
+            )
+
+        assert (principal.id, principal.principal_type, principal.email) == (
+            user_id,
+            "user",
+            "ada@example.com",
         )
-
-    assert (principal.id, principal.principal_type, principal.email) == (
-        user_id,
-        "user",
-        "ada@example.com",
-    )
-    assert principal.roles == ["scientist"]
-    assert (principal.credential_type, principal.session_id) == ("session", session_id)
-    assert principal.credential_expires_at > datetime.now(UTC)
-    assert {"credential_expires_at", "session_id", "credential_type"}.isdisjoint(
-        principal.model_dump()
-    )
+        assert principal.roles == ["scientist"]
+        assert (principal.credential_type, principal.session_id) == ("session", session_id)
+        assert principal.credential_expires_at is not None
+        assert principal.credential_expires_at > datetime.now(UTC)
+        assert {"credential_expires_at", "session_id", "credential_type"}.isdisjoint(
+            principal.model_dump()
+        )

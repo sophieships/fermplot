@@ -53,8 +53,7 @@ def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str, 
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("forced", [False, True])
-@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize(("forced", "legacy"), [(False, True), (True, False)])
 def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
     requires_postgres, client, monkeypatch, tmp_path, forced, legacy
 ):

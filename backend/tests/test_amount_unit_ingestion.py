@@ -32,32 +32,35 @@ def _symbol(unit_id) -> str:
     return unit.symbol
 
 
-@pytest.mark.parametrize("volume", ["Vessel Volume [mL]", "Vessel Volume (ml)"])
-def test_grams_and_milliliters_are_stored_in_the_metric_unit(ingest_env, client, volume):
-    run_id = create_run("amount-units-run")
-    detail = ingest(
-        client,
-        ingest_env,
-        "amounts.csv",
-        f"Time (h),Base Weight (g),{volume}\n0,250,4.3\n1,500,1500\n",
-        run_id,
-    )
-    assert detail["status"] == "completed", detail
+VOLUME_HEADERS = ["Vessel Volume [mL]", "Vessel Volume (ml)"]
 
-    base = channel_rows(run_id, "Base Weight (g)")[0]
-    assert base.source_value is not None
-    assert (base.unit_resolution, base.value[0], base.source_value[0]) == (
-        "resolved",
-        0.25,
-        250.0,
-    )
-    evidence = unit_evidence(base)
-    assert (_symbol(evidence["source_unit_id"]), _symbol(evidence["effective_unit_id"])) == (
-        "g",
-        "kg",
-    )
-    assert stored_unit_values(run_id, "base_weight") == ({"kg"}, [0.25, 0.5])
-    assert stored_unit_values(run_id, "vessel_volume") == ({"L"}, [0.0043, 1.5])
+
+def test_grams_and_milliliters_are_stored_in_the_metric_unit(ingest_env, client):
+    for volume in VOLUME_HEADERS:
+        run_id = create_run("amount-units-run")
+        detail = ingest(
+            client,
+            ingest_env,
+            "amounts.csv",
+            f"Time (h),Base Weight (g),{volume}\n0,250,4.3\n1,500,1500\n",
+            run_id,
+        )
+        assert detail["status"] == "completed", detail
+
+        base = channel_rows(run_id, "Base Weight (g)")[0]
+        assert base.source_value is not None
+        assert (base.unit_resolution, base.value[0], base.source_value[0]) == (
+            "resolved",
+            0.25,
+            250.0,
+        )
+        evidence = unit_evidence(base)
+        assert (_symbol(evidence["source_unit_id"]), _symbol(evidence["effective_unit_id"])) == (
+            "g",
+            "kg",
+        )
+        assert stored_unit_values(run_id, "base_weight") == ({"kg"}, [0.25, 0.5])
+        assert stored_unit_values(run_id, "vessel_volume") == ({"L"}, [0.0043, 1.5])
 
 
 def test_millimoles_on_a_mass_metric_wait_at_unit_review(ingest_env, client):
