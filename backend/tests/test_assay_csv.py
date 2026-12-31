@@ -156,11 +156,12 @@ def test_parse_assay_csv_missing_required_column(write_csv):
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_missing_time_anchor_column(write_csv):
+def test_parse_untimed_assay_csv(write_csv):
     path = write_csv("sample_code,analyte,value,unit\nS-1,glucose,4.2,g/L\n")
 
-    with pytest.raises(AssayCSVError, match="sample_time_hours or sample_timestamp"):
-        parse_assay_csv(path)
+    (row,) = parse_assay_csv(path).rows
+    assert row.sample_time_hours is row.sample_ts_utc is None
+    assert row.sample_code == "S-1" and row.value == 4.2
 
 
 def test_parse_assay_csv_empty_data_rows(write_csv):
@@ -184,13 +185,14 @@ def test_parse_assay_csv_non_numeric_value(write_csv):
         parse_assay_csv(path)
 
 
-def test_parse_assay_csv_row_missing_time_anchor_value(write_csv):
+def test_parse_assay_csv_preserves_a_row_with_blank_time_fields(write_csv):
     path = write_csv(
         "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit\nS-1,,,glucose,4.2,g/L\n"
     )
 
-    with pytest.raises(AssayCSVError, match="Row 2: provide sample_time_hours"):
-        parse_assay_csv(path)
+    (row,) = parse_assay_csv(path).rows
+    assert row.sample_time_hours is row.sample_ts_utc is None
+    assert row.analyte == "glucose" and row.value == 4.2
 
 
 def test_parse_assay_csv_non_positive_dilution(write_csv):

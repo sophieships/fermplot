@@ -64,7 +64,7 @@ from app.schemas.run_series import (
     RunComparisonSeries,
     RunDataVariable,
 )
-from app.schemas.samples import CanonicalStatus, SampleRead
+from app.schemas.samples import CanonicalStatus, EndpointReading, SampleRead
 from app.schemas.series import (
     EventAlignment,
     EventKindCode,
@@ -592,9 +592,15 @@ class RunDataResponse(ResponseModel):
     unified_time: list[FiniteFloat]
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "reported_variables", "reported_assays", "reported_assay_total"
+            "reported_variables",
+            "reported_assays",
+            "reported_assay_total",
+            "endpoints",
+            "endpoints_truncated",
         )
     )
+    endpoints: list[EndpointReading] = Field(default_factory=list, exclude_if=lambda v: not v)
+    endpoints_truncated: bool = Field(default=False, exclude_if=lambda v: not v)
     reported_variables: list[RunDataVariable] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )

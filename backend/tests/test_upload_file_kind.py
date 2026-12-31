@@ -25,6 +25,8 @@ def _infer(api_client, principal_factory, content: bytes):
             "assay",
         ),
         (b" Sample_Code ,Analyte,Value,Unit,Sample_Timestamp\n", "assay"),
+        (b"sample_code,analyte,value,unit\nS-1,glucose,12.5,g/L\n", "assay"),
+        (b"well,OD\nA1,0.1\nB1,0.2\n", "assay"),
     ],
 )
 def test_a_header_that_fits_one_parser_names_that_kind(
@@ -40,7 +42,6 @@ def test_a_header_that_fits_one_parser_names_that_kind(
     "content",
     [
         b"batch,pH,OD600\nB1,7.0,0.1\n",
-        b"sample_code,analyte,value,unit\nS-1,glucose,12.5,g/L\n",
         b"Time (h),sample_code,sample_time_hours,analyte,value,unit\n",
         b"",
         b"\xff\xfe\x00\x01binary",

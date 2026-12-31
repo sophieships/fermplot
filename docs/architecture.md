@@ -170,6 +170,11 @@ flowchart LR
 - A fresh installer registers the shipped canonical units and their unambiguous source
   unit families through the catalogue plan validator. Missing units are withheld.
   Rerunning the installer leaves existing catalogues and reviews alone.
+- Untimed sample or well readings stay on the sample import association with their
+  original source rows, labels and units. This scopes replacement to a single source
+  generation. Another file that dates the same physical sample cannot turn the untimed
+  values into timed results. The run snapshot bounds the table like other companions
+  and the export streams all readings.
 - **Run origin:** `runs.origin_ts_utc` is the instant elapsed hours count from. A person
   declares it, or a successful ingestion derives it from the earliest timestamp in its
   file; a derived origin never replaces a declared one. The first derived origin gives

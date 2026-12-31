@@ -587,6 +587,7 @@ class IngestionWorker:
                 details = job.step_details or {}
                 scientific_rows = (
                     (details.get("assay_ingest") or {}).get("assay_results_created", 0)
+                    + (details.get("assay_ingest") or {}).get("endpoint_readings", 0)
                     if payload.kind == "assay"
                     else (details.get("curate") or {}).get("rows_curated", 0)
                 )

@@ -45,6 +45,7 @@ from app.portable.fermplot.workspace_bundle_models import (
 )
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
+from app.services import endpoint_readings
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
@@ -317,11 +318,13 @@ def _iter_members(
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
     with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
-        _write_json(
-            archive,
-            MANIFEST_MEMBER,
-            _manifest(db, run, include, sources=sources, audit_included=audit_included),
+        manifest = _manifest(db, run, include, sources=sources, audit_included=audit_included)
+        endpoints = (
+            "assays" in include and next(endpoint_readings.readings(db, run.id), None) is not None
         )
+        if endpoints:
+            manifest["components"]["assays"]["members"].append("endpoints.csv")
+        _write_json(archive, MANIFEST_MEMBER, manifest)
         yield from _drain(buffer)
 
         if "metadata" in include:
@@ -346,6 +349,14 @@ def _iter_members(
             yield from _write_csv(
                 archive, buffer, "assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
             )
+            if endpoints:
+                yield from _write_csv(
+                    archive,
+                    buffer,
+                    "endpoints.csv",
+                    endpoint_readings.HEADER,
+                    endpoint_readings.csv_rows(db, run.id),
+                )
         if "events" in include:
             yield from _write_csv(
                 archive, buffer, "events.csv", EVENTS_HEADER, _event_rows(db, run)

@@ -1657,38 +1657,20 @@ class IngestionPipeline:
         samples_by_code: dict[str, Sample] = {}
         samples_created = 0
         result_count = 0
+        endpoints: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
-            metric = metrics_by_code.get(row.analyte)
-            if metric is None:
-                message = f"Row {row.row_number}: unknown analyte code {row.analyte!r}"
-                self._fail_step(
-                    job,
-                    step,
-                    message,
-                    code="unknown_analyte",
-                    context={"row": row.row_number, "analyte": row.analyte},
+            if row.sample_time_hours is None and row.sample_ts_utc is None:
+                endpoints.setdefault(row.sample_code, []).append(
+                    {
+                        "row_number": row.row_number,
+                        "field": row.source_field,
+                        "name": row.analyte,
+                        "value": row.value,
+                        "unit": row.unit or None,
+                        "quality": row.quality,
+                    }
                 )
-                raise AssayRowResolutionError(
-                    message,
-                    code="unknown_analyte",
-                    context={"row": row.row_number, "analyte": row.analyte},
-                )
-            unit = resolver.resolve(row.unit).unit
-            if unit is None:
-                message = f"Row {row.row_number}: unknown unit symbol {row.unit!r}"
-                self._fail_step(
-                    job,
-                    step,
-                    message,
-                    code="unknown_unit",
-                    context={"row": row.row_number, "unit": row.unit},
-                )
-                raise AssayRowResolutionError(
-                    message,
-                    code="unknown_unit",
-                    context={"row": row.row_number, "unit": row.unit},
-                )
-
+        for row in rows:
             sample = samples_by_code.get(row.sample_code)
             if sample is None:
                 sample_metadata = sample_metadata_by_code[row.sample_code]
@@ -1726,8 +1708,44 @@ class IngestionPipeline:
                     raise AssayRowResolutionError(
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
-                self._stage_sample_import(sample, job, data_source_id)
+                self._stage_sample_import(
+                    sample, job, data_source_id, endpoints.get(row.sample_code)
+                )
                 samples_by_code[row.sample_code] = sample
+
+            if row.sample_time_hours is None and row.sample_ts_utc is None:
+                continue
+
+            metric = metrics_by_code.get(row.analyte)
+            if metric is None:
+                message = f"Row {row.row_number}: unknown analyte code {row.analyte!r}"
+                self._fail_step(
+                    job,
+                    step,
+                    message,
+                    code="unknown_analyte",
+                    context={"row": row.row_number, "analyte": row.analyte},
+                )
+                raise AssayRowResolutionError(
+                    message,
+                    code="unknown_analyte",
+                    context={"row": row.row_number, "analyte": row.analyte},
+                )
+            unit = resolver.resolve(row.unit).unit
+            if unit is None:
+                message = f"Row {row.row_number}: unknown unit symbol {row.unit!r}"
+                self._fail_step(
+                    job,
+                    step,
+                    message,
+                    code="unknown_unit",
+                    context={"row": row.row_number, "unit": row.unit},
+                )
+                raise AssayRowResolutionError(
+                    message,
+                    code="unknown_unit",
+                    context={"row": row.row_number, "unit": row.unit},
+                )
 
             correction = corrected.get((sample.id, metric.id, row.repeat_identity))
             if correction is not None:
@@ -1787,6 +1805,9 @@ class IngestionPipeline:
             context = {"corrected_results": conflicts}
             self._fail_step(job, step, message, code=code, context=context)
             raise AssayRowResolutionError(message, code=code, context=context)
+        endpoint_counts = (
+            {"endpoint_readings": sum(map(len, endpoints.values()))} if endpoints else {}
+        )
         self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         stage_required_audit(
             self._db,
@@ -1799,6 +1820,7 @@ class IngestionPipeline:
                 "run_id": str(run_id),
                 "samples_created": samples_created,
                 "assay_results_created": result_count,
+                **endpoint_counts,
             },
             workspace_id=workspace_id,
             idempotency_key=self._worker_event_key(job, "assay_generation"),
@@ -1816,15 +1838,23 @@ class IngestionPipeline:
                 ),
                 "samples_created": samples_created,
                 "assay_results_created": result_count,
+                **endpoint_counts,
                 "original_columns": summary["original_columns"],
                 "source_checksum": parsed.checksum,
             },
         )
 
-    def _stage_sample_import(self, sample: Sample, job: IngestionJob, data_source_id: str) -> None:
+    def _stage_sample_import(
+        self,
+        sample: Sample,
+        job: IngestionJob,
+        data_source_id: str,
+        endpoints: list[dict[str, Any]] | None,
+    ) -> None:
         """Persist the association without transferring ownership of the physical sample."""
         self._db.add(
             SampleImport(
+                endpoint_readings=endpoints,
                 sample_id=sample.id,
                 data_source_id=data_source_id,
                 ingestion_job_id=job.id,

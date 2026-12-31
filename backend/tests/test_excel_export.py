@@ -61,6 +61,7 @@ def test_run_workbook_preserves_unavailable_and_repeated_readings(export_run):
         (2, 1, None),
     ]
     assert book["Online tidy"]["J5"].value == "reported_unit_missing"
+    assert book["Online tidy"]["G5"].value == 11
     assert book["Offline tidy"]["I2"].value == "@tube"
     assert book["Offline wide"]["F2"].value == 4.2
 

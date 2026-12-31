@@ -20,6 +20,8 @@ from app.models.domain import (
     ExperimentResponseDefinition,
     MeasurementChannel,
     Run,
+    Sample,
+    SampleImport,
 )
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
@@ -29,13 +31,15 @@ from app.schemas.series import SeriesDescriptor, SeriesView
 from app.services.assay_reads import assay_projection
 from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, fetch_stored_channels
 from app.services.channel_series import point_reasons
+from app.services.endpoint_readings import readings_by_sample
 from app.services.excel import ExcelData, ExcelSeries
 from app.services.excel_study import add_study, label_with_unit
 from app.services.prepared_study import prepare_cohort
 from app.services.run_comparison import build_run_comparison, run_summary_from_model
 from app.services.run_export import _event_rows, assay_export_rows
-from app.services.run_export_timeseries import _channel_series_metadata
+from app.services.run_export_timeseries import _channel_series_metadata, _export_values
 from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import REPORTABLE_REASONS
 from app.services.series_queries import resolve_series_scope
 
 MAX_READINGS = 1_500_000
@@ -56,7 +60,13 @@ def _check_count(data: ExcelData, db: Session, run_ids: list[str]) -> None:
         .where(AssayResult.run_id.in_(run_ids), ~assay_projection())
         .scalar_subquery()
     )
-    _limit(data, *db.execute(select(online, offline)).one())
+    endpoints = (
+        select(func.coalesce(func.sum(func.jsonb_array_length(SampleImport.endpoint_readings)), 0))
+        .join(Sample, Sample.id == SampleImport.sample_id)
+        .where(Sample.run_id.in_(run_ids), SampleImport.endpoint_readings.is_not(None))
+        .scalar_subquery()
+    )
+    _limit(data, *db.execute(select(online, offline + endpoints)).one())
 
 
 def _limit(data: ExcelData, online: int, offline: int) -> None:
@@ -130,30 +140,41 @@ def _raw(
     )
     for ids in batched(channels, 16, strict=False):
         for channel in fetch_stored_channels(
-            db, run.workspace_id, run_ids=[run.id], channel_ids=ids, include_source_value=False
+            db, run.workspace_id, run_ids=[run.id], channel_ids=ids, include_unmapped=True
         ):
-            identity, entry = _channel_series_metadata(channel, catalog, view)
-            descriptor = SeriesDescriptor.model_validate_json(entry[-1])
-            label = _series_label(
-                descriptor, channel.channel.variable_display_name, channel.channel.column_name
-            )
-            column = data.column(
-                "Online",
-                ExcelSeries(index, channel.metric_code, channel.unit, " · ".join(identity), label),
-            )
-            frame = _frame(descriptor)
             reasons = point_reasons(channel, fingerprints)
+            values = _export_values(channel, reasons)
+            columns: dict[bool, tuple[int, str]] = {}
             for i, hour in enumerate(channel.time_hours):
                 instant = int(channel.instants[i])
-                value = float(channel.value[i])
+                value = float(values[i])
                 reason = reasons[i] or ("unavailable" if not isfinite(value) else None)
+                reported = reason in REPORTABLE_REASONS
+                if reported not in columns:
+                    identity, entry = _channel_series_metadata(
+                        channel, catalog, view, reported=reported
+                    )
+                    descriptor = SeriesDescriptor.model_validate_json(entry[-1])
+                    name = channel.channel.variable_display_name
+                    label = _series_label(
+                        descriptor,
+                        name,
+                        channel.channel.column_name,
+                        "As reported" if reported else None,
+                    )
+                    metric = name if reported and name is not None else channel.metric_code
+                    series = ExcelSeries(
+                        index, metric, descriptor.unit_symbol, " · ".join(identity), label
+                    )
+                    columns[reported] = data.column("Online", series), _frame(descriptor)
+                column, frame = columns[reported]
                 yield (
                     "Online",
                     column,
                     frame,
                     float(hour),
                     None if instant == NO_INSTANT else instant,
-                    None if reason is not None else value,
+                    value if isfinite(value) and (reason is None or reported) else None,
                     CHANNEL_QUALITY_CODES[channel.quality[i]],
                     int(channel.row_index[i]),
                     reason,
@@ -163,6 +184,30 @@ def _raw(
                     None,
                     None,
                 )
+    for sample_id, reading in readings_by_sample(db, run.id):
+        series = ExcelSeries(
+            index,
+            reading.name,
+            reading.unit,
+            f"{reading.data_source_id} · {reading.field}",
+            "As reported",
+        )
+        yield (
+            "Offline",
+            data.column("Offline", series),
+            f"Untimed · {run.id}",
+            None,
+            None,
+            reading.value,
+            reading.quality,
+            reading.sample_code,
+            "sample_time_missing",
+            reading.value,
+            reading.unit,
+            None,
+            str(sample_id),
+            None,
+        )
     for sample_id, repeat, assay in assay_export_rows(db, run):
         sample, hour, stamp, metric, _, unit, value, quality = assay[:8]
         method, key, description = assay[8], assay[11], assay[12]
