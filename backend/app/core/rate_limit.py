@@ -78,7 +78,7 @@ def oidc_start_rate_key(request: Request) -> str:
 
 limiter = Limiter(key_func=_request_budget_key)
 
-# Only colleagues reach a lab install. They import folders of files and zoom through long runs.
+# A folder import can request file details for many uploads in quick succession.
 _LAB = os.getenv("FERMPLOT_LAB_INSTALL") == "1"
 UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "60/minute" if _LAB else "5/minute")
 STAGE_LIMIT = os.getenv("RATE_LIMIT_STAGE", "120/minute")
