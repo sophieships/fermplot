@@ -27,13 +27,17 @@ def _ranked(
     for start in range(0, len(target.times), 32768):
         hours = target.times[start : start + 32768]
         y = target.values[start : start + 32768]
-        sampled = np.stack([trace.at(hours, hold=hold) for trace in members.values()])
+        # Cancellation near the end of a falling segment can dwarf the final value's spacing.
+        scale = np.abs(y)
+        sampled = np.stack(
+            [trace.at(hours, hold=hold, bracket_scale=scale) for trace in members.values()]
+        )
         n = np.isfinite(sampled).sum(axis=0)
         low = np.fmin.reduce(sampled, axis=0)
         high = np.fmax.reduce(sampled, axis=0)
         edge = np.clip(y, low, high)
         delta = y - edge
-        tolerance = 4 * np.maximum(np.spacing(np.abs(y)), np.spacing(np.abs(edge)))
+        tolerance = 4 * np.spacing(np.maximum(scale, np.abs(edge)))
         candidate = (n >= 3) & (np.abs(delta) > tolerance)
         estimated = np.zeros_like(candidate)
         if assay and candidate.any():

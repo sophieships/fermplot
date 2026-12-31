@@ -127,6 +127,14 @@ def test_inoculation_aligns_three_references_and_names_the_missing_anchor(planni
     target, *refs = _execution_rows(engine, statuses=("completed",) * 5)
     with Session(engine) as db:
         metric = _metric_type(db)
+        db.add(
+            RunEvent(
+                run_id=UUID(target),
+                event_type="inoculation",
+                event_ts_utc=BASE_TS + timedelta(minutes=30),
+                time_source="manual",
+            )
+        )
         for hour, key in enumerate([target, *refs]):
             run = db.get(Run, UUID(key))
             start = BASE_TS + timedelta(hours=hour)
@@ -155,6 +163,11 @@ def test_inoculation_aligns_three_references_and_names_the_missing_anchor(planni
     assert band["excluded"] == {refs[-1]: "no_anchor"}
     missing = client.get(path + "?event_anchor_kind=induction").json()
     assert missing["withheld"][0]["reason"] == "no_anchor"
+    second = client.get(path + "?event_anchor_kind=inoculation&occurrence=second")
+    assert second.status_code == 200, second.text
+    [withheld] = second.json()["withheld"]
+    assert withheld["reason"] == "no_matching_references"
+    assert withheld["excluded"] == dict.fromkeys(refs, "no_anchor")
 
 
 def test_scientist_replaces_members_once_and_cannot_overwrite_a_newer_revision(planning):

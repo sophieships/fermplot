@@ -245,7 +245,9 @@ def compare_reference(
         if target is None or not eligible:
             withheld.append(
                 WithheldMetric(
-                    panel=panel, reason=reasons.get(str(run_id), "no_matching_references")
+                    panel=panel,
+                    reason=reasons.pop(str(run_id), "no_matching_references"),
+                    excluded=reasons,
                 )
             )
             continue

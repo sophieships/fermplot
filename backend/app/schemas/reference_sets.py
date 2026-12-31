@@ -75,6 +75,7 @@ class ReferenceBand(ResponseModel):
 class WithheldMetric(ResponseModel):
     panel: TreatmentPanel
     reason: str
+    excluded: dict[str, str]
 
 
 class ReferenceComparison(ResponseModel):

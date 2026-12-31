@@ -51,6 +51,12 @@ def test_interpolated_edge_roundoff_and_held_feed_rate():
     assert held.differences[0].difference == 0.1
 
 
+def test_falling_edge_uses_the_scale_of_the_interpolation_inputs():
+    reference = _trace([0, 10], [10, 0])
+    band = _band(_trace([9.9], [0.1]), [reference] * 3)
+    assert band.outside_count == 0 and band.differences == []
+
+
 def test_disjoint_breaks_leave_only_two_continuous_references():
     full = _trace([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [2] * 10)
     missing = _trace([0, 2, 3, 4, 9], [2, 2, np.nan, 2, 2])
