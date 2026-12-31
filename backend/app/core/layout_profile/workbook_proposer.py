@@ -186,16 +186,17 @@ def _drafted(
     repeats = ()
     if candidate.header_rows == 1:
 
+        def stored(row: int, column: int) -> str:
+            value = cells.value(row, column)
+            return (value if isinstance(value, str) else raw_text(value)).strip()
+
         def trimmed(row: int) -> tuple[str, ...]:
-            return tuple(
-                shown(cells.value(row, c)).strip()
-                for c in range(candidate.left, candidate.right + 1)
-            )
+            return tuple(stored(row, c) for c in range(candidate.left, candidate.right + 1))
 
         matches = [
             row
             for row in range(cells.height)
-            if shown(cells.value(row, candidate.left)).strip() == candidate.header[0]
+            if stored(row, candidate.left) == candidate.header[0]
             and trimmed(row) == candidate.header
         ]
         repeats = sections(matches, cells.height, trimmed, candidate.units)
