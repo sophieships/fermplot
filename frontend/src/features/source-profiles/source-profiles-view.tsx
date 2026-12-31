@@ -14,10 +14,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useSourceProfilePages } from '@/hooks/use-source-profile-pages';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useSourceProfilePages } from './hooks/use-source-profiles';
 
 export default function SourceProfilesView() {
   const query = useSourceProfilePages();
