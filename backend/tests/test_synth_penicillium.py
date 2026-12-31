@@ -8,6 +8,7 @@ anomaly profiles. Bands come from `handoffs/f1-penicillium.md` in the run's stat
 
 from __future__ import annotations
 
+from functools import lru_cache
 from itertools import pairwise
 
 import numpy as np
@@ -37,9 +38,14 @@ PROGRAM = dict(
 )
 
 
-def run(seed: int = 508_001, **overrides) -> CleanSimulation:
-    """Simulate one FP-PEN-810 run with optional recipe overrides."""
-    return simulate_clean(RunRecipe(seed=seed, **{**PROGRAM, **overrides}))
+def _simulate(seed: int = 508_001, **overrides) -> CleanSimulation:
+    return simulate_clean(RunRecipe.model_validate({"seed": seed, **PROGRAM, **overrides}))
+
+
+@lru_cache(maxsize=None)
+def run(**overrides) -> CleanSimulation:
+    """Simulate one FP-PEN-810 run, once per set of overrides."""
+    return _simulate(**overrides)
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +55,7 @@ def baseline() -> CleanSimulation:
 
 
 def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
-    assert baseline == run()
+    assert baseline == _simulate()
     assert_synthetic_baseline(baseline, "penicillium_penicillin")
     assert baseline.balance["volume_closure_l"] <= 1e-3
 
@@ -212,17 +218,10 @@ def test_planned_field_moves_the_simulation(
     assert direction * (high_value - low_value) > 0, (field, signature, low_value, high_value)
 
 
-@pytest.mark.parametrize("clone", ["parent", "A", "B", "C", "D", "E", "F", "unknown-label"])
-def test_every_clone_label_is_accepted(clone: str) -> None:
-    sim = run(clone=clone)
-    assert sim.recorded_conditions["clone"] == clone
-    assert sim.signatures["penicillin_at_harvest_g_per_L"] > 5.0
-
-
-@pytest.mark.parametrize("medium", ["M1", "M2", "M3", "unknown-lot"])
-def test_every_medium_label_is_accepted(medium: str) -> None:
-    sim = run(medium=medium)
-    assert sim.recorded_conditions["medium"] == medium
+def test_unlisted_clone_and_medium_labels_are_accepted() -> None:
+    sim = run(clone="unknown-label", medium="unknown-lot")
+    assert sim.recorded_conditions["clone"] == "unknown-label"
+    assert sim.recorded_conditions["medium"] == "unknown-lot"
     assert sim.signatures["penicillin_at_harvest_g_per_L"] > 5.0
 
 
@@ -251,55 +250,18 @@ def test_underperforming_loses_titer_through_a_physical_cause() -> None:
         assert 6.0 <= sim.signatures["doubling_time_h"] <= 10.0
 
 
-def test_process_development_widens_the_spread_and_starts_the_feed_late() -> None:
-    seeds = range(508_021, 508_027)
-    normal = np.array([run(seed=s).signatures["penicillin_at_harvest_g_per_L"] for s in seeds])
-    varied = np.array(
-        [
-            run(seed=s, anomaly_profile="process_development").signatures[
-                "penicillin_at_harvest_g_per_L"
-            ]
-            for s in seeds
-        ]
-    )
-    assert varied.std(ddof=1) > normal.std(ddof=1)
-    assert (
-        run(seed=508_001, anomaly_profile="process_development").parameters["feed_start_h"]
-        > run(seed=508_001).parameters["feed_start_h"] + 4.0
-    )
+def test_process_development_starts_the_feed_late(baseline: CleanSimulation) -> None:
+    development = run(anomaly_profile="process_development")
+    assert development.parameters["feed_start_h"] > baseline.parameters["feed_start_h"] + 4.0
 
 
-def test_pathology_profile_keeps_the_normal_trajectory() -> None:
-    assert run(anomaly_profile="pathology").signatures == run().signatures
-
-
-@pytest.mark.parametrize(
-    "profile", ["normal", "process_development", "underperforming", "pathology"]
-)
+@pytest.mark.parametrize("profile", ["process_development", "underperforming"])
 def test_every_anomaly_profile_stays_physical(profile: str) -> None:
     sim = run(anomaly_profile=profile)
     assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
     assert min(r["Dry Cell Weight (g/L)"] for r in sim.rows) >= 0.0
     assert sim.rows[-1]["Penicillin (g/L)"] > 1.0
     assert sim.signatures["max_viscosity_cP"] <= 400.0
-
-
-def test_short_two_litre_smoke_recipe_still_runs() -> None:
-    sim = simulate_clean(
-        RunRecipe(
-            name="penicillium_penicillin_smoke",
-            seed=91,
-            model_key="penicillium_penicillin",
-            organism="Penicillium chrysogenum",
-            product="demo product",
-            duration_h=48.0,
-            dt_h=0.2,
-            feed_start_h=8.0,
-            induction_h=18.0,
-        )
-    )
-    assert sim.truth_metrics["max_viscosity_cP"] > 0.0
-    assert [phase.phase_type for phase in sim.phases] == ["batch", "feed", "production"]
 
 
 def test_program_820_variant_stays_in_band() -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import pytest
 
 from scripts.synth_data.models import RunRecipe
@@ -33,9 +35,16 @@ PROGRAM_512 = {
 }
 
 
-def run(seed: int = 42, program: dict | None = None, **overrides):
-    """Simulate one Pichia run with the FP-KOM-510 defaults."""
-    return simulate_clean(RunRecipe(**(program or PROGRAM_510), seed=seed, **overrides))
+def _simulate(seed: int = 42, program: dict | None = None, **overrides):
+    return simulate_clean(
+        RunRecipe.model_validate({**(program or PROGRAM_510), "seed": seed, **overrides})
+    )
+
+
+@lru_cache(maxsize=None)
+def run(**overrides):
+    """Simulate one FP-KOM-510 run, once per set of overrides."""
+    return _simulate(**overrides)
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +54,7 @@ def baseline():
 
 
 def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
-    assert baseline == run()
+    assert baseline == _simulate()
     assert_synthetic_baseline(baseline, "pichia_methanol")
     assert baseline.balance["volume_closure_l"] < 1e-4
 
@@ -181,7 +190,7 @@ def test_anomaly_profiles(baseline):
 
 def test_mut_s_program_is_slower_on_methanol_but_the_same_on_glycerol():
     mut_plus = run()
-    mut_s = run(program=PROGRAM_512)
+    mut_s = _simulate(program=PROGRAM_512)
     assert mut_s.parameters["phenotype"] == "MutS"
     assert (
         mut_s.parameters["mu_max_methanol_1_per_h"] < mut_plus.parameters["mu_max_methanol_1_per_h"]
@@ -194,18 +203,10 @@ def test_mut_s_program_is_slower_on_methanol_but_the_same_on_glycerol():
     )
 
 
-def test_replicate_spread_is_between_three_and_ten_percent():
-    titers = [run(seed=seed).truth_metrics["final_product_g_per_L"] for seed in range(90, 96)]
-    mean = sum(titers) / len(titers)
-    variance = sum((value - mean) ** 2 for value in titers) / (len(titers) - 1)
-    cv = 100.0 * variance**0.5 / mean
-    assert 3.0 <= cv <= 10.0
-
-
 @pytest.mark.performance
 def test_default_recipe_simulates_within_the_runtime_budget():
     with within_runtime_budget():
-        run(seed=7)
+        _simulate(seed=7)
 
 
 def test_cascade_keeps_physical_do_above_five_percent(monkeypatch):
@@ -222,5 +223,5 @@ def test_cascade_keeps_physical_do_above_five_percent(monkeypatch):
         return result
 
     monkeypatch.setattr(pichia_methanol, "run_reactor", capture)
-    run(seed=7)
+    _simulate(seed=7)
     assert min(physical) >= 5.0

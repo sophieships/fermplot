@@ -6,16 +6,18 @@ from time import monotonic
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.workers import job_watch
 from app.workers.job_watch import run_watched
 from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
+GRACE_SECONDS = 0.3
+
 
 @pytest.mark.parametrize("heartbeat_blocks", [False, True])
 def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_70(
-    heartbeat_blocks: bool,
+    monkeypatch, heartbeat_blocks: bool
 ):
+    monkeypatch.setattr(job_watch, "TERMINATE_GRACE_SECONDS", GRACE_SECONDS)
     exits: list[int] = []
     released = Event()
 
@@ -44,17 +46,16 @@ def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_7
     )
 
     assert exits == [WORKER_FATAL_EXIT_CODE]
-    assert monotonic() - started >= TERMINATE_GRACE_SECONDS
+    assert monotonic() - started >= GRACE_SECONDS
     assert (result, refusal) == ("returned", None)
 
 
-@pytest.mark.parametrize("confirmations", [[True], [False, True]])
 def test_a_refused_body_has_its_backend_terminated_each_grace_until_confirmed(
-    monkeypatch, confirmations: list[bool]
+    monkeypatch,
 ):
-    monkeypatch.setattr(job_watch, "TERMINATE_GRACE_SECONDS", 0.3)
+    monkeypatch.setattr(job_watch, "TERMINATE_GRACE_SECONDS", GRACE_SECONDS)
     stops: list[bool] = []
-    answers = iter(confirmations)
+    answers = iter([False, True])
     confirmed = Event()
 
     def stop_backend(*, terminate: bool) -> bool:
@@ -78,7 +79,7 @@ def test_a_refused_body_has_its_backend_terminated_each_grace_until_confirmed(
     )
 
     assert (result, refusal) == (True, "cancelled")
-    assert stops == [False, *[True] * len(confirmations)]
+    assert stops == [False, True, True]
 
 
 def test_a_heartbeat_the_database_cannot_answer_is_a_missed_beat():

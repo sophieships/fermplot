@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -142,7 +143,7 @@ def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(
     _replace(session, tmp_path, revision=1)
     second_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
 
-    summary = _replace(session, tmp_path, revision=2)
+    summary = _replace(session, tmp_path, selector=str(second_id), revision=2)
 
     assert (summary.created, summary.failed) == (1, 0)
     session.expire_all()
@@ -180,102 +181,51 @@ def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(
 
 
 @pytest.mark.integration
-def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path, loaded_workspace):
-    old_id, _, _ = loaded_workspace
-
-    summary = _replace(session, tmp_path, selector=str(old_id))
-
-    assert (summary.created, summary.failed) == (1, 0)
-    session.expire_all()
-    current = session.scalar(select(Workspace).where(Workspace.slug == "example-studies"))
-    assert current.id != old_id
-    assert session.scalar(select(func.count(Run.id)).where(Run.workspace_id == current.id)) == 1
-
-
-@pytest.mark.integration
-def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(
-    session, tmp_path, loaded_workspace
-):
-    old_id, _, _ = loaded_workspace
-    manifest = _one_entry_manifest(tmp_path / "new", appended_newlines=1)
-    csv_path = next((tmp_path / "new").glob("*.csv"))
-    csv_path.write_bytes(csv_path.read_bytes() + b"tampered\n")
-
-    with pytest.raises(DemoCorpusLoadError, match="checksum"):
-        load_demo_corpus(
-            session,
-            manifest_path=manifest,
-            workspace_selector="example-studies",
-            stream=io.StringIO(),
-            replace=True,
-            today=REPLACED_ON,
-        )
-
-    session.expire_all()
-    assert session.get_one(Workspace, old_id).status == "active"
-    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
-
-
-@pytest.mark.integration
-def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(
+def test_a_dry_run_or_a_refused_replace_leaves_the_workspace_as_it_was(
     session, tmp_path, loaded_workspace
 ):
     old_id, _, old_run_id = loaded_workspace
-    session.add(Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0))
-    session.commit()
 
-    with pytest.raises(DemoCorpusLoadError, match="1 runs outside a corpus"):
-        _replace(session, tmp_path)
+    def assert_untouched(slug="example-studies"):
+        session.expire_all()
+        workspace = session.get_one(Workspace, old_id)
+        assert (workspace.slug, workspace.status) == (slug, "active")
+        assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
+        assert session.get(Run, old_run_id) is not None
 
-    session.expire_all()
-    workspace = session.get_one(Workspace, old_id)
-    assert (workspace.slug, workspace.status) == ("example-studies", "active")
-    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
-    assert session.get(Run, old_run_id) is not None
-
-
-@pytest.mark.integration
-def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path, monkeypatch):
-    slug = "s" * 90
-    workspace = _seed_workspace(session, slug)
-    _seed_demo_author(session, monkeypatch, workspace)
-    load_demo_corpus(
-        session,
-        manifest_path=_one_entry_manifest(tmp_path / "old"),
-        workspace_selector=slug,
-        stream=io.StringIO(),
-    )
-
-    with pytest.raises(DemoCorpusLoadError, match="longer than a workspace allows"):
-        _replace(session, tmp_path, selector=slug)
-
-    session.expire_all()
-    assert session.get_one(Workspace, workspace.id).status == "active"
-    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
-
-
-@pytest.mark.integration
-def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(
-    session, tmp_path, loaded_workspace
-):
-    old_id, _, _ = loaded_workspace
+    manifest = _one_entry_manifest(tmp_path / "new", appended_newlines=1)
     out = io.StringIO()
-
-    load_demo_corpus(
-        session,
-        manifest_path=_one_entry_manifest(tmp_path / "new", appended_newlines=1),
+    options: dict[str, Any] = dict(
+        manifest_path=manifest,
         workspace_selector="example-studies",
         stream=out,
         replace=True,
-        dry_run=True,
         today=REPLACED_ON,
     )
-
+    load_demo_corpus(session, dry_run=True, **options)
     assert "retired as:    example-studies-retired-20261014" in out.getvalue()
     assert "members moved: 2" in out.getvalue()
-    session.expire_all()
-    assert session.get_one(Workspace, old_id).status == "active"
-    assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
+    assert_untouched()
+
+    csv_path = next((tmp_path / "new").glob("*.csv"))
+    csv_path.write_bytes(csv_path.read_bytes() + b"tampered\n")
+    with pytest.raises(DemoCorpusLoadError, match="checksum"):
+        load_demo_corpus(session, **options)
+    assert_untouched()
+
+    long_slug = "s" * 90
+    session.get_one(Workspace, old_id).slug = long_slug
+    session.commit()
+    with pytest.raises(DemoCorpusLoadError, match="longer than a workspace allows"):
+        _replace(session, tmp_path, selector=long_slug)
+    assert_untouched(long_slug)
+
+    session.add(Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0))
+    session.get_one(Workspace, old_id).slug = "example-studies"
+    session.commit()
+    with pytest.raises(DemoCorpusLoadError, match="1 runs outside a corpus"):
+        _replace(session, tmp_path)
+    assert_untouched()
 
 
 @pytest.mark.integration
