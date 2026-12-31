@@ -27,6 +27,19 @@ Inspection compares each table with saved workspace layouts and built-in example
 A possible match needs review. Analyzer reports use the reader identified from their
 content, with metric choices for the keys in the full file.
 
+## Watched folders
+
+[Start the watcher](../../docs/folder-watch.md) with an exclusive `files:stage` token.
+The client sends the workspace header, a persistent idempotency key, and multipart
+`file`, `folder`, `watch_path` and `version` fields to `POST /api/source-files`. The folder is a
+display name. A random per-file identifier persists in the local queue. Its workspace,
+issuer, folder and filename determine the version group. Use `inbox_path` with the returned
+group digest to list linked staged copies. Version numbers are client labels only.
+Staging checks the file against saved layouts and library examples within the usual
+preview bounds. The receipt contains only a reference. An authorized workspace member
+can list the unexpired arrivals with `GET /api/source-files?inbox=true` and review the
+staged bytes. Each changed version has its own staged ID and seven-day lifetime.
+
 ## Upload modes
 
 - **Plain CSV (`file_kind=timeseries` or `assay`):** `.csv` files with CSV/text MIME type.

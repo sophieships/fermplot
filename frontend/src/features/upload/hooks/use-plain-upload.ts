@@ -87,11 +87,11 @@ export function usePlainUpload() {
   }
 
   function uploadStaged(
-    file: File,
+    file: Pick<File, 'name'>,
     stagedId: string,
     fileKind: UploadFileKind,
     timezone: string,
-    fields: StagedUploadFields
+    fields: StagedUploadFields | Record<string, never> = {}
   ) {
     setFailedFile(file.name);
     const signature = commandSignature('uploads.promote', [stagedId, fileKind, timezone, fields]);
@@ -108,7 +108,7 @@ export function usePlainUpload() {
   }
 
   const promote = (
-    file: File,
+    file: Pick<File, 'name'>,
     stagedId: string,
     revisionId: string,
     fileKind: FileKind,

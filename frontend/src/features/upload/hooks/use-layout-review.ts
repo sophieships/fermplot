@@ -20,6 +20,7 @@ import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
+import type { ReviewFile } from './use-staged-file';
 
 const PROPOSED: TableChoice = { sheet: null, headerRow: null };
 const NO_ANSWERS: LayoutAnswers = {};
@@ -40,14 +41,13 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: File, timezone: string) {
+export function useLayoutReview(file: ReviewFile, timezone: string) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const signature = commandSignature('source_files.stage', [
-    file.name,
-    file.size,
-    file.lastModified,
-  ]);
+  const signature = commandSignature(
+    'source_files.stage',
+    'stagedId' in file ? [file.stagedId] : [file.name, file.size, file.lastModified]
+  );
   const slot = signedInStorageKey(scopeKey, signature);
   const hold = useMemo(() => sessionCommandHold(slot), [slot]);
   const [splitting, setSplitting] = useState<SplitReview | null>(null);
@@ -68,7 +68,7 @@ export function useLayoutReview(file: File, timezone: string) {
       }
     },
   });
-  const stagedId = stage.receipt?.result.id ?? null;
+  const stagedId = 'stagedId' in file ? file.stagedId : (stage.receipt?.result.id ?? null);
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
   const [route, setRoute] = useState<MatchRoute>('matches');
@@ -127,7 +127,8 @@ export function useLayoutReview(file: File, timezone: string) {
   };
 
   return {
-    stage: () => stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
+    stage: () =>
+      !('stagedId' in file) && stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
     staging: stage.busy,
     stageError: stage.error,
     stagedId,

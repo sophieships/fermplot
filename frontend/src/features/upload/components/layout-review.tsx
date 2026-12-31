@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { FileKind } from '@/lib/api/endpoints/upload';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
+import type { ReviewFile } from '../hooks/use-staged-file';
 import {
   type LayoutDraft,
   previewSpan,
@@ -55,7 +56,7 @@ export function LayoutReview({
   blockedReason,
   onUpload,
 }: {
-  file: File;
+  file: ReviewFile;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;

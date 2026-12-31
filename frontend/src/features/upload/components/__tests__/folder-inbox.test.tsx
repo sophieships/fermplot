@@ -1,0 +1,44 @@
+import { screen } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { STAGE, stagedFile, stagedFiles, stubUploadApi, uploads } from '../../__tests__/upload-api';
+import { press, readAs, renderUpload } from './file-upload-harness';
+
+it('shows folder readings and imports only the chosen staged version after confirmation', async () => {
+  const api = stubUploadApi();
+  const inbox = {
+    path_id: 'b'.repeat(64),
+    version: 1,
+    folder: 'Controller',
+    layout: null,
+    reader: null,
+    suggestion: null,
+    file_kind: null,
+  };
+  api.on('get', STAGE, {
+    schema_version: 1,
+    next_cursor: null,
+    items: [
+      { ...stagedFile, inbox: { ...inbox, version: 2, file_kind: 'timeseries' } },
+      {
+        ...stagedFile,
+        id: '11111111-1111-4111-8111-111111111111',
+        original_name: 'unknown.xlsx',
+        inbox: { ...inbox, path_id: 'c'.repeat(64) },
+      },
+    ],
+  });
+  await renderUpload();
+  await press('Inbox');
+  expect(screen.getByText('Ready')).toBeVisible();
+  expect(screen.getByText('Needs review')).toBeVisible();
+  expect(screen.getByText('Version 2')).toBeVisible();
+  await press('Versions of Controller / plate.csv');
+  expect(api.requestsTo('get', STAGE).at(-1)?.query.get('inbox_path')).toBe(inbox.path_id);
+  await press('Review Controller / plate.csv, version 2');
+  expect(readAs()).toHaveValue('timeseries');
+  expect(uploads(api)).toHaveLength(0);
+  await press('Import as a new run');
+  expect(stagedFiles(api)).toHaveLength(0);
+  expect(uploads(api)[0].get('staged_file_id')).toBe(stagedFile.id);
+  expect(uploads(api)[0].has('run_id')).toBe(false);
+});

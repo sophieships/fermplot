@@ -4,6 +4,7 @@ import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import { type UploadLimits, uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
 import type { ReadAs } from '../components/upload-read-options';
+import type { ReviewFile } from './use-staged-file';
 
 type ReadLimits = Pick<
   UploadLimits,
@@ -29,7 +30,7 @@ export function isAssayReader(value: string | null): value is AssayReaderName {
   return value !== null && ASSAY_READERS.includes(value);
 }
 
-function readChoices(file: File, limits: ReadLimits): ReadAs[] {
+function readChoices(file: ReviewFile, limits: ReadLimits): ReadAs[] {
   const dot = file.name.lastIndexOf('.');
   const extension = dot < 0 ? '' : file.name.slice(dot).toLowerCase();
   if (limits.station_extensions.includes(extension)) return ['ambr250_station'];
@@ -45,7 +46,7 @@ function readChoices(file: File, limits: ReadLimits): ReadAs[] {
 }
 
 /** The ways the upload route can read this file, by its extension, and the way chosen. */
-export function useReadChoices(file: File | null) {
+export function useReadChoices(file: ReviewFile | null) {
   const { data } = useQuery({
     queryKey: ['upload', 'limits'],
     queryFn: ({ signal }) => uploadAPI.limits({ signal }),
@@ -55,16 +56,16 @@ export function useReadChoices(file: File | null) {
     () => (file ? readChoices(file, data ?? UNREAD_LIMITS) : []),
     [file, data]
   );
-  const [picked, setPicked] = useState<{ file: File; readAs: ReadAs } | null>(null);
+  const [picked, setPicked] = useState<{ file: ReviewFile; readAs: ReadAs } | null>(null);
   const [inferred, setInferred] = useState<{
-    file: File;
+    file: ReviewFile;
     readAs: ReadAs | null;
     suggestion?: AssayReaderName | null;
   } | null>(null);
   const infers = choices.includes('timeseries') || choices.some(isAssayReader);
 
   useEffect(() => {
-    if (!file || !infers) return;
+    if (!file || 'stagedId' in file || !infers) return;
     const controller = new AbortController();
     uploadAPI
       .inferFileKind(file, { signal: controller.signal })
@@ -91,17 +92,19 @@ export function useReadChoices(file: File | null) {
   );
   const defaults = choices.filter((choice) => choice !== 'specified_schema');
   const only = defaults.length === 1 ? defaults[0] : null;
+  const inbox = file && 'stagedId' in file ? file.inbox : null;
   const readAs =
     (picked?.file === file ? picked.readAs : null) ??
+    (inbox ? (inbox.reader ?? inbox.file_kind ?? 'layout') : null) ??
     only ??
     (inferred?.file === file ? inferred.readAs : null);
-  const inferring = file !== null && infers && inferred?.file !== file;
+  const inferring = !inbox && file !== null && infers && inferred?.file !== file;
 
   return {
     choices,
     readAs,
     setReadAs,
     inferring,
-    suggestion: inferred?.file === file ? inferred.suggestion : null,
+    suggestion: inbox?.suggestion ?? (inferred?.file === file ? inferred.suggestion : null),
   };
 }

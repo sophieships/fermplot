@@ -157,7 +157,7 @@ def _authorize(operation: str | None, grant: DelegatedGrant) -> None:
     allowance = allowance_for(operation) if operation is not None else None
     if allowance is None:
         raise Refusal(RefusalKind.FORBIDDEN, "delegated_route_denied", headers=NO_STORE)
-    if not allowance.scopes <= grant.scopes:
+    if not allowance.accepts(grant.scopes):
         raise Refusal(RefusalKind.FORBIDDEN, "delegated_scope_denied", headers=NO_STORE)
     if grant.resource_mode not in allowance.resource_modes:
         raise Refusal(RefusalKind.FORBIDDEN, "delegated_resource_denied", headers=NO_STORE)
@@ -215,6 +215,8 @@ def resolve_delegated_request(request: Request) -> Principal:
         principal.delegated = grant
         principal.credential_expires_at = grant.expires_at
         charge_to_principal(request, principal)
+        if DelegatedScope.FILES_STAGE.value in grant.scopes:
+            request.state.folder_audit = (principal, grant, operation)
         _authorize(operation, grant)
         _assert_live_workspace(authority, request, principal, grant, operation)
         stale = last_use_due(authority, grant.credential_id)

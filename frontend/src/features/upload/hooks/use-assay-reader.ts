@@ -4,7 +4,7 @@ import { type AssayReaderName, sourceFilesAPI } from '@/lib/api/endpoints/source
 import { isAPIError } from '@/lib/api/errors';
 import type { paths } from '@/lib/api/generated/openapi';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useStagedFile } from './use-staged-file';
+import { type ReviewFile, useStagedFile } from './use-staged-file';
 
 type KeyRefusal =
   paths['/api/source-files/{source_file_id}/assay-reader-keys']['get']['responses'][422]['content']['application/json']['detail'];
@@ -19,7 +19,7 @@ function keyRefusal(failure: unknown): string | null {
 }
 
 /** Stages an analyser file once and reads the keys an upload with `reader` must map. */
-export function useAssayReader(file: File, reader: AssayReaderName) {
+export function useAssayReader(file: ReviewFile, reader: AssayReaderName) {
   const { scopeKey } = useCurrentUser();
   const stage = useStagedFile(file);
   const { stagedId } = stage;

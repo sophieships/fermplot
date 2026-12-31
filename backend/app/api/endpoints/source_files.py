@@ -6,7 +6,17 @@ import uuid
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from sqlalchemy.orm import Session
 
 from app.api import upload_options
@@ -26,11 +36,14 @@ from app.api.upload_files import (
 from app.auth import (
     active_workspace,
     apply_receipt_headers,
+    assert_live_workspace_authority,
     optional_idempotency_key,
+    require_capability_enabled,
     require_idempotency_key,
     require_workspace_technician,
 )
 from app.core.clock import transaction_time
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,
     LAYOUT_WORKBOOK_PROFILE_REQUIRED,
@@ -43,13 +56,16 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
     CommandReceipt,
+    DelegatedCredential,
     StagedSourceFile,
     StagedSourceFileLayout,
     TargetType,
 )
 from app.schemas.auth import Principal
+from app.schemas.common import DIGEST_PATTERN
 from app.schemas.source_files import (
     SOURCE_FILE_PAGE_MAX,
+    InboxOrigin,
     SourceFileCount,
     SourceFileDetailRead,
     SourceFilePage,
@@ -174,12 +190,45 @@ def _staged_receipt(response: Response, outcome: CommandOutcome) -> SourceFileRe
     )
 
 
-def _stage_request(idempotency_key: str, checksum: str, safe_name: str) -> CommandRequest:
+def _inbox_origin(
+    actor: Principal, name: str, folder: str | None, watch_path: UUID | None, version: int | None
+) -> InboxOrigin | None:
+    if actor.delegated is None:
+        if any(value is not None for value in (folder, watch_path, version)):
+            raise Refusal(RefusalKind.INVALID, "invalid_source_file_request")
+        return None
+    if (
+        folder is None
+        or watch_path is None
+        or version is None
+        or len(name) > 255
+        or name.lower().endswith(".zip")
+        or any(
+            not part.isprintable() or part.strip() in {"", ".", ".."} or "/" in part or "\\" in part
+            for part in (name, folder)
+        )
+    ):
+        raise Refusal(RefusalKind.INVALID, "invalid_source_file_request")
+    # A path groups versions for review only. It never authorizes a run or a replacement.
+    path_id = canonical_digest(
+        [str(actor.delegated.workspace_id), str(actor.id), str(watch_path), folder, name],
+        ARTIFACT_V1,
+    )
+    return InboxOrigin(folder=folder, path_id=path_id, version=version)
+
+
+def _stage_request(
+    idempotency_key: str, checksum: str, safe_name: str, origin: InboxOrigin | None
+) -> CommandRequest:
     return CommandRequest(
         operation=_STAGE_OPERATION,
         idempotency_key=idempotency_key,
         path={},
-        body={"checksum": checksum, "filename": safe_name},
+        body={
+            "checksum": checksum,
+            "filename": safe_name,
+            **(origin.model_dump() if origin is not None else {}),
+        },
     )
 
 
@@ -196,6 +245,9 @@ def stage_source_file(
     request: Request,
     response: Response,
     file: UploadFile = File(...),
+    folder: str | None = Form(None, min_length=1, max_length=255),
+    watch_path: UUID | None = Form(None),
+    version: int | None = Form(None, ge=1, le=2147483647),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
@@ -206,6 +258,7 @@ def stage_source_file(
     or expires, seven days after it is staged.
     """
     original_name, media_type = _admitted(file)
+    origin = _inbox_origin(actor, original_name, folder, watch_path, version)
     safe_name = Path(original_name).name
     retried = replay_retry(
         db,
@@ -214,7 +267,7 @@ def stage_source_file(
         capability=None,
         operation=_STAGE_OPERATION,
         idempotency_key=idempotency_key,
-        request=lambda: _stage_request(idempotency_key, upload_checksum(file), safe_name),
+        request=lambda: _stage_request(idempotency_key, upload_checksum(file), safe_name, origin),
     )
     if retried is not None:
         return _staged_receipt(response, retried)
@@ -251,17 +304,6 @@ def stage_source_file(
                 created.append(path)
                 stored.append(path)
                 publish_staged_upload(temp_path, path, root)
-                with path.open("rb") as stream:
-                    found = staged_matches(
-                        db,
-                        StagedSourceFile(
-                            id=staged_id,
-                            workspace_id=workspace_id,
-                            original_name=original_name,
-                            sha256=checksum,
-                        ),
-                        stream,
-                    )
                 staged = StagedSourceFile(
                     id=staged_id,
                     workspace_id=workspace_id,
@@ -273,8 +315,17 @@ def stage_source_file(
                     media_type=media_type,
                     staged_by=context.audit.actor_name,
                     expires_at=transaction_time() + STAGED_FILE_LIFETIME,
-                    layout_fingerprint=found.layout_fingerprint,
                 )
+                with path.open("rb") as stream:
+                    found = staged_matches(db, staged, stream, origin=origin)
+                staged.layout_fingerprint = found.layout_fingerprint
+                if actor.delegated:
+                    # Serialize publication with revocation after reading the potentially slow file.
+                    db.query(DelegatedCredential.id).filter_by(
+                        id=actor.delegated.credential_id
+                    ).with_for_update(read=True).one_or_none()
+                    assert_live_workspace_authority(db, actor, "technician")
+                    require_capability_enabled("agent_access")
                 db.add(staged)
                 db.flush()
                 db.add_all(
@@ -292,7 +343,7 @@ def stage_source_file(
                     action=AuditAction.CREATE,
                     target_type=TargetType.UPLOAD,
                     target_id=str(staged_id),
-                    after={"staged": True, "filename": safe_name, "checksum": checksum},
+                    after={"staged": True, **context.request.body},
                     workspace_id=workspace_id,
                     strict=True,
                 )
@@ -302,7 +353,7 @@ def stage_source_file(
                 request,
                 db,
                 actor,
-                _stage_request(idempotency_key, checksum, safe_name),
+                _stage_request(idempotency_key, checksum, safe_name, origin),
                 handler=handler,
                 check_visibility=lambda: None,
                 minimum_role="technician",
@@ -348,6 +399,8 @@ def list_source_files(
     request: Request,
     limit: int = Query(25, ge=1, le=SOURCE_FILE_PAGE_MAX),
     cursor: str | None = Query(None, max_length=512),
+    inbox: bool = Query(False),
+    inbox_path: str | None = Query(None, pattern=DIGEST_PATTERN),
     source_profile_revision_id: UUID | None = Query(None),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
@@ -359,7 +412,13 @@ def list_source_files(
     """
     workspace_id = active_workspace(actor).id
     rows, next_cursor = read_staged_files(
-        db, workspace_id, limit=limit, cursor=cursor, revision_id=source_profile_revision_id
+        db,
+        workspace_id,
+        limit=limit,
+        cursor=cursor,
+        revision_id=source_profile_revision_id,
+        inbox=inbox,
+        inbox_path=inbox_path,
     )
     return SourceFilePage(items=_reads(db, workspace_id, rows), next_cursor=next_cursor)
 

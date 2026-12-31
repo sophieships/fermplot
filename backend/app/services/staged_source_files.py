@@ -182,6 +182,8 @@ def read_staged_files(
     limit: int,
     cursor: str | None,
     revision_id: UUID | None = None,
+    inbox: bool = False,
+    inbox_path: str | None = None,
 ) -> tuple[list[StagedSourceFile], str | None]:
     """List the workspace's unexpired staged files newest first behind a scoped cursor.
 
@@ -191,9 +193,16 @@ def read_staged_files(
         NotVisible: No revision in the workspace has ``revision_id``.
     """
     scope = f"source_files:{workspace_id}"
+    criteria = _listed(db, workspace_id, revision_id)
+    if inbox_path is not None:
+        criteria.append(StagedSourceFile.inbox["path_id"].astext == inbox_path)
+        scope += f":inbox:{inbox_path}"
+    elif inbox:
+        criteria.append(StagedSourceFile.inbox.is_not(None))
+        scope += ":inbox"
     return keyset_page(
         db,
-        select(StagedSourceFile).where(*_listed(db, workspace_id, revision_id)),
+        select(StagedSourceFile).where(*criteria),
         scope=scope if revision_id is None else f"{scope}:{revision_id}",
         cursor=cursor,
         limit=limit,

@@ -11,6 +11,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 export interface Reading {
   id: string;
   digest: string;
+  layout?: string;
   inspection?: SourceFileInspection;
   duplicate?: string;
   processing?: boolean;

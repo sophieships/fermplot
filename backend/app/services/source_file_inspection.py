@@ -34,6 +34,8 @@ from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
     ChannelCandidatesRead,
+    InboxOrigin,
+    InboxReading,
     MetricCandidateRead,
     ProposalRead,
     SampleRowRead,
@@ -43,6 +45,7 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     TableRead,
 )
+from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES, infer_upload
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
@@ -274,15 +277,15 @@ def inspect_staged_file(
         return inspected.refused(db, exc)
 
 
-def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> FileMatches:
+def staged_matches(
+    db: Session, row: StagedSourceFile, stream: IO[bytes], *, origin: InboxOrigin | None = None
+) -> FileMatches:
     """Return what :func:`inspect_staged_file` finds a file to stage matches, and its tables.
 
-    ``row`` names the file and its workspace and is never written. At most the preview
-    bound's bytes are read from ``stream``, so a file past it, or of a name no profile
-    reads, has no fingerprint and no table.
+    ``row`` names the file and its workspace and receives a reading for watched folders.
+    Only the preview window is read. Files over the limit have no table or fingerprint.
     """
     data = stream.read(max(PREVIEW_BYTES.values()) + 1)
-    row.size_bytes = len(data)
     inspected = _Inspected(row)
     name = row.original_name.lower()
     draft: Sheet | None = None
@@ -298,7 +301,22 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
             draft = read_sheet(data, None)
     except (LayoutRefusal, Refusal):
         draft = None
-    found = inspected.matched(db, draft, staging=True)
+    found = inspected.matched(db, draft, staging=origin is None)
+    if origin is not None:
+        header = (
+            infer_upload(data[:FILE_KIND_SAMPLE_BYTES]) if name.endswith((".txt", ".csv")) else None
+        )
+        exact = [m.profile.name for m in found.matches if m.kind == "exact"]
+        exact = exact or [m.name for m in found.library if m.exact]
+        layout = exact[0] if len(exact) == 1 else None
+        plain = header.file_kind if header and name.endswith(".csv") else None
+        row.inbox = InboxReading(
+            **origin.model_dump(),
+            layout=layout,
+            file_kind=None if found.matches or found.library else plain,
+            reader=header.reader if header else None,
+            suggestion=header.suggestion if header else None,
+        ).model_dump()
     if inspected.data is None or inspected.survey is None:
         return found
     return replace(found, tables=found.tables | surveyed_tables(inspected.survey))

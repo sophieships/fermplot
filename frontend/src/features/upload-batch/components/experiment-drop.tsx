@@ -50,30 +50,18 @@ export function ExperimentDrop({
           const problem =
             'error' in item ? item.error : (staging.outcomeOf(item.file) ?? read?.error);
           return (
-            <li
-              className="flex items-start justify-between gap-2 py-3 text-sm"
+            <FileResult
               key={file ? fileIdentity(file) : item.path + index}
-            >
-              <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
-                <strong>{item.path}</strong>
-                {file && staging.failure === file && (
+              path={item.path}
+              read={read}
+              problem={problem}
+              detail={
+                file &&
+                staging.failure === file && (
                   <p role="alert">Could not remove the staged file. Try again.</p>
-                )}
-                {read && !read.duplicate && <div>{readingLabel(read)}</div>}
-                {problem ? (
-                  <p className="text-destructive">Not readable · {problem}</p>
-                ) : read?.duplicate ? (
-                  <Link className="underline" to="/runs/$id" params={{ id: read.duplicate }}>
-                    {read.processing ? 'Import in progress' : 'Already imported'} · View run
-                  </Link>
-                ) : !read ? (
-                  'Reading…'
-                ) : read.kind === 'timeseries' || read.kind === 'assay' ? (
-                  'Ready'
-                ) : (
-                  'Needs review'
-                )}
-              </div>
+                )
+              }
+            >
               <Button
                 variant="ghost"
                 size="sm"
@@ -83,11 +71,49 @@ export function ExperimentDrop({
               >
                 Remove
               </Button>
-            </li>
+            </FileResult>
           );
         })}
       </ul>
       {files.length > 0 && <StageFiles files={files} staging={staging} />}
     </section>
+  );
+}
+
+export function FileResult({
+  path,
+  read,
+  problem,
+  detail,
+  children,
+}: {
+  path: string;
+  read?: Reading | null;
+  problem?: string | null;
+  detail?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <li className="flex items-start justify-between gap-2 py-3 text-sm">
+      <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+        <strong>{path}</strong>
+        {read && !read.duplicate && <div>{read.layout ?? readingLabel(read)}</div>}
+        {detail}
+        {problem ? (
+          <p className="text-destructive">Not readable · {problem}</p>
+        ) : read?.duplicate ? (
+          <Link className="underline" to="/runs/$id" params={{ id: read.duplicate }}>
+            {read.processing ? 'Import in progress' : 'Already imported'} · View run
+          </Link>
+        ) : !read ? (
+          'Reading…'
+        ) : read.kind === 'timeseries' || read.kind === 'assay' ? (
+          'Ready'
+        ) : (
+          'Needs review'
+        )}
+      </div>
+      {children}
+    </li>
   );
 }

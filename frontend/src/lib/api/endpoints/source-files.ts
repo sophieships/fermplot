@@ -208,7 +208,13 @@ export const sourceFilesAPI = {
     ),
 
   list: (
-    params: { source_profile_revision_id?: string; limit: number; cursor?: string },
+    params: {
+      source_profile_revision_id?: string;
+      inbox?: boolean;
+      inbox_path?: string;
+      limit: number;
+      cursor?: string;
+    },
     config: RequestConfig = {}
   ) =>
     openapiRequest(
