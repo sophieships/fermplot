@@ -46,15 +46,14 @@ export function LayoutOmissions({
   const start = accounting && (accounting.units_row ?? accounting.header_row) + 1;
   return (
     <section aria-label="Left out of readings" className="space-y-1 text-sm">
-      <h4 className="font-medium">Left out of readings ({excluded.length})</h4>
-      <div className="break-words text-xs text-muted-foreground">
-        {file}
+      <h4 className="break-words font-medium">
+        Left out of readings ({excluded.length}) · {file}
         {accounting?.sheet && ` · ${accounting.sheet}`}
         {accounting &&
           !accounting.rows_outside_block &&
           typeof across !== 'number' &&
           ` · rows ${start}–${accounting.total_rows}`}
-      </div>
+      </h4>
       <ul className="max-h-36 overflow-auto text-muted-foreground">{excluded}</ul>
     </section>
   );
