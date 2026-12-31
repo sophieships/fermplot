@@ -251,9 +251,12 @@ class _Execution:
         moment_now = moment(when)
         if previous is not None and moment_now < previous[2]:
             previous_index, previous_text, _ = previous
+            where = f"row {previous_index + 1}"
+            if self.profile.header.across is not None:
+                where = self.table.where(previous_index, position)["cell"]
             raise self._refuse(
                 CLOCK_RESTART,
-                f"is earlier than {echo(previous_text)!r} in row {previous_index + 1}",
+                f"is earlier than {echo(previous_text)!r} in {where}",
                 index,
                 position,
                 text,

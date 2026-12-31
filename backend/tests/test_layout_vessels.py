@@ -110,3 +110,41 @@ def test_a_measurements_own_vessel_takes_priority_over_a_shared_clock():
     layout = answer(draft, {draft.questions[0].id: "vessels"})
     result = execute(data, select_series(layout, "R2"), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [6, 45, 5, 44]
+
+
+def test_unmerged_titles_do_not_assign_unlabeled_values_to_the_clocks_vessel():
+    data = one_sheet(
+        [
+            ["R1", None, None, "R2", None],
+            ["Time (h)", "pH", "DO", "OD", "CO2"],
+            [0, 7, 44, 1, 2],
+            [1, 6, 42, 3, 4],
+        ]
+    )
+    draft = propose_workbook(data, survey_workbook(data)).proposal
+    table, split, place = draft.questions
+    assert place.columns == (1, 2, 4)
+    layout = answer(
+        draft,
+        {table.id: "t1", split.id: "vessels", place.id: {1: "place0", 2: "place0", 4: "place1"}},
+    )
+    result = execute(data, select_series(layout, "R2"), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [1, 2, 3, 4]
+
+
+def test_a_column_between_merged_groups_can_be_left_out():
+    data = one_sheet(
+        [
+            ["R1", None, None, "R2", None],
+            ["Time (h)", "pH", "Temp", "OD", "DO"],
+            [0, 7, 30, 1, 2],
+            [1, 6, 31, 3, 4],
+        ],
+        merges=["A1:B1", "D1:E1"],
+    )
+    draft = propose_workbook(data, survey_workbook(data)).proposal
+    split, place = draft.questions
+    assert place.columns == (2,)
+    layout = answer(draft, {split.id: "vessels", place.id: "unplaced"})
+    result = execute(data, layout, timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6]
