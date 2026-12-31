@@ -138,7 +138,13 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
             ? { [path]: option.sets[path] }
             : {};
       if (Object.keys(sets).length === 0) unreadable ??= option.label;
-      Object.assign(fields, sets);
+      for (const [path, value] of Object.entries(sets)) {
+        const role = asRecord(value);
+        fields[path] =
+          path.startsWith('columns.') && role?.series
+            ? { ...asRecord(fields[path]), ...role }
+            : value;
+      }
     }
   }
   const profile =

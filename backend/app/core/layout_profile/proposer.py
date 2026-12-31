@@ -413,7 +413,7 @@ class _Draft:
             p
             for p in [*(p for p in numbers if self._whole(p)), *texts]
             if p not in keyed
-            and len(self.filled[p]) == complete
+            and (len(self.filled[p]) == complete or VESSEL_NAME.fullmatch(self.find[p]))
             and possible_key(self.find[p], self.filled[p])
             and p not in asked
         ]

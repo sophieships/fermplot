@@ -234,7 +234,10 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
             continue
         if question.id not in answers:
             raise _invalid(f"Question {question.id} is not answered", question=question.id)
-        fields.update(_applied(question, answers[question.id]))
+        for path, value in _applied(question, answers[question.id]).items():
+            if path.startswith("columns.") and "series" in value:
+                value = {**fields[path], **value}
+            fields[path] = value
     return parse_profile(canonical_bytes(_document(fields), UTF8_COMPACT))
 
 
