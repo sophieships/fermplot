@@ -4,18 +4,24 @@ Use the [scale descriptor equations](../scientific-methods.md) for both the
 run endpoint and a saved window. The endpoint keeps its original assumptions.
 For a window, apply the equations at each agitation or gas flow reading on its
 own clock. Sum the ungassed powers of independently acting impellers of equal
-diameter. Flag a minimum impeller Reynolds number of 10,000 or less, or an
-unverified regime. Flow per volume retains the stated gas reference. Gas velocity
+diameter. Flow per volume retains the stated gas reference. Gas velocity
 needs the vessel temperature and absolute pressure.
+
+Flag power when the minimum impeller Reynolds number is 10,000 or less
+(McCabe, Smith and Harriott, *Unit Operations of Chemical Engineering*, 5th ed.,
+p. 253, baffled tanks). If the Reynolds number is unavailable, flag the
+unverified regime.
 
 Use the measured density and viscosity, or labeled water defaults when a
 channel is absent. The window can specify viscosity, pressure and fixed working
-volume. For supporting traces, match readings by time or interpolate linearly
+volume. Only join inputs that share a native clock or have a declared alignment.
+For supporting traces, match readings by time or interpolate linearly
 between measured neighbors within four median sampling intervals. An unavailable
 input removes only that derived reading. Count the omitted readings separately
 for each descriptor. Negative speeds or flows and duplicated primary timestamps
-invalidate that series. Withhold a mean if either edge lacks support or a span
-between retained readings exceeds four times the original median interval.
+invalidate that series, including ties at either bracketing time.
+Withhold a mean if either edge lacks support or a span between retained
+readings exceeds four times the original median interval.
 
 Clip each derived trace at the window edges by linear interpolation, then divide
 its [trapezoidal integral](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.trapezoid.html)
@@ -25,10 +31,10 @@ is `[(576 + 4608)/2 + 3 × 4608]/4 = 4104 W/m³`. With readings of 576 at hours
 `[576 + (576 + 4608) + 3 × 4608]/6 = 3264 W/m³`. Interpolating speed before
 computing power would change that answer.
 
-The maximum absolute difference between the estimated and complete means is
-bounded by the fraction of elapsed time affected multiplied by the full range
-of possible descriptor values during that time. For an isolated missing point
-halfway across a two-hour span in a six-hour window, the omitted trapezoid
+## Effect of a missing reading
+
+A gap occupying fraction `f` of the window can change the mean by at most `f` times the
+descriptor range over that gap, with no finite bound for an unknown range.
+For an isolated missing point halfway across a two-hour span in a six-hour window, the omitted trapezoid
 weight is one sixth. A complete reading between 576 and 4,608 W/m³ can move
-the second example by at most 336 W/m³. No universal bound exists without a
-bound on the missing readings.
+the second example by at most 336 W/m³.

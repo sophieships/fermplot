@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { RunSummary } from '@/lib/api/endpoints/runs';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { RunStatus } from '@/lib/run-status';
-import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
-import { toRunView } from '../runs-view';
+import { toRunView } from '../hooks/use-runs-list';
 
-const BASE_SUMMARY: RunSummary = {
-  ...fixtureRunSummaryFields,
+const BASE_SUMMARY = runListItemFixture({
   id: 'run-1',
   name: 'BPR-2024-001',
   status: 'completed',
@@ -15,7 +13,7 @@ const BASE_SUMMARY: RunSummary = {
   run_end_ts_utc: '2024-01-22T20:30:00Z',
   created_at: '2024-01-14T10:00:00Z',
   experiment_id: 'exp-1',
-};
+});
 
 describe('toRunView', () => {
   it('maps valid summary to RunView', () => {

@@ -37,6 +37,11 @@ acquisitions. Responses select `good` observations (optionally `suspect`, never 
 withhold censored assays from numeric aggregates (`result_censored`), and accumulate sums
 and moments in exact rationals before a single final binary64 rounding.
 
+A reviewed sensor quality column excludes bad readings before normalization and
+marks questionable readings as `suspect`. A missing-value code confirmed during
+layout review excludes only the selected measurement cells. Other channels at
+the same time retain their readings.
+
 | Method | Definition |
 | --- | --- |
 | `min:v1`, `max:v1` | Finite extremum; retains tie count and up to eight origin IDs. |
@@ -242,12 +247,8 @@ consumed, and ratios of concentration differences are not yields.
 
 [Equipment windows](contracts/equipment-windows.md) average each derived
 trace over elapsed time using trapezoids. Add independent impeller powers.
-Use stated vessel pressure for gas velocity. Flag power when minimum Re ≤ 10,000
-(McCabe, Smith and Harriott, *Unit Operations of Chemical Engineering*, 5th ed.,
-p. 253, baffled tanks). Skip isolated gaps and count them. Missing edges
-or gaps above four median intervals withhold the mean. A gap occupying
-fraction `f` of the window can change the mean by at most `f` times the
-descriptor range over that gap, with no finite bound for an unknown range.
+Use stated vessel pressure for gas velocity. The window contract specifies
+clock alignment, data coverage and the Reynolds number warning.
 
 ## Reproducibility and version constants
 

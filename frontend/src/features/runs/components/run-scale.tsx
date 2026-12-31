@@ -150,7 +150,7 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                     </Button>
                   )}
                 </div>
-                {vessel && data.has_channels && (
+                {vessel && (data.has_channels || window) && (
                   <WindowForm
                     key={vessel}
                     data={data}

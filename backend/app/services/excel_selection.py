@@ -7,6 +7,7 @@ from math import isfinite
 from typing import Any
 from uuid import UUID
 
+import numpy as np
 from pydantic import MISSING
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -30,7 +31,7 @@ from app.schemas.vessels import ScaleMetric
 from app.services.assay_reads import assay_projection
 from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, fetch_stored_channels
 from app.services.channel_series import point_reasons
-from app.services.excel import ExcelData, ExcelSeries
+from app.services.excel import ExcelData, ExcelSeries, OnlineGrid
 from app.services.excel_study import add_study, label_with_unit
 from app.services.prepared_study import prepare_cohort
 from app.services.run_comparison import build_run_comparison, run_summary_from_model
@@ -130,6 +131,10 @@ def _raw(
     view = SeriesView(
         frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
     )
+    # Above the tidy limit, aligned columns need only one time vector and eight
+    # bytes per reading. A repeat, gap or exclusion needs the ordinary row pivot.
+    aligned = data.notice is not None and len(data.summary) == 1
+    grid = None
     for ids in batched(channels, 16, strict=False):
         for channel in fetch_stored_channels(
             db, run.workspace_id, run_ids=[run.id], channel_ids=ids, include_source_value=False
@@ -145,6 +150,24 @@ def _raw(
             )
             frame = _frame(descriptor)
             reasons = point_reasons(channel, fingerprints)
+            if aligned:
+                hours = channel.time_hours
+                if grid is None:
+                    grid = OnlineGrid(frame, hours, [])
+                if (
+                    frame == grid.frame
+                    and column == len(grid.columns)
+                    and np.array_equal(grid.hours, hours)
+                    and np.all(hours[1:] > hours[:-1])
+                    and np.isfinite(channel.value).all()
+                    and not reasons.any()
+                    and not (channel.quality == CHANNEL_QUALITY_CODES.index("bad")).any()
+                ):
+                    grid.columns.append(channel.value)
+                    continue
+                grid.spill(data.spool)
+                grid = None
+                aligned = False
             for i, hour in enumerate(channel.time_hours):
                 instant = int(channel.instants[i])
                 value = float(channel.value[i])
@@ -165,6 +188,7 @@ def _raw(
                     None,
                     None,
                 )
+    data.online_grid = grid
     for sample_id, repeat, assay in assay_export_rows(db, run):
         sample, hour, stamp, metric, _, unit, value, quality = assay[:8]
         method, key, description = assay[8], assay[11], assay[12]

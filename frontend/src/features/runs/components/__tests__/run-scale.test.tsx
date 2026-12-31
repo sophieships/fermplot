@@ -7,6 +7,44 @@ import type { RunScale } from '@/lib/api/endpoints/run-scale';
 import RunScalePanel from '../run-scale';
 import { runId } from './analysis-tab-fixtures';
 
+it('can cancel and remove a saved window after its channels disappear', async () => {
+  const api = stubApiFetch();
+  const user = userEvent.setup();
+  api.on('get', '/api/runs/{run_id}/scale', {
+    vessel_id: 'bench',
+    vessel_name: 'Bench vessel',
+    has_channels: false,
+    window: { start_hours: 0, end_hours: 4 },
+    reading_count: 0,
+    suggested: null,
+    points: [],
+    assumptions: [],
+    means: [],
+    warning: null,
+  });
+  api.on('get', '/api/vessels', { items: [], next_cursor: null });
+  api.on('put', '/api/runs/{run_id}/vessel', {
+    operation: 'run.vessel.set',
+    receipt_id: runId,
+    idempotency_key: 'ui-key',
+    committed_at: '2026-12-31T00:00:00Z',
+    status_code: 200,
+    result: { kind: 'run' as const, id: runId, data_revision: '4' },
+  });
+  await renderApp(
+    <RunScalePanel runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} canEdit />
+  );
+  await user.click(await screen.findByText('Equipment scale'));
+  await user.click(screen.getByRole('button', { name: 'Edit scale window' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'Edit scale window' }));
+  await user.click(screen.getByRole('button', { name: 'Remove window' }));
+  expect(api.requestsTo('put', '/api/runs/{run_id}/vessel')[0].body).toEqual({
+    vessel_id: 'bench',
+    scale_window: null,
+  });
+});
+
 it('suggests the active window, saves edits and links a withheld value to its input', async () => {
   const api = stubApiFetch();
   const user = userEvent.setup();

@@ -4,6 +4,7 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+import noDirectSonner from './eslint-rules/no-direct-sonner.mjs';
 import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
 import noHelperText from './eslint-rules/no-helper-text.mjs';
 import noInternalModuleMock from './eslint-rules/no-internal-module-mock.mjs';
@@ -138,6 +139,7 @@ const eslintConfig = [
     plugins: {
       fermplot: {
         rules: {
+          'no-direct-sonner': noDirectSonner,
           'no-handwritten-response-schema': noHandwrittenResponseSchema,
           'no-helper-text': noHelperText,
           'no-internal-module-mock': noInternalModuleMock,
@@ -146,6 +148,11 @@ const eslintConfig = [
         },
       },
     },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/lib/toast.ts', '**/*.test.*', '**/__tests__/**'],
+    rules: { 'fermplot/no-direct-sonner': 'error' },
   },
   {
     files: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'],
