@@ -34,6 +34,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.models.run_events import event_order
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
     EVENTS_HEADER,
@@ -719,8 +720,7 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     for event in _keyset_rows(
         query,
         func.coalesce(RunEvent.event_ts_utc, cast("-infinity", RunEvent.event_ts_utc.type)),
-        RunEvent.created_at,
-        RunEvent.id,
+        *event_order(),
     ):
         yield (
             event.id,

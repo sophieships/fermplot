@@ -44,6 +44,7 @@ from app.api.endpoints import (
     curation,
     data,
     docs,
+    event_import,
     experiment_analysis_plans,
     experiment_design,
     experiment_duplicate,
@@ -364,6 +365,7 @@ app.include_router(response_input_discovery.router, prefix="/api", tags=["experi
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(run_export.router, prefix="/api", tags=["runs"])
+app.include_router(event_import.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])

@@ -162,6 +162,7 @@
     "event_kind": "data_revision",
     "event_ts_utc": "data_revision",
     "event_type": "data_revision",
+    "source": "data_revision",
     "id": "data_revision",
     "time_source": "data_revision"
   },

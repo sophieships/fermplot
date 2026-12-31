@@ -12,8 +12,8 @@ from app.core.layout_profile.grammar import (
     MAX_COLUMNS,
     DelimitedContainer,
     Delimiter,
-    LayoutProfile,
     Selection,
+    TableLayout,
 )
 from app.core.layout_profile.refusal import (
     LAYOUT_BLOCK_ABSENT,
@@ -260,7 +260,7 @@ def nul_refusal(
 
 def _find_header(
     lines: list[str],
-    profile: LayoutProfile,
+    profile: TableLayout,
     find: tuple[str, ...],
     delimiter: str,
     block: Block | None,
@@ -393,7 +393,7 @@ def _declared_blocks(found: Sequence[Block], blocks: Blocks) -> dict[str, Block]
 
 def _structure(
     lines: list[str],
-    profile: LayoutProfile,
+    profile: TableLayout,
     delimiter: str,
     find: tuple[str, ...],
     block: Block | None,
@@ -413,7 +413,7 @@ def _structure(
     return header_index, units, start
 
 
-def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContainer) -> Table:
+def read_table(data: bytes, profile: TableLayout, container: DelimitedContainer) -> Table:
     """Decode the file, bound it and find the header and units rows the profile declares.
 
     Under blocks, every line belongs to a declared block, and every read block holds its

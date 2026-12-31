@@ -57,6 +57,7 @@ from app.models.domain import (
     Run,
     RunEvent,
 )
+from app.models.run_events import event_order
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
@@ -726,7 +727,7 @@ def get_run_events(
     events = (
         db.query(RunEvent)
         .filter(RunEvent.run_id == run_id)
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at.asc())
+        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), *event_order())
         .all()
     )
 
@@ -736,6 +737,7 @@ def get_run_events(
             ClassifiedRunEventRead(
                 **run_event_summary(event).model_dump(),
                 event_kind=event.event_kind,
+                source=event.import_source,
                 kind_origin=event.kind_origin,
                 trigger=event.trigger,
             )

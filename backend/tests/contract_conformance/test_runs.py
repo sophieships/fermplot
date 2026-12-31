@@ -36,7 +36,14 @@ OPERATIONS = [
 OPENING = {"species": "product", "reason": "Absent at inoculation"}
 SOLUTION = {"name": "Feed", "lines": []}
 REASON = {"change_reason": "correction"}
+EVENT_FILE = {"filename": "events.csv", "content": "VGltZSxFdmVudAowLFN0YXJ0Cg=="}
 BODIES = {
+    "POST /api/runs/{run_id}/event-import/preview": EVENT_FILE,
+    "POST /api/runs/{run_id}/event-import": {
+        **EVENT_FILE,
+        "columns": {"time": 0, "label": 1, "clock": {"kind": "elapsed", "unit": "h"}},
+        "digest": "0" * 64,
+    },
     "PATCH /api/runs/{run_id}": {"description": None, **REASON},
     "PUT /api/runs/{run_id}/operation-mode": {"operation_mode": None, **REASON},
     "POST /api/runs/{run_id}/events": {"event_type": ""},

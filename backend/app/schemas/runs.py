@@ -46,6 +46,7 @@ from app.schemas.common import (
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.dataset_citation import DatasetCitation
+from app.schemas.event_import import EventSource
 from app.schemas.experiment_design import TreatmentRead
 from app.schemas.organisms import OrganismCode
 from app.schemas.run_comparison_treatments import (
@@ -774,12 +775,12 @@ class KindedRunEventSummary(RunEventSummary):
     """A run event with its catalog kind, which charts rank and Compare aligns on."""
 
     event_kind: str
+    source: EventSource | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-class ClassifiedRunEventRead(RunEventSummary):
+class ClassifiedRunEventRead(KindedRunEventSummary):
     """An event on the run detail page with its kind, origin, and optional trigger."""
 
-    event_kind: str
     kind_origin: EventKindOrigin
     trigger: EventTrigger | None = None
 

@@ -37,6 +37,7 @@ from app.models.domain import (
     DataSourceOriginProvenance,
     ProcessPhase,
     Run,
+    RunEvent,
     RunOriginKind,
     Sample,
 )
@@ -440,6 +441,14 @@ def refresh_run_temporal_boundaries(
     return result
 
 
+def _project_events(session: Session, run: Run, origin: datetime) -> None:
+    hours = RunEvent.import_source["hours"].as_float()
+    for event, value in session.execute(
+        select(RunEvent, hours).where(RunEvent.run_id == run.id, hours.is_not(None))
+    ):
+        event.event_ts_utc = project_instant(value, origin)
+
+
 def synchronize_derived_run_origin(
     session: Session,
     run: Run,
@@ -465,6 +474,7 @@ def synchronize_derived_run_origin(
     if previous is None:
         refuse_disagreeing_sample_hours(session, run.id, candidate)
     if previous is None or advanced:
+        _project_events(session, run, candidate)
         run.origin_ts_utc = candidate
         run.origin_kind = RunOriginKind.DERIVED.value
 
@@ -503,6 +513,8 @@ def declare_run_origin(
         raise ValueError("A declared run origin must be a timestamp")
     session.execute(select(Run.id).where(Run.id == run.id).with_for_update()).scalar_one()
     changed = _as_utc(run.origin_ts_utc) != origin or run.origin_kind != RunOriginKind.DECLARED
+    if changed:
+        _project_events(session, run, origin)
     run.origin_ts_utc = origin
     run.origin_kind = RunOriginKind.DECLARED.value
     rows_rebased = rebase_timestamp_measurements(session, run, origin)

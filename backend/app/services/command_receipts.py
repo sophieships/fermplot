@@ -64,6 +64,7 @@ UNGATED_OPERATIONS = frozenset(
         "run.archive",
         "run.event.create",
         "run.event.update",
+        "run.event.import",
         "run.operation_mode.update",
         "run.phase.create",
         "run.phase.update",

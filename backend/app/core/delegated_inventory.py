@@ -251,6 +251,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/runs/{run_id}/data-sources",
         "GET /api/runs/{run_id}/events",
         "POST /api/runs/{run_id}/events",
+        "POST /api/runs/{run_id}/event-import",
+        "POST /api/runs/{run_id}/event-import/preview",
         "PATCH /api/runs/{run_id}/events/{event_id}",
         "PUT /api/runs/{run_id}/operation-mode",
         "GET /api/runs/{run_id}/superseded-snapshots/{job_id}",
