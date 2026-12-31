@@ -130,9 +130,8 @@ class ChannelInputs:
             source = channel.source_unit_id
             if channel.acquisition_id in gaps:
                 exclusion = "import_gap"
-            elif channel.unit_id != approval.canonical_unit_id or not (
-                source in approval.source_unit_ids
-                or (approval.absent_unit == "adopt_canonical" and source is None)
+            elif channel.unit_id != approval.canonical_unit_id or not approval.admits_source(
+                source
             ):
                 exclusion = "source_unit_not_approved"
             elif source is not None and source in log_incompatible:
@@ -264,7 +263,10 @@ class _Prepared:
         origin = (
             ORIGIN_ADAPTER.validate_python(
                 source_cell_origin(
-                    channel.data_source_id, int(stored.row_index[position]), channel.column_name
+                    channel.data_source_id,
+                    int(stored.row_index[position]),
+                    channel.column_name,
+                    stored.source_row,
                 )
             )
             if channel.column_name

@@ -35,12 +35,13 @@ from app.schemas.response_preview import (
 )
 from app.schemas.retained_balance import BalanceResponsePreview
 from app.services.balance.retained import preview_balance
-from app.services.pilot_catalogue_plans import require_current_plan_catalogue
+from app.services.pilot_catalogue_plans import inactive_plan_refusal
 from app.services.pilot_plan_selection import active_plan
 from app.services.response_preview import (
     PreviewBusy,
     admit_preview,
     cancel_preview,
+    check_preview_plan,
     check_preview_visibility,
     preview_outcome,
     preview_refusal,
@@ -169,8 +170,8 @@ def _balance_preview(
         check_preview_visibility(db, workspace_id, experiment_id, body.run_id, body.spec)
         plan = active_plan(db)
         if plan is None:
-            raise preview_refusal("pilot_plan_inactive")
-        require_current_plan_catalogue(db, plan.registration, read_catalog_epoch(db))
+            raise inactive_plan_refusal(db, body.spec)
+        check_preview_plan(db, plan, read_catalog_epoch(db), body.spec)
         try:
             preview = preview_balance(
                 db,

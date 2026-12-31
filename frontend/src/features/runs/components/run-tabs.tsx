@@ -106,6 +106,7 @@ export function RunTabs({
       </TabsContent>
       <TabsContent value="analysis" className="mt-4 min-w-0">
         <AnalysisTab
+          canEdit={run.status !== 'archived' && permitsWorkspaceWrite(workspaceRole, 'scientist')}
           key={run.id}
           runId={run.id}
           dataRevision={run.data_revision}

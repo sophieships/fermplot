@@ -11,6 +11,7 @@ export const ResponsePreviewRequestSchema = z
 
 export const PreviewRefusalSchema = z.object({
   detail: z.object({
+    metric_code: z.string().optional(),
     code: z.string(),
     scope: z.enum(['workspace', 'principal']).optional(),
     limit: CountSchema.optional(),

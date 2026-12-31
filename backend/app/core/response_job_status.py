@@ -3,6 +3,8 @@
 from enum import StrEnum
 
 RESPONSE_JOB_KIND = "response"
+QUANTITY_JOB_KIND = "run_quantity"
+RETAINED_JOB_KINDS = (RESPONSE_JOB_KIND, QUANTITY_JOB_KIND)
 PREVIEW_JOB_KIND = "preview"
 
 

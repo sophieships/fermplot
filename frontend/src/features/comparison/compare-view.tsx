@@ -20,6 +20,7 @@ import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
 import { CompareGasPicker } from './components/compare-gas-picker';
 import { CompareHeader } from './components/compare-header';
+import { CompareQuantities } from './components/compare-run-controls';
 import { CompareSaveSelection } from './components/compare-save-selection';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
@@ -425,6 +426,12 @@ export default function CompareView() {
         <div className="mt-3">
           <CompareGasPicker value={gasMetric} onChange={setGasMetric} />
         </div>
+      )}
+      {group === 'run' && comparison && !params.snapshot && (
+        <CompareQuantities
+          runs={selectedRunIds.flatMap((id) => runsById.get(id) ?? [])}
+          catalog={comparison.catalog_fingerprint}
+        />
       )}
       {group === 'run' && gasMetric !== 'none' && (
         <CompareGasSeries

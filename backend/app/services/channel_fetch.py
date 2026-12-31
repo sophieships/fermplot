@@ -17,6 +17,7 @@ from sqlalchemy.sql.selectable import Exists
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     Acquisition,
+    AcquisitionSourceSegment,
     CurationAction,
     DataSource,
     IngestionJob,
@@ -105,6 +106,7 @@ class StoredChannel:
     quality_action_ids: dict[int, UUID]
     unavailable: NDArray[np.bool_]
     import_gap: bool
+    source_row: str | None = None
 
 
 class _PointOverride(NamedTuple):
@@ -470,6 +472,13 @@ def fetch_stored_channels(
             start_hours=start_hours,
             end_hours=end_hours,
         )
+        .join(
+            AcquisitionSourceSegment,
+            AcquisitionSourceSegment.id == MeasurementChannel.acquisition_source_segment_id,
+        )
+        .add_columns(
+            AcquisitionSourceSegment.segment_metadata["channel_descriptor"]["source_row"].astext
+        )
     ).all()
     if not rows:
         return []
@@ -494,6 +503,7 @@ def fetch_stored_channels(
         basis,
         unit,
         gap,
+        source_row,
     ) in rows:
         decoded = arrays_by_id.get(channel.id)
         if decoded is None:
@@ -518,6 +528,7 @@ def fetch_stored_channels(
         stored.append(
             StoredChannel(
                 channel=channel,
+                source_row=source_row,
                 acquisition=acquisition,
                 metric_code=code,
                 metric_code_rank=rank,

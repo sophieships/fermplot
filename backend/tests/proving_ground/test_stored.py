@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, MeasurementChannel, Unit
+from app.models.domain import DataSource, IngestionJob, MeasurementChannel, Unit
 from tests.proving_ground.generate import Answer, Point, Truth
 from tests.proving_ground.stored import Installation, stored
 from tests.unit_resolution_support import (
@@ -84,21 +84,51 @@ def test_converted_readings_must_keep_unit_value_elapsed_time_and_run(flask, cli
             unavailable = check()
             assert unavailable.status == "withheld"
             assert unavailable.withheld["unavailable"] == 1
+            expected = truth.readings["data.csv"]
+            gap = expected.pop(1)
+            assert check().status == "withheld"
+            expected.insert(1, gap)
             change.rollback()
         channel.unit_evidence = None
         db.flush()
         assert check().status == "withheld"
 
-    extra = "Time (h),Glucose (g/L)\n0,2\n"
+    extra = "Time (h),Glucose (g/L)\n3,2\n"
     (files / "later.csv").write_text(extra)
     ingest(client, auth, "later.csv", extra, create_run("Another flask"))
     truth.readings["later.csv"] = [
-        Point(row=2, column=2, vessel="V01", metric="Glucose", unit="g/L", value=2, time=0)
+        Point(row=2, column=2, vessel="V01", metric="Glucose", unit="g/L", value=2, time=3)
     ]
     with SessionLocal() as db:
         checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
         assert checks["later.csv"].status == "silently wrong import"
-        assert checks["later.csv"].problems
+        assert checks["later.csv"].problems == ["Wrong run for V01 in Another flask"]
+
+
+def test_missing_unit_means_ph_only_for_a_metric_configured_in_ph(flask, client, tmp_path):
+    auth, run, truth = flask
+    adopt_default_units({"ph": "pH"})
+    data = "Time (h),pH (pH)\n0,6.8\n"
+    (tmp_path / "files" / "later.csv").write_text(data)
+    ingest(client, auth, "later.csv", data, run)
+    ph = Point(row=2, column=2, vessel="V01", metric="pH", unit=None, value=6.8, time=0)
+    truth.readings["later.csv"] = [ph]
+    with SessionLocal() as db:
+        checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
+        assert all(c.status == "read" for c in checks.values()), checks
+        truth.readings["later.csv"] = [ph.model_copy(update={"unit": "kg"})]
+        checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
+        assert checks["later.csv"].status == "silently wrong import"
+
+
+def test_missing_reading_cannot_be_hidden_by_other_correct_readings(flask, tmp_path):
+    _, _, truth = flask
+    points = truth.readings["data.csv"]
+    points.append(points[-1].model_copy(update={"time": 3, "row": 5}))
+    with SessionLocal() as db:
+        check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["data.csv"]
+        assert check.status == "silently wrong import"
+        assert check.missing == 1 and check.unexpected == 0
 
 
 def test_a_context_file_cannot_contribute_readings(flask, client, tmp_path):
@@ -226,3 +256,42 @@ kind="meter"
             stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["samples.xlsx"].status
             == "silently wrong import"
         )
+
+
+def test_unimported_extension_keeps_the_original_readings_active(flask, tmp_path):
+    from tests.proving_ground.packages_io import read_key
+
+    _, _, truth = flask
+    points = truth.readings["data.csv"]
+    truth.answers = [Answer(vessel="V01", metric="Glucose", unit="g/L", value=1.5, tolerance=0.001)]
+    first, second = tmp_path / "1", tmp_path / "2"
+    first.mkdir()
+    (tmp_path / "files").rename(first / "files")
+    (first / "truth.json").write_text(truth.model_dump_json())
+    (second / "files").mkdir(parents=True)
+    data = (first / "files/data.csv").read_text()
+    (second / "files/data.csv").write_text(data + "3,1200\n")
+    points.append(points[-1].model_copy(update={"row": 5, "time": 3.0, "value": 1200.0}))
+    (second / "truth.json").write_text(truth.model_dump_json())
+    with SessionLocal() as db:
+        checks = stored(db, INGEST_WORKSPACE_SLUG, second, read_key(second))
+        assert checks["1/data.csv"].status == "read"
+        assert checks["2/data.csv"].status == "not imported"
+
+
+def test_sample_label_belongs_to_the_stored_row(flask, tmp_path):
+    _, _, truth = flask
+    points = truth.readings["data.csv"]
+    points[0] = points[0].model_copy(update={"sample": "S1"})
+    points[1] = points[1].model_copy(update={"sample": "S2"})
+    with SessionLocal() as db:
+        job = db.scalars(select(IngestionJob)).one()
+        for labels, outcome in [
+            ({"0": "S1", "1": "S2"}, "read"),
+            ({"0": "S2", "1": "S1"}, "silently wrong import"),
+            ({"0": "S1"}, "lost sample IDs"),
+        ]:
+            job.step_details = {**(job.step_details or {}), "parse": {"sample_codes": labels}}
+            db.flush()
+            check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["data.csv"]
+            assert check.status == outcome

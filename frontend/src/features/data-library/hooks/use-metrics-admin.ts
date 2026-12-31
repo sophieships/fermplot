@@ -6,9 +6,9 @@ interface UseMetricsAdminResult {
 }
 
 export function useMetricsAdmin(): UseMetricsAdminResult {
-  const { hasRole, isLoading } = useCurrentUser();
+  const { principal, isLoading } = useCurrentUser();
   return {
-    isAdmin: hasRole('admin'),
+    isAdmin: principal?.platform_roles.includes('admin') ?? false,
     isLoading,
   };
 }

@@ -202,7 +202,7 @@ def mass_closure(
     delivered_g: Mapping[str, Series | Pairs],
     gas_exchange_g: Mapping[str, Series],
     absent: Collection[str],
-    evaporation: Series | float = 0.0,
+    evaporation: Series | float | None = None,
     unmeasured_partial_harvests: tuple[float | None, ...] = (),
     density: Density | None = None,
     max_bracket_gap_hours: float,
@@ -242,12 +242,14 @@ def mass_closure(
         removed = (
             reader.counted(evaporation, start_hours, end_hours, Channel.REMOVED)
             if isinstance(evaporation, Series)
-            else evaporation * (end_hours - start_hours)
+            else (evaporation or 0.0) * (end_hours - start_hours)
         )
         sampled, uncounted = _sampled(record, density, start_hours, end_hours, reader)
     except BalanceRefused as refused:
         return refused.refusal
     missing = record.missing_outflow_terms
+    if evaporation is None:
+        missing += ("evaporation",)
     if uncounted or any(
         time is None or event_in_window(time, start_hours, end_hours, record.sample_order)
         for time in unmeasured_partial_harvests

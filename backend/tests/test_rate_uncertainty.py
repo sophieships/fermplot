@@ -58,6 +58,17 @@ def test_a_log_fit_measures_scatter_in_log_space():
     assert fit.degrees_of_freedom == 2
 
 
+@pytest.mark.reference
+def test_two_distinct_times_withhold_uncertainty_even_when_a_reading_repeats():
+    result = _rate([(0, 1), (0, 1), (1, 2)], "log_linear")
+    assert result.value == pytest.approx(0.69314718056)
+    assert result.fit.standard_error is None
+    assert result.fit.standard_error_reason == "insufficient_distinct_times"
+    interval = rate_interval(RetainedScalarResult.from_result(result))
+    assert interval is not None
+    assert (interval.interval_low, interval.interval_high) == (None, None)
+
+
 def test_two_observations_have_no_slope_and_no_standard_error():
     result = _rate([(0, 1), (1, 2)])
     assert (result.outcome, result.reason) == (

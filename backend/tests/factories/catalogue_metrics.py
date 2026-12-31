@@ -9,6 +9,7 @@ from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, MeasurementType, MetricHierarchy, MetricRevision
+from tests.factories.platform_admins import commit_platform_admin
 
 
 def create_metric(code: str, **fields: object) -> UUID:
@@ -92,3 +93,19 @@ def catalog_state() -> CatalogState:
             ),
             epoch=db.scalar(text("SELECT revision FROM scientific_catalog_epoch WHERE id = 1")),
         )
+
+
+def approve_copper(api_client, unit_id: UUID) -> None:
+    """Add and approve a separate metric through the installation administrator's API."""
+    client = api_client(principal=commit_platform_admin("Copper reviewer"))
+    added = client.post(
+        "/api/metrics", json={"display_name": "Copper", "default_unit_id": str(unit_id)}
+    )
+    assert added.status_code == 201, added.text
+    review = client.get("/api/metrics/copper").json()["calculation"]
+    approved = client.post(
+        "/api/metrics/copper/review",
+        json={"review_digest": review["review_digest"], "absent_unit": "withhold"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert client.get("/api/metrics/copper").json()["calculation"]["status"] == "approved"

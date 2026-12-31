@@ -55,8 +55,7 @@ from app.schemas.response_input_discovery import (
     SelectedMetricsRead,
 )
 from app.services.event_anchors import event_type_matches
-from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
-from app.services.pilot_plan_selection import active_plan
+from app.services.pilot_plan_selection import active_plan, current_plan
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
 
@@ -446,8 +445,8 @@ def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
     )
     by_id = {row["id"]: SelectedMetric.model_validate(row) for row in rows}
     active = active_plan(db)
-    if active is not None and changed_plan_rows(db, active.registration, int(epoch)) is None:
-        plan = registered_plan(active.registration)
+    if active is not None:
+        plan = current_plan(db, active.registration, int(epoch))
         if plan.rate_units is not None and len(plan.rate_units) > 0:
             actual = {row.output_unit_id: row.numerator_unit_id for row in load_rate_units(db)}
             pins = {
