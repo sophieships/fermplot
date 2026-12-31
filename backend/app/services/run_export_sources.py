@@ -185,7 +185,7 @@ def _data_source_uploads(
         (source, upload)
         for source, upload in db.query(DataSource, UploadedFile)
         .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id)
-        .filter(DataSource.run_id == run.id)
+        .filter(DataSource.removed_at.is_(None), DataSource.run_id == run.id)
         .order_by(DataSource.created_at, DataSource.id)
     ]
 

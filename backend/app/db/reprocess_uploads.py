@@ -98,6 +98,7 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
         db.query(DataSource)
         .filter(
             DataSource.workspace_id == workspace_id,
+            DataSource.removed_at.is_(None),
             DataSource.source_kind != DataSourceKind.ASSAY,
         )
         .order_by(DataSource.ingested_at, DataSource.id)

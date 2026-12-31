@@ -13,7 +13,7 @@ from typing import IO, Any, Literal, overload
 from typing import cast as type_cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, tuple_
+from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, select, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased, undefer
 from sqlalchemy.orm.query import RowReturningQuery
 
@@ -27,6 +27,7 @@ from app.models.domain import (
     AssayResult,
     AuditLog,
     CurationAction,
+    DataSource,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -770,7 +771,20 @@ def _curation_actions(
         CurationAction.workspace_id == run.workspace_id,
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
     )
+    removed = {
+        str(key)
+        for key in db.scalars(
+            select(DataSource.id).where(
+                DataSource.run_id == run.id, DataSource.removed_at.is_not(None)
+            )
+        )
+    }
     for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
+        if any(
+            str(item.get("primary", item).get("data_source_id")) in removed
+            for item in action.target_identity or []
+        ):
+            continue
         if not curation_action_in_scope(action, allowed_run_ids):
             continue
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}

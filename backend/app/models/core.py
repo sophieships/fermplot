@@ -1094,6 +1094,11 @@ class DataSource(Base):
             "(channel_rules_revision_id IS NULL) = (source_profile_revision_id IS NULL)",
             name="chk_data_sources_channel_rules_profiled",
         ),
+        ForeignKeyConstraint(
+            ["replaced_by_id", "workspace_id"],
+            ["data_sources.id", "data_sources.workspace_id"],
+            name="fk_replacement_owner",
+        ),
         CheckConstraint(LAYOUT_FINGERPRINT_CHECK, name="chk_data_sources_layout_fingerprint"),
         Index(
             "ix_data_sources_run_checksum_interpretation",
@@ -1101,7 +1106,7 @@ class DataSource(Base):
             "checksum",
             "interpretation_fingerprint",
             unique=True,
-            postgresql_where=text("checksum IS NOT NULL"),
+            postgresql_where=text("checksum IS NOT NULL AND removed_at IS NULL"),
         ),
         UniqueConstraint("id", "workspace_id", name="uq_data_sources_id_workspace"),
         UniqueConstraint("id", "run_id", "workspace_id", name="uq_data_sources_id_run_workspace"),
@@ -1147,6 +1152,9 @@ class DataSource(Base):
         UUID(as_uuid=True),
         nullable=True,
     )
+    replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    replacement_group: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    removed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
     source_type: Mapped[str] = mapped_column(String(50), nullable=False)
     source_kind: Mapped[str] = mapped_column(
         Text,
@@ -1698,6 +1706,7 @@ class SampleImport(Base):
     """
 
     __tablename__ = "sample_imports"
+    reported: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     __table_args__ = (
         Index("idx_sample_imports_ingestion_job_id", "ingestion_job_id"),
         Index("idx_sample_imports_data_source_id", "data_source_id"),

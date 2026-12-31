@@ -1,0 +1,139 @@
+"""Count the inputs and retained outputs affected by a source change."""
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    AnalysisRun,
+    ArtifactDependency,
+    ArtifactMaterialization,
+    AssayResult,
+    CurationAction,
+    DataSource,
+    MeasurementChannel,
+    MeasurementPointOverride,
+    MeasurementType,
+    MetricMapping,
+    ReportPublication,
+    ReportPublicationItem,
+    Run,
+    Sample,
+    SampleImport,
+    SourceClockAlignment,
+)
+from app.schemas.gas_specs import gas_inputs
+from app.schemas.source_changes import SourceImpact
+from app.services.ingestion_pipeline import KEPT_MAPPING
+from app.services.run_gas_sources import acquisition_for, find_gas_source
+
+
+def _gas_bindings(db: Session, run: Run, source: DataSource) -> list[str]:
+    declaration = find_gas_source(db, run.workspace_id, run.id)
+    if declaration is None:
+        return []
+    affected = []
+    for field, item in gas_inputs(declaration.gas).items():
+        given = item.spec_input
+        acquisition = acquisition_for(given, field, run.id)
+        channels = select(MeasurementChannel.id).where(
+            MeasurementChannel.data_source_id == source.id,
+            MeasurementChannel.measurement_type_id == given.metric_id,
+        )
+        if acquisition is not None:
+            channels = channels.where(MeasurementChannel.acquisition_id == acquisition)
+        if db.scalar(select(channels.exists())) is True:
+            affected.append(field)
+    return affected
+
+
+def live_metrics(db: Session, run: Run) -> set[str]:
+    return set(
+        db.scalars(
+            select(MeasurementType.code).where(
+                MeasurementType.id.in_(
+                    select(MeasurementChannel.measurement_type_id)
+                    .where(MeasurementChannel.run_id == run.id)
+                    .union(
+                        select(AssayResult.measurement_type_id).where(AssayResult.run_id == run.id)
+                    )
+                )
+            )
+        )
+    )
+
+
+def sample_count(db: Session, run: Run) -> int:
+    return db.query(Sample).filter(Sample.run_id == run.id).count()
+
+
+def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
+    points = db.query(MeasurementPointOverride).filter(
+        MeasurementPointOverride.data_source_id == source.id
+    )
+    results = db.query(AssayResult).filter(AssayResult.data_source_id == source.id)
+    samples = (
+        db.query(Sample)
+        .join(SampleImport, Sample.id == SampleImport.sample_id)
+        .filter(SampleImport.data_source_id == source.id)
+    )
+    manifests = select(ArtifactDependency.manifest_id).where(ArtifactDependency.run_id == run.id)
+    reports = db.scalars(
+        select(ReportPublication)
+        .where(
+            ReportPublication.workspace_id == run.workspace_id,
+            ReportPublication.id.in_(
+                select(ReportPublicationItem.publication_id).where(
+                    ReportPublicationItem.input_manifest_id.in_(manifests)
+                )
+            ),
+        )
+        .order_by(ReportPublication.id)
+    )
+    return SourceImpact(
+        run_name=run.name,
+        revision=str(run.data_revision),
+        readings=db.scalar(
+            select(func.sum(MeasurementChannel.point_count)).where(
+                MeasurementChannel.data_source_id == source.id
+            )
+        )
+        or 0,
+        samples=0,
+        results=results.count(),
+        empty_metrics=[],
+        notes=db.query(CurationAction)
+        .filter(
+            CurationAction.workspace_id == run.workspace_id,
+            CurationAction.action_type == "add_deviation_note",
+            CurationAction.status == "applied",
+            CurationAction.target_identity.contains(
+                [{"primary": {"data_source_id": str(source.id)}}]
+            ),
+        )
+        .count(),
+        mappings=db.query(MetricMapping)
+        .filter(MetricMapping.data_source_id == source.id, KEPT_MAPPING)
+        .count(),
+        alignments=db.query(SourceClockAlignment)
+        .filter(SourceClockAlignment.data_source_id == source.id)
+        .count(),
+        gas_bindings=_gas_bindings(db, run, source),
+        corrections=(
+            points.filter(MeasurementPointOverride.value.is_not(None)).count()
+            + results.filter(AssayResult.correction_history != []).count()
+            + samples.filter(Sample.correction_history != []).count()
+        ),
+        exclusions=points.filter(MeasurementPointOverride.quality.is_not(None)).count(),
+        retained_results=db.query(AnalysisRun)
+        .filter(AnalysisRun.run_id == run.id, AnalysisRun.input_manifest_id.is_not(None))
+        .count()
+        + db.query(ArtifactMaterialization)
+        .filter(
+            ArtifactMaterialization.workspace_id == run.workspace_id,
+            ArtifactMaterialization.input_manifest_id.in_(manifests),
+        )
+        .count(),
+        reports=[f"{report.title} (edition {report.edition_number})" for report in reports],
+        origin_before=run.origin_ts_utc,
+        origin_after=None,
+    )

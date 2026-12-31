@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import CodedError
@@ -191,3 +194,25 @@ def reconcile_assay_sample(
         sample.sample_time_hours = assay_sample_hours(
             row_number, sample, origin, origin_declared=origin_declared
         )
+
+
+def reported_sample_fields(
+    db: Session, sample: Sample | None, metadata: ResolvedSampleMetadata
+) -> dict[str, Any]:
+    """Keep source facts before reconciliation derives hours or fills another sample."""
+    facts = asdict(metadata)
+    if metadata.sample_ts_utc is not None:
+        facts["sample_ts_utc"] = metadata.sample_ts_utc.isoformat()
+    if sample is not None and sample.source_type != "csv_upload":
+        prior = db.scalar(select(SampleImport.reported).where(SampleImport.sample_id == sample.id))
+        facts["manual"] = (
+            prior["manual"]
+            if prior is not None and "manual" in prior
+            else [
+                key
+                for key, value in sample_metadata_snapshot(sample).items()
+                if value is not None
+                and not (key == "withdrawal_kind" and sample.kind_origin["kind"] == "default_rule")
+            ]
+        )
+    return facts

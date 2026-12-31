@@ -160,6 +160,18 @@ flowchart LR
   `GET /api/runs/{run_id}/superseded-snapshots/{job_id}` remain refused). Every export logs
   an `AuditAction.EXPORT` row recording both the owning human principal and, when delegated,
   the delegated credential ID and fingerprint.
+- **Taking out an import.** A scientist reviews the change against a run revision before
+  confirming it. Both operations take the same source and run locks. Preview rolls back
+  the proposed changes. Confirmation checks the reviewed impact, records the reason and
+  advances the revision. Active reads use the same tables as ingestion. Removed rows are
+  kept separately, one record per channel chunk, result, import link or imported sample.
+  A shared sample stays live while another import or result needs it. Putting the file back
+  restores its original identities and overrides. The original upload and jobs stay in
+  history. Only active sources participate in upload deduplication. Each sample import
+  records the fields its file supplied before reconciliation. Withdrawal keeps corrections
+  and fields still supplied by another file. Legacy assay imports without this metadata
+  require reprocessing before withdrawal. When the last derived origin disappears,
+  timestamped samples recover their supplied hours, if any.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.

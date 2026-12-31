@@ -106,7 +106,9 @@ methods docs and JSON manifests in the same PR.
 - **Schema migrations:** alpha's DB is rebuildable only while it holds no real user
   accounts or manual uploads (leave alpha access requests unapproved). Once a real user
   exists, copy rows to `<table>_quarantine` before destructive revisions and ship
-  `NOT NULL` backfills in the same revision. Add new Alembic revisions on head noting in
+  `NOT NULL` backfills in the same revision. Migrations changing `samples`, `sample_imports`,
+  `assay_results` or `measurement_channels` must migrate the corresponding JSON payloads in
+  `removed_source_rows` and test restoration of a pre-migration row. Add new Alembic revisions on head noting in
   the docstring whether alpha needs a corpus reload; renumber sibling revisions on the
   same parent instead of merging. Never edit `backend/alembic/baseline/`, merged
   revisions, or `alembic_version`. When retiring old per-revision migration tests, keep

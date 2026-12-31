@@ -215,7 +215,9 @@ def count_staged_files(db: Session, workspace_id: UUID, revision_id: UUID) -> in
 
 def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSource]:
     return select(DataSource).where(
-        DataSource.workspace_id == workspace_id, DataSource.checksum.in_(checksums)
+        DataSource.workspace_id == workspace_id,
+        DataSource.checksum.in_(checksums),
+        DataSource.removed_at.is_(None),
     )
 
 
