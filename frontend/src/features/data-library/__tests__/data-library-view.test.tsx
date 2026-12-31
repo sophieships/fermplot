@@ -101,7 +101,7 @@ describe('DataLibraryView', () => {
       'href',
       '/runs/run-1'
     );
-    expect(screen.getByText('1,204 rows')).toBeInTheDocument();
+    expect(screen.getByText('1,204 readings')).toBeInTheDocument();
     expect(screen.getByText('4.0 KiB')).toBeInTheDocument();
   });
 
@@ -224,9 +224,9 @@ describe('DataLibraryView', () => {
       ])
     );
     await renderView();
-    expect(await screen.findByText('1,204 rows')).toBeInTheDocument();
-    expect(screen.getByText('17 rows')).toBeInTheDocument();
-    expect(screen.getByText('0 rows')).toBeInTheDocument();
+    expect(await screen.findByText('1,204 readings')).toBeInTheDocument();
+    expect(screen.getByText('17 readings')).toBeInTheDocument();
+    expect(screen.getByText('0 readings')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /review mappings/ })).not.toBeInTheDocument();
     expect(screen.getByText('3 samples · 8 results')).toBeInTheDocument();
   });
@@ -249,11 +249,18 @@ describe('DataLibraryView', () => {
     expect(screen.getByRole('row', { name: /Run replaced/ })).toHaveTextContent('Superseded');
   });
 
+  it('hides both upload links from viewers', async () => {
+    answerList(listing([]));
+    await renderApp(<DataLibraryView />, { url: '/data-library', auth: { role: 'viewer' } });
+    expect(await screen.findByText('No files uploaded yet')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Upload/ })).toBeNull();
+  });
+
   it('offers the upload path when nothing has been ingested', async () => {
     answerList(listing([]));
     await renderView();
 
-    expect(await screen.findByText(/Nothing ingested yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No files uploaded yet/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Upload a file' })).toHaveAttribute('href', '/upload');
   });
 
@@ -295,7 +302,7 @@ describe('DataLibraryView', () => {
       read.resolve(listing([job()]));
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText('1,204 rows')).toBeInTheDocument();
+    expect(screen.getByText('1,204 readings')).toBeInTheDocument();
     expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
   });
 
@@ -351,7 +358,7 @@ describe('DataLibraryView', () => {
       const { router } = await renderView('page=99');
 
       expect(await screen.findByText(/Page 99 is past the end/)).toBeInTheDocument();
-      expect(screen.queryByText(/Nothing ingested yet/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/No files uploaded yet/)).not.toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('button', { name: 'Back to the first page' }));
       await waitFor(() => expect(router.state.location.href).toBe('/data-library'));

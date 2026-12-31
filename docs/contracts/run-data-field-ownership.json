@@ -155,6 +155,15 @@
     "unit_id": "data_revision+catalog_fingerprint+request",
     "variable_name": "data_revision+catalog_fingerprint+request"
   },
+  "EventSource": {
+    "edited": "data_revision",
+    "filename": "data_revision",
+    "hours": "data_revision",
+    "multiple": "data_revision",
+    "row": "data_revision",
+    "sha256": "data_revision",
+    "sheet": "data_revision"
+  },
   "KindedRunEventSummary": {
     "created_at": "data_revision",
     "created_by": "data_revision",
@@ -162,6 +171,7 @@
     "event_kind": "data_revision",
     "event_ts_utc": "data_revision",
     "event_type": "data_revision",
+    "source": "data_revision",
     "id": "data_revision",
     "time_source": "data_revision"
   },

@@ -100,16 +100,20 @@ def test_vi_cell_report_uses_measurement_time(tmp_path, check):
     assert result["channels"] == [{"name": "Viability (%)", "unit": "%"}]
 
 
-@pytest.mark.parametrize(
-    "export",
-    [
-        pytest.param("Time (h),pH\n0,6.8\n1,private-value\n", id="plain"),
-        pytest.param("Time (h),pH,DO (%),\n0,6.8,40,\n1,<0.1,41,\n", id="trailing-blank"),
-    ],
-)
-def test_refusal_names_the_cell_without_echoing_its_value(tmp_path, check, export):
+def test_partial_file_requests_review_without_echoing_its_value(tmp_path, check):
+    path = tmp_path / "partial.csv"
+    path.write_text("Time (h),pH,DO (%),\n0,6.8,40,\n1,private-value,41,\n")
+    assert check(path, success=False) == {
+        "status": "preview",
+        "questions": ["omissions"],
+        "omitted_readings": 1,
+        "cell": "R3C2",
+    }
+
+
+def test_refusal_names_the_cell_without_echoing_its_value(tmp_path, check):
     path = tmp_path / "bad.csv"
-    path.write_text(export)
+    path.write_text("Time (h),pH\n0,6.8\n1,private-value\n")
     assert check(path, success=False) == {
         "status": "refused",
         "code": "value_not_numeric",

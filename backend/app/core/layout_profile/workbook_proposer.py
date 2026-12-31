@@ -10,8 +10,9 @@ from pydantic import ValidationError
 
 from app.core.layout_profile.across import grid_matrix
 from app.core.layout_profile.cells import trailing_unit
-from app.core.layout_profile.columns import ElapsedHms, TimeEncoding
+from app.core.layout_profile.columns import ElapsedHms, TimeEncoding, Timestamp
 from app.core.layout_profile.grammar import WorkbookContainer
+from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, Table
 from app.core.layout_profile.proposer import propose_sheet
 from app.core.layout_profile.refusal import (
@@ -30,8 +31,6 @@ from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
 from app.core.layout_profile.xlsx_sheet import SheetFacts, column_letters
 
-_COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
-_POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _NO_SPAN = timedelta(0)
 
 
@@ -94,12 +93,15 @@ def _decimal(cells: SheetCells, candidate: Candidate, rows: list[int]) -> str:
         for column in range(candidate.left, candidate.right + 1):
             value = cells.value(row, column)
             if isinstance(value, str):
-                commas += _COMMA_NUMBER.fullmatch(value.strip()) is not None
-                points += _POINT_NUMBER.fullmatch(value.strip()) is not None
+                comma, point = number_formats(value)
+                commas += comma and not point
+                points += point and not comma
     return "," if commas > points else "."
 
 
-def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts) -> Sheet:
+def _read(
+    cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts, date1904: bool
+) -> Sheet:
     rows = cells.data_rows(candidate.data_start, candidate.left, candidate.right)[0]
     decimal = _decimal(cells, candidate, rows)
     width = candidate.right - candidate.left + 1
@@ -120,6 +122,21 @@ def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts)
         body.append((row, texts))
     hms = ElapsedHms(kind="elapsed_hms")
     times: dict[int, TimeEncoding] = {p: hms for p, count in enumerate(spans) if count > 0}
+    stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
+    for p, header_name in enumerate(candidate.header):
+        if not re.fullmatch(r"(?:excel[ _])?(?:date|timestamp|serial date)", header_name, re.I):
+            continue
+        if p in stored and all(
+            not text[p]
+            or (
+                i in stored[p]
+                and (35064 if date1904 else 36526) <= float(text[p].replace(",", ".")) < 100_000
+            )
+            for i, text in body
+        ):
+            times[p] = Timestamp(
+                kind="timestamp", format="excel_1904" if date1904 else "excel_1900"
+            )
     try:
         container = WorkbookContainer(
             kind="workbook", sheet=name, header_rows=candidate.header_rows
@@ -129,7 +146,6 @@ def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts)
         raise invalid("sheet_name", f"Sheet {echo(name)!r}: {reason}", sheet=echo(name)) from exc
     names = candidate.header_row + candidate.header_rows - 1
     header, units = candidate.header, candidate.unit_cells
-    stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
     start = rows[-1] + 1 if rows else candidate.data_start
     past = {row: filled for row in range(start, cells.height) if (filled := cells.filled(row))}
 
@@ -208,7 +224,7 @@ def _drafted(
         repeats = sections(matches, cells.height, trimmed, candidate.units)
         if repeats:
             candidate = cells.chosen(repeats[0].header)
-    table = _read(cells, chosen.name, candidate, parts.facts)
+    table = _read(cells, chosen.name, candidate, parts.facts, parts.date1904)
     if repeats:
         body = tuple((row, values) for row, values in table.rows if row < repeats[0].end)
         table = replace(table, rows=body, sections=repeats, trailing=())

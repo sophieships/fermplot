@@ -83,6 +83,14 @@ def scales(code: str) -> bool:
     return "%" in bare or _THOUSANDS_SCALE.search(bare) is not None
 
 
+def percent_format(code: str) -> bool:
+    """Only apply a scale common to all numeric sections of an Excel format."""
+    bare = _FORMAT_LITERAL.sub("", code)
+    return not _THOUSANDS_SCALE.search(bare) and all(
+        section.count("%") == 1 for section in bare.split(";")[:3]
+    )
+
+
 def format_kind(code: str) -> str:
     """Return ``date``, ``duration`` or empty: what calamine converts a number in ``code`` to.
 

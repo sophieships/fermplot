@@ -87,7 +87,10 @@ def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
         if "value" in roles[position] and not long:
             channels.setdefault(sheet.header[position], position)
         if "tag" in roles[position]:
-            for _, text in sheet.cells(position):
+            for _, cells in sheet.all_rows():
+                if len(channels) >= CANDIDATE_CHANNELS:
+                    break
+                text = cells[position]
                 if text.strip():
                     channels.setdefault(text.strip(), position)
     return list(channels.items())[:CANDIDATE_CHANNELS]
@@ -151,13 +154,25 @@ class _Inspected:
         self.survey: Survey | None = None
 
     def matched(
-        self, db: Session, draft: Sheet | None = None, proposal: Proposal | None = None
+        self,
+        db: Session,
+        draft: Sheet | None = None,
+        proposal: Proposal | None = None,
+        *,
+        staging: bool = False,
     ) -> FileMatches:
         if self.data is None:
             return FileMatches(None, [], False)
         kind = "delimited" if self.survey is None else "workbook"
         return match_staged_file(
-            db, self.row, kind, self.data, survey=self.survey, draft=draft, proposal=proposal
+            db,
+            self.row,
+            kind,
+            self.data,
+            survey=self.survey,
+            draft=draft,
+            proposal=proposal,
+            staging=staging,
         )
 
     def refused(self, db: Session, exc: LayoutRefusal) -> SourceFileInspection:
@@ -176,6 +191,7 @@ class _Inspected:
             layout_fingerprint=found.layout_fingerprint,
             matches=found.matches,
             matches_limited=found.limited,
+            library=found.library,
         )
 
     def drafted(self, db: Session, table: Sheet, proposal: Proposal) -> SourceFileInspection:
@@ -196,6 +212,7 @@ class _Inspected:
             layout_fingerprint=found.layout_fingerprint,
             matches=found.matches,
             matches_limited=found.limited,
+            library=found.library,
         )
 
 
@@ -252,7 +269,7 @@ def inspect_staged_file(
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
         inspected.data = path.read_bytes()
-        table = read_sheet(inspected.data, header_row)
+        table = read_sheet(inspected.data, header_row, draft=True)
         return inspected.drafted(db, table, propose_sheet(table))
     except LayoutRefusal as exc:
         if exc.code in CHOICE_REFUSALS:
@@ -281,10 +298,10 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
         elif name.endswith(DELIMITED_EXTENSIONS):
             admit_size(row, "delimited")
             inspected.data = data
-            draft = read_sheet(data, None)
+            draft = read_sheet(data, header_only=True)
     except (LayoutRefusal, Refusal):
         draft = None
-    found = inspected.matched(db, draft)
+    found = inspected.matched(db, draft, staging=True)
     if inspected.data is None or inspected.survey is None:
         return found
     return replace(found, tables=found.tables | surveyed_tables(inspected.survey))

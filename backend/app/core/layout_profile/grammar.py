@@ -9,7 +9,13 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
-from app.core.layout_profile.columns import AnalyteColumn, Column, TimeColumn, ValueColumn
+from app.core.layout_profile.columns import (
+    AnalyteColumn,
+    Column,
+    TimeColumn,
+    Timestamp,
+    ValueColumn,
+)
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
@@ -65,6 +71,7 @@ class Header(GrammarModel):
 
 class NumberFormat(GrammarModel):
     decimal: Literal[".", ","]
+    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
     missing: tuple[str, ...] = ()
 
     @field_validator("missing")
@@ -147,7 +154,7 @@ class Selection:
         return self.unread if key in self.series else self.elsewhere
 
 
-class LayoutProfile(GrammarModel):
+class TableLayout(GrammarModel):
     """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
@@ -165,7 +172,6 @@ class LayoutProfile(GrammarModel):
     # Omit when None so profiles without optional fields keep their canonical digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
-    target: Literal["timeseries", "samples"]
 
     def read_block(self) -> ReadBlock | None:
         """Return the block a reading reads: the selected series', else the first by marker."""
@@ -194,12 +200,7 @@ class LayoutProfile(GrammarModel):
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Return unread cells for the supplied series names.
-
-        With value labels, keep each requested value column and its time column readable,
-        including shared time columns. With a series key, still check the key, identifier,
-        and unread-row cells of other rows.
-        """
+        """Keep series keys, identifiers and unread-row labels readable outside the selection."""
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
             checked = {key, *self.positions("identifier")}
@@ -216,6 +217,10 @@ class LayoutProfile(GrammarModel):
                 read.update((index, column.time_column))
         measured = (*self.positions("time"), *labels)
         return Selection(unread=frozenset(index for index in measured if index not in read))
+
+
+class LayoutProfile(TableLayout):
+    target: Literal["timeseries", "samples"]
 
     def _headers(self) -> list[tuple[str, tuple[str, ...]]]:
         own = [] if self.blocks is None else self.blocks.read
@@ -257,6 +262,11 @@ class LayoutProfile(GrammarModel):
             raise ValueError("record types require a delimited file")
         times = set(self.positions("time"))
         values = self.positions("value")
+        for column in self.columns:
+            if isinstance(column, TimeColumn) and isinstance(column.time, Timestamp):
+                clock = column.time.clock_column
+                if clock is not None and clock not in self.positions("unread"):
+                    raise ValueError("A separate clock must name a companion column")
         if not times:
             raise ValueError("no column has the time role")
         clocks = [

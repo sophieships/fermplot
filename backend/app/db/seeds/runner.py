@@ -13,6 +13,7 @@ from app.db.seeds.workspaces import PERSONAS, WORKSPACES, PersonaSeed, membershi
 from app.models.domain import (
     MeasurementType,
     Role,
+    Unit,
     User,
     UserRole,
     Workspace,
@@ -264,7 +265,21 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
         created += 1
         click.echo(f"  [CREATE] {code}")
         if not dry_run:
-            db.add(MeasurementType(**metric_data))
+            metric = MeasurementType(**metric_data)
+            if code == "airflow_vvm":
+                unit = db.scalar(select(Unit).where(Unit.symbol == "vvm"))
+                if unit is None:
+                    unit = Unit(
+                        symbol="vvm",
+                        name="Air volumes per working volume per minute",
+                        unit_type="volumetric_aeration",
+                    )
+                    db.add(unit)
+                    db.flush()
+                if unit.base_unit_id is not None:
+                    raise ValueError("The vvm unit must be independent of volumetric flow")
+                metric.default_unit_id = unit.id
+            db.add(metric)
 
     if not dry_run:
         db.commit()

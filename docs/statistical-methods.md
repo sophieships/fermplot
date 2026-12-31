@@ -11,6 +11,56 @@ residual degrees of freedom, or required strata. Authoritative schemas, refusal 
 and numerical tolerances live in the backend modules and their `@pytest.mark.reference`
 tests.
 
+## Reference runs (golden batch)
+
+A workspace set stores the IDs of 1–48 selected references, separate from the target.
+Editing the name or membership advances the revision. The audit log records the actor
+and the old and new selections. Each read uses one current snapshot. An archived
+member blocks comparison until it is removed or restored, or the reader chooses
+another set. No saved treatment result or study model changes.
+
+- Match Compare panels by metric and version, unit, method, basis, channel or assay,
+  and elapsed or event-relative frame. Use good and suspect readings. Withhold a run
+  from a panel if the alignment cannot place it or multiple eligible series compete.
+- Evaluate differences at every actual target reading, before reducing the plot.
+  Interpolate between neighboring values by the two-node
+  [Lagrange formula](https://dlmf.nist.gov/3.3.E1). Never extrapolate or bridge
+  unavailable readings, conflicting duplicates or excluded quality. As in treatment
+  comparisons, break channel gaps over four times the median positive interval.
+  Assays follow sample collection times without a regular cadence assumption.
+  For channels classified at their recorded metric version as inlet gas setpoints
+  or feed rates, use the previous value within a valid bracket
+  ([zero-order hold](https://www.mathworks.com/help/ident/ug/input-intersample-behavior-for-continuous-time-estimation.html)).
+  Unclassified channels use linear interpolation even if their labels suggest steps.
+  A step from 2 to 8 can therefore differ from a straight line by up to 6 units.
+- The plot uses at most 1,000 grid points per panel. Use the union of sample times
+  when it fits and the regular treatment grid otherwise, reserving space for trace
+  endpoints and listed readings. Break the band unless at least three references
+  span the entire interval without a gap. Show up to 1,000 measured assay points per
+  trace, keeping bucket extrema on dense series.
+- Count distinct contributing references at each time. With three or more, show the
+  [median](https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm)
+  (average the middle two for even counts) and endpoints of the observed
+  [range](https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm).
+  Three is a display convention so a middle observation can differ from both extremes.
+  With fewer, show individual traces only. The range describes this selection and
+  supplies no statistical control limits or quality decisions.
+- For assays, if either edge depends entirely on interpolated samples, group a
+  potential departure under **Between reference samples** with the bracketing times.
+  Exclude it from outside counts and markers. An observation tied at the edge
+  establishes it directly. For example, values 1 and 9 at 0 and 24 h interpolate to
+  5 at 12 h, but a measured 3 at 12 h alone cannot establish a departure.
+- Treat readings within four binary64 steps of the edge as equal. Measure the step
+  at the largest absolute value among the reading, edge and both endpoints of
+  every contributing linear interpolation. On a fall from 10 to 0 over 10 h,
+  rounding at the scale of 10 can affect the computed 0.1 at 9.9 h.
+  Count all remaining departures. In each panel show the 25 largest absolute
+  differences per group (earliest first on ties) and report how many remain.
+  Only the displayed outside readings receive markers.
+  The signed difference is the reading minus the nearest boundary. For example,
+  references 3, 5, 7 and 9 at 1 h give a median of 6 and a reading of 10 is 1 above.
+  At an unsupported time no difference is reported.
+
 ## Coding, conditioning, and linear algebra
 
 - **Factor coding and aliasing:** central composite designs code factorial points to `±1`
@@ -36,6 +86,53 @@ tests.
   Floating-point interval bounds and special functions follow [Goldberg (1991)][goldberg],
   [Higham][higham], [Horn and Johnson][horn], [Moore, Kearfott, and Cloud][moore],
   [Stewart (1977)][stewart], and Abramowitz and Stegun (§§6.6, 26.6).
+
+## Principal component analysis in Compare
+
+Use **Run similarity (PCA)** to compare 3–48 runs on 2–32 numeric variables. A point
+represents one run. Nearby points have similar scores on the first two axes. Other axes
+can still separate them. Similarity alone cannot show cause.
+
+- Each declared result uses the current eligible value from the home study summary.
+  Each planned or recorded condition uses its own factor version. Categorical conditions
+  can color points. An absent color level leaves a run in the analysis.
+- Final, minimum, maximum and sample mean use the run list's full-resolution channel
+  summaries over the whole run. Good and suspect readings count. Multiple eligible series,
+  a tie for the final reading, or incompatible units or metric versions withhold the
+  affected values. The selected channels together can contain up to 4,320,000 readings.
+- Review missing cells first, then change the selection, drop every incomplete run, or
+  drop every incomplete variable. No values are imputed. The fit requires at least
+  three complete rows, two nonconstant columns and rank at least two. Remove any
+  constant column before fitting. Treat a column as constant when its sample SD is
+  at most `10⁻⁹` times its largest absolute value. This keeps tiny differences in
+  the mean of an unchanged setpoint from receiving full weight.
+
+Following [Smith (2002), §3.1][smith-pca], subtract each column mean. By default divide
+each centered column by its sample SD (denominator `n − 1`). Center only uses a divisor
+of one, so a change of units can change the plot. For the resulting matrix
+`Z = U S Vᵀ`, loadings are columns of `V`, scores are `Z V`, and explained variance
+fractions are `s² / Σ s²`. Orient each axis so the first selected variable within
+`10⁻¹²` of the largest absolute loading has a positive loading. This resolves rounding
+ties for two standardized variables. Equal singular values admit multiple rotations.
+
+For a selected row `z`, let `t` be its two plotted scores and `P` the corresponding
+loading columns. The table compares the observed difference from the cohort mean with
+the two-axis reconstruction `r = t Pᵀ` multiplied by the column divisors to restore
+the original units. The signed contribution `zⱼ rⱼ` follows the partial decomposition
+in [Van den Kerkhof et al. (2013), equation 10][pca-pd] with `M = P Pᵀ`. The terms
+sum to `z M zᵀ = t₁² + t₂²`, the squared distance to the plot center. A negative term
+offsets other variables. Rank by absolute contribution. The distance outside the
+plot is `‖z − r‖₂`, the square root of the residual sum of squares. Compare it with
+the mean distance across runs to see differences hidden by the two-axis view.
+This comparison sets no alarm threshold.
+
+[Reference tests](../backend/tests/test_principal_components.py) check Smith's figures
+3.1 and 3.3 and the [scikit-learn PCA example][sklearn-pca]. For unit variance,
+the [32-row R mtcars data][pca-cars] reproduce the loadings in [Essential R][pca-r]
+and the variance fractions in [Fieller, §2.1.10][pca-fieller]. An independent
+[statsmodels PCA][statsmodels-pca] eigendecomposition checks 20 runs by 15 variables.
+The CSV records the comparison and PCA versions, selection, revisions, fingerprints,
+exclusions and variance fractions alongside the fitted rows.
 
 ## Inference and model families
 
@@ -80,6 +177,13 @@ tests.
   and [NIST prediction][nist-pmd512], [Bonferroni][nist-prc473], and
   [Wilson][nist-prc241] intervals.
 
+[pca-pd]: https://skoge.folk.ntnu.no/prost/proceedings/ecc-2013/data/papers/0912.pdf#page=2
+[pca-r]: https://online.stat.psu.edu/statprogram/sites/statprogram/files/EssentialR.pdf#page=83
+[pca-fieller]: https://people.stat.sc.edu/hansont/stat730/Fieller2011.pdf#page=107
+[pca-cars]: https://vincentarelbundock.github.io/Rdatasets/csv/datasets/mtcars.csv
+[smith-pca]: https://www.cs.toronto.edu/~fleet/courses/C11/Handouts/pca-smithTutorial.pdf
+[sklearn-pca]: https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html
+[statsmodels-pca]: https://www.statsmodels.org/stable/generated/statsmodels.multivariate.pca.PCA.html
 [wicklin]: https://blogs.sas.com/content/iml/2020/01/29/collinearity-diagnostics-centering.html
 [golub]: https://www.press.jhu.edu/books/title/10678/matrix-computations
 [goldberg]: https://doi.org/10.1145/103162.103163
