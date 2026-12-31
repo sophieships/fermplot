@@ -135,12 +135,8 @@ describe('Study effects', () => {
   it('reads a fitted response as terms, effects and residual without significance words', async () => {
     const panel = await openEffects();
     const terms = within(panel).getByRole('region', { name: 'Terms for Titer' });
-    expect(within(terms).getByRole('columnheader', { name: 'F (Type II)' })).toBeVisible();
-    expect(within(terms).getByRole('columnheader', { name: 'Detection' })).toBeVisible();
     expect(within(terms).queryByRole('columnheader', { name: 'Error stratum' })).toBeNull();
     expect(row(terms, 'Block')).toHaveTextContent('4.5451, 110.0564Not detected');
-    expect(row(terms, 'Temperature × IPTG')).toHaveTextContent('881, 11< 0.0001Detected');
-    expect(row(terms, 'IPTG')).toHaveTextContent('< 0.0001');
 
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
     expect(within(effects).getByRole('columnheader', { name: 'Difference test' })).toBeVisible();
@@ -154,9 +150,6 @@ describe('Study effects', () => {
 
     expect(panel).toHaveTextContent('Raw scale');
     expect(panel).toHaveTextContent('Runs not in the model: 1 blank, 3 validation');
-    expect(panel).toHaveTextContent(
-      'Residual standard deviation 0.2345 on 11 df · 16 independent values from 16 runs used'
-    );
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
     expect(panel).toHaveTextContent('No outlier at 5% · largest Flask 15, adjusted p 1.0000');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);

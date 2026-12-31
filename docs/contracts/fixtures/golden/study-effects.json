@@ -1,0 +1,1559 @@
+{
+  "experiment_id": "00000000-0000-4000-8000-000000000001",
+  "record_revision": "6",
+  "context_revision": "6",
+  "model_version": 48,
+  "active_responses": 1,
+  "factor_ids": {
+    "Material type": "00000000-0000-4000-8000-000000000002",
+    "Temperature": "00000000-0000-4000-8000-000000000003"
+  },
+  "responses": [
+    {
+      "response_id": "00000000-0000-4000-8000-000000000004",
+      "label": "Peak",
+      "scale": "raw",
+      "output_unit": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "symbol": "g/L",
+        "base_unit_id": null,
+        "factor_numerator": null,
+        "factor_denominator": null,
+        "offset_numerator": null,
+        "offset_denominator": null
+      },
+      "analysis_plan_revision": 1,
+      "convention_version": 2,
+      "choices": [
+        {
+          "key": "analysis_scale",
+          "value": "raw",
+          "origin": {
+            "kind": "default",
+            "rule_id": "raw_analysis_scale",
+            "rule_version": 1,
+            "facts": []
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_comparison_family",
+          "value": "Two-level factors and block contrasts use pointwise intervals. For factors with more than two levels, Effects uses Dunnett for comparisons with a declared control. When maximizing or minimizing, Effects adds a Tukey–Kramer best-against-runner-up comparison if neither the best nor the runner-up is the control. When both comparisons are present, the control comparison leads if the analysis plan's primary question is difference from control. Otherwise, the best-against-runner-up comparison leads. Without a control or response limits, maximizing or minimizing uses Hsu's comparisons with the best (MCB). Without a control and with response limits, maximizing or minimizing uses Tukey–Kramer for all pairs over every level, computed before limits apply. Limits remove only failing levels from the ranking. Levels with an unknown limit verdict remain eligible and are marked unknown. All other cases use Tukey–Kramer for all pairs. When an error stratum has no measurable residual variation, point estimates are retained while hypothesis tests and intervals for that stratum are withheld.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "effects_adjustment_by_factor",
+            "rule_version": 2,
+            "facts": [
+              {
+                "name": "control_levels",
+                "value": {}
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_equivalence_interval",
+          "value": "Use a 1 − 2α interval at the pinned test level for two one-sided tests. Both reported endpoints must lie strictly inside the margins. Round ratios after exponentiation. Equivalence is withheld when the error stratum has no measurable residual variation.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "tost_interval",
+            "rule_version": 3,
+            "facts": []
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_supported_region",
+          "value": "Fitted ranges and leverage",
+          "origin": {
+            "kind": "default",
+            "rule_id": "effects_fitted_region",
+            "rule_version": 1,
+            "facts": []
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_factor_coding",
+          "value": {
+            "Material type": "categorical",
+            "Temperature": "categorical"
+          },
+          "origin": {
+            "kind": "default",
+            "rule_id": "numeric_coding_from_design",
+            "rule_version": 2,
+            "facts": [
+              {
+                "name": "factor_kinds",
+                "value": {
+                  "Material type": "categorical",
+                  "Temperature": "categorical"
+                }
+              },
+              {
+                "name": "design_levels",
+                "value": {
+                  "Material type": [
+                    "1",
+                    "2",
+                    "3"
+                  ],
+                  "Temperature": [
+                    "15",
+                    "70",
+                    "125"
+                  ]
+                }
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_lack_of_fit",
+          "value": "Use the residual from an additive block and a mean for each fitted design point as pure error for the lack-of-fit and curvature tests.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "pure_error_from_repeated_design_points",
+            "rule_version": 1,
+            "facts": [
+              {
+                "name": "design_levels",
+                "value": {
+                  "Material type": [
+                    "1",
+                    "2",
+                    "3"
+                  ],
+                  "Temperature": [
+                    "15",
+                    "70",
+                    "125"
+                  ]
+                }
+              },
+              {
+                "name": "replicate_membership",
+                "value": {
+                  "units": 36,
+                  "runs_per_unit": {
+                    "1": 36
+                  }
+                }
+              },
+              {
+                "name": "effect_residuals",
+                "value": {
+                  "degrees_of_freedom": 27,
+                  "sum_of_squares": 18230.75
+                }
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_model_terms",
+          "value": "two_factor_interactions",
+          "origin": {
+            "kind": "default",
+            "rule_id": "effects_terms_suggested_from_design",
+            "rule_version": 5,
+            "facts": [
+              {
+                "name": "design_blocks_and_factors",
+                "value": {
+                  "blocks": [
+                    null
+                  ],
+                  "factors": [
+                    "Material type",
+                    "Temperature"
+                  ],
+                  "screening": false
+                }
+              },
+              {
+                "name": "design_levels",
+                "value": {
+                  "Material type": [
+                    "1",
+                    "2",
+                    "3"
+                  ],
+                  "Temperature": [
+                    "15",
+                    "70",
+                    "125"
+                  ]
+                }
+              },
+              {
+                "name": "factor_kinds",
+                "value": {
+                  "Material type": "categorical",
+                  "Temperature": "categorical"
+                }
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_outlier_test",
+          "value": "Flag the run with the largest externally studentized residual when its Bonferroni-adjusted p-value across the fitted runs is below the test level.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "effects_bonferroni_studentized_outlier",
+            "rule_version": 1,
+            "facts": [
+              {
+                "name": "effect_residuals",
+                "value": {
+                  "degrees_of_freedom": 27,
+                  "sum_of_squares": 18230.75
+                }
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_reference_level",
+          "value": "Code categorical coefficients from the first level in numeric order if all are finite numbers, otherwise in text order.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "effects_first_level",
+            "rule_version": 2,
+            "facts": [
+              {
+                "name": "design_levels",
+                "value": {
+                  "Material type": [
+                    "1",
+                    "2",
+                    "3"
+                  ],
+                  "Temperature": [
+                    "15",
+                    "70",
+                    "125"
+                  ]
+                }
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_replicate_mean",
+          "value": "Effects averages a replicate group's available values on the declared analysis scale.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "effects_mean_on_analysis_scale",
+            "rule_version": 1,
+            "facts": [
+              {
+                "name": "replicate_membership",
+                "value": {
+                  "units": 36,
+                  "runs_per_unit": {
+                    "1": 36
+                  }
+                }
+              },
+              {
+                "name": "response_scale",
+                "value": "raw"
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "cohort_exclusion",
+          "value": "Summaries and KPIs exclude reference, archived, unplanned, blank, and unclassified runs.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "summary_cohort_eligibility",
+            "rule_version": 1,
+            "facts": [
+              {
+                "name": "run_cohort_membership",
+                "value": {
+                  "home_runs": 36,
+                  "references": 0
+                }
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_run_eligibility",
+          "value": "Exclude reference, archived, unplanned, blank, unclassified, and validation runs.",
+          "origin": {
+            "kind": "default",
+            "rule_id": "effects_fit_cohort",
+            "rule_version": 1,
+            "facts": [
+              {
+                "name": "run_cohort_membership",
+                "value": {
+                  "home_runs": 36,
+                  "references": 0
+                }
+              },
+              {
+                "name": "design_levels",
+                "value": {
+                  "Material type": [
+                    "1",
+                    "2",
+                    "3"
+                  ],
+                  "Temperature": [
+                    "15",
+                    "70",
+                    "125"
+                  ]
+                }
+              }
+            ]
+          },
+          "non_default": false
+        },
+        {
+          "key": "effects_test_level_and_power",
+          "value": {
+            "test_level": 0.05,
+            "power": 0.8
+          },
+          "origin": {
+            "kind": "convention",
+            "version": 2
+          },
+          "non_default": false
+        },
+        {
+          "key": "filter_coverage",
+          "value": true,
+          "origin": {
+            "kind": "guarantee"
+          },
+          "non_default": false
+        },
+        {
+          "key": "one_definition_per_response",
+          "value": true,
+          "origin": {
+            "kind": "guarantee"
+          },
+          "non_default": false
+        }
+      ],
+      "inputs_digest": "0000000000000000000000000000000000000000000000000000000000000006",
+      "exclusions": {},
+      "outcome": "fitted",
+      "fit": {
+        "model_version": 48,
+        "model": "two_factor_interactions",
+        "scale": "raw",
+        "comparison_family": "by_factor",
+        "test_level": 0.05,
+        "power": 0.8,
+        "screening": false,
+        "factors": [
+          "Material type",
+          "Temperature"
+        ],
+        "factor_coding": {
+          "Material type": {
+            "kind": "categorical"
+          },
+          "Temperature": {
+            "kind": "categorical"
+          }
+        },
+        "numeric_factor_units": {},
+        "design_points": [
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000007",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "15"
+            ],
+            "coded": [
+              "1",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000008",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "15"
+            ],
+            "coded": [
+              "1",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000009",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "125"
+            ],
+            "coded": [
+              "1",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000010",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "15"
+            ],
+            "coded": [
+              "2",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000011",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "15"
+            ],
+            "coded": [
+              "2",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000012",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "15"
+            ],
+            "coded": [
+              "2",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000013",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "15"
+            ],
+            "coded": [
+              "2",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000014",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "70"
+            ],
+            "coded": [
+              "2",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000015",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "70"
+            ],
+            "coded": [
+              "2",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000016",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "70"
+            ],
+            "coded": [
+              "2",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000017",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "70"
+            ],
+            "coded": [
+              "2",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000018",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "125"
+            ],
+            "coded": [
+              "2",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000019",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "15"
+            ],
+            "coded": [
+              "1",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000020",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "125"
+            ],
+            "coded": [
+              "2",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000021",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "125"
+            ],
+            "coded": [
+              "2",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000022",
+            "block": null,
+            "center": false,
+            "levels": [
+              "2",
+              "125"
+            ],
+            "coded": [
+              "2",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000023",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "15"
+            ],
+            "coded": [
+              "3",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000024",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "15"
+            ],
+            "coded": [
+              "3",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000025",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "15"
+            ],
+            "coded": [
+              "3",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000026",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "15"
+            ],
+            "coded": [
+              "3",
+              "15"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000027",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "70"
+            ],
+            "coded": [
+              "3",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000028",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "70"
+            ],
+            "coded": [
+              "3",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000029",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "70"
+            ],
+            "coded": [
+              "3",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000030",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "70"
+            ],
+            "coded": [
+              "1",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000031",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "70"
+            ],
+            "coded": [
+              "3",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000032",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "125"
+            ],
+            "coded": [
+              "3",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000033",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "125"
+            ],
+            "coded": [
+              "3",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000034",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "125"
+            ],
+            "coded": [
+              "3",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000035",
+            "block": null,
+            "center": false,
+            "levels": [
+              "3",
+              "125"
+            ],
+            "coded": [
+              "3",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000036",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "70"
+            ],
+            "coded": [
+              "1",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000037",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "70"
+            ],
+            "coded": [
+              "1",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000038",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "70"
+            ],
+            "coded": [
+              "1",
+              "70"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000039",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "125"
+            ],
+            "coded": [
+              "1",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000040",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "125"
+            ],
+            "coded": [
+              "1",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000041",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "125"
+            ],
+            "coded": [
+              "1",
+              "125"
+            ]
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000042",
+            "block": null,
+            "center": false,
+            "levels": [
+              "1",
+              "15"
+            ],
+            "coded": [
+              "1",
+              "15"
+            ]
+          }
+        ],
+        "residual_sd": 25.9848603,
+        "residual_df": 27,
+        "residual_sum_of_squares": 18230.75,
+        "terms": [
+          {
+            "factors": [
+              "Material type"
+            ],
+            "sum_of_squares": 10683.7222,
+            "numerator_df": 2,
+            "denominator_df": 27,
+            "f_statistic": 7.91137227,
+            "p_value": 0.00197608259,
+            "resolved": true
+          },
+          {
+            "factors": [
+              "Temperature"
+            ],
+            "sum_of_squares": 39118.7222,
+            "numerator_df": 2,
+            "denominator_df": 27,
+            "f_statistic": 28.9676919,
+            "p_value": 1.9085959e-07,
+            "resolved": true
+          },
+          {
+            "factors": [
+              "Material type",
+              "Temperature"
+            ],
+            "sum_of_squares": 9613.77778,
+            "numerator_df": 4,
+            "denominator_df": 27,
+            "f_statistic": 3.5595354,
+            "p_value": 0.0186111682,
+            "resolved": true
+          }
+        ],
+        "omitted_interactions": [],
+        "cells": [
+          {
+            "levels": [
+              "1",
+              "15"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 134.75,
+            "low": 108.091735,
+            "high": 161.408265
+          },
+          {
+            "levels": [
+              "1",
+              "70"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 57.25,
+            "low": 30.5917354,
+            "high": 83.9082646
+          },
+          {
+            "levels": [
+              "1",
+              "125"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 57.5,
+            "low": 30.8417354,
+            "high": 84.1582646
+          },
+          {
+            "levels": [
+              "2",
+              "15"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 155.75,
+            "low": 129.091735,
+            "high": 182.408265
+          },
+          {
+            "levels": [
+              "2",
+              "70"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 119.75,
+            "low": 93.0917354,
+            "high": 146.408265
+          },
+          {
+            "levels": [
+              "2",
+              "125"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 49.5,
+            "low": 22.8417354,
+            "high": 76.1582646
+          },
+          {
+            "levels": [
+              "3",
+              "15"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 144.0,
+            "low": 117.341735,
+            "high": 170.658265
+          },
+          {
+            "levels": [
+              "3",
+              "70"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 145.75,
+            "low": 119.091735,
+            "high": 172.408265
+          },
+          {
+            "levels": [
+              "3",
+              "125"
+            ],
+            "units": 4,
+            "run": true,
+            "estimate": 85.5,
+            "low": 58.8417354,
+            "high": 112.158265
+          }
+        ],
+        "interaction_means": [],
+        "margins": [
+          {
+            "factor": "Material type",
+            "level": "1",
+            "estimate": 83.1666667,
+            "low": 67.7755104,
+            "high": 98.5578229
+          },
+          {
+            "factor": "Material type",
+            "level": "2",
+            "estimate": 108.333333,
+            "low": 92.9421771,
+            "high": 123.72449
+          },
+          {
+            "factor": "Material type",
+            "level": "3",
+            "estimate": 125.083333,
+            "low": 109.692177,
+            "high": 140.47449
+          },
+          {
+            "factor": "Temperature",
+            "level": "15",
+            "estimate": 144.833333,
+            "low": 129.442177,
+            "high": 160.22449
+          },
+          {
+            "factor": "Temperature",
+            "level": "70",
+            "estimate": 107.583333,
+            "low": 92.1921771,
+            "high": 122.97449
+          },
+          {
+            "factor": "Temperature",
+            "level": "125",
+            "estimate": 64.1666667,
+            "low": 48.7755104,
+            "high": 79.5578229
+          }
+        ],
+        "effects": [
+          {
+            "factor": "Material type",
+            "level": "2",
+            "reference": "1",
+            "estimate": 25.1666667,
+            "low": -1.13567748,
+            "high": 51.4690108,
+            "resolution_threshold": 26.3023441,
+            "detectable_effect": 35.4756668,
+            "resolved": false,
+            "adjustment": "tukey_kramer"
+          },
+          {
+            "factor": "Material type",
+            "level": "3",
+            "reference": "1",
+            "estimate": 41.9166667,
+            "low": 15.6143225,
+            "high": 68.2190108,
+            "resolution_threshold": 26.3023441,
+            "detectable_effect": 35.4756668,
+            "resolved": true,
+            "adjustment": "tukey_kramer"
+          },
+          {
+            "factor": "Material type",
+            "level": "3",
+            "reference": "2",
+            "estimate": 16.75,
+            "low": -9.55234415,
+            "high": 43.0523441,
+            "resolution_threshold": 26.3023441,
+            "detectable_effect": 35.4756668,
+            "resolved": false,
+            "adjustment": "tukey_kramer"
+          },
+          {
+            "factor": "Temperature",
+            "level": "70",
+            "reference": "15",
+            "estimate": -37.25,
+            "low": -63.5523441,
+            "high": -10.9476559,
+            "resolution_threshold": 26.3023441,
+            "detectable_effect": 35.4756668,
+            "resolved": true,
+            "adjustment": "tukey_kramer"
+          },
+          {
+            "factor": "Temperature",
+            "level": "125",
+            "reference": "15",
+            "estimate": -80.6666667,
+            "low": -106.969011,
+            "high": -54.3643225,
+            "resolution_threshold": 26.3023441,
+            "detectable_effect": 35.4756668,
+            "resolved": true,
+            "adjustment": "tukey_kramer"
+          },
+          {
+            "factor": "Temperature",
+            "level": "125",
+            "reference": "70",
+            "estimate": -43.4166667,
+            "low": -69.7190108,
+            "high": -17.1143225,
+            "resolution_threshold": 26.3023441,
+            "detectable_effect": 35.4756668,
+            "resolved": true,
+            "adjustment": "tukey_kramer"
+          }
+        ],
+        "equivalence": [],
+        "units": [
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000007",
+            "unit_name": "Flask 0",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000043"
+            ],
+            "response": 155.0,
+            "value_count": 1,
+            "standardised_residual": 0.899858058
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000008",
+            "unit_name": "Flask 1",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000044"
+            ],
+            "response": 74.0,
+            "value_count": 1,
+            "standardised_residual": -2.69957417
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000009",
+            "unit_name": "Flask 10",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000045"
+            ],
+            "response": 58.0,
+            "value_count": 1,
+            "standardised_residual": 0.0222187175
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000010",
+            "unit_name": "Flask 11",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000046"
+            ],
+            "response": 150.0,
+            "value_count": 1,
+            "standardised_residual": -0.255515251
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000011",
+            "unit_name": "Flask 12",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000047"
+            ],
+            "response": 188.0,
+            "value_count": 1,
+            "standardised_residual": 1.43310728
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000012",
+            "unit_name": "Flask 13",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000048"
+            ],
+            "response": 159.0,
+            "value_count": 1,
+            "standardised_residual": 0.144421664
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000013",
+            "unit_name": "Flask 14",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000049"
+            ],
+            "response": 126.0,
+            "value_count": 1,
+            "standardised_residual": -1.32201369
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000014",
+            "unit_name": "Flask 15",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000050"
+            ],
+            "response": 136.0,
+            "value_count": 1,
+            "standardised_residual": 0.722108318
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000015",
+            "unit_name": "Flask 16",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000051"
+            ],
+            "response": 122.0,
+            "value_count": 1,
+            "standardised_residual": 0.0999842287
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000016",
+            "unit_name": "Flask 17",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000052"
+            ],
+            "response": 106.0,
+            "value_count": 1,
+            "standardised_residual": -0.611014731
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000017",
+            "unit_name": "Flask 18",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000053"
+            ],
+            "response": 115.0,
+            "value_count": 1,
+            "standardised_residual": -0.211077816
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000018",
+            "unit_name": "Flask 19",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000054"
+            ],
+            "response": 25.0,
+            "value_count": 1,
+            "standardised_residual": -1.08871716
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000019",
+            "unit_name": "Flask 2",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000055"
+            ],
+            "response": 180.0,
+            "value_count": 1,
+            "standardised_residual": 2.01079393
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000020",
+            "unit_name": "Flask 20",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000056"
+            ],
+            "response": 70.0,
+            "value_count": 1,
+            "standardised_residual": 0.910967417
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000021",
+            "unit_name": "Flask 21",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000057"
+            ],
+            "response": 58.0,
+            "value_count": 1,
+            "standardised_residual": 0.377718197
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000022",
+            "unit_name": "Flask 22",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000058"
+            ],
+            "response": 45.0,
+            "value_count": 1,
+            "standardised_residual": -0.199968457
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000023",
+            "unit_name": "Flask 23",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000059"
+            ],
+            "response": 138.0,
+            "value_count": 1,
+            "standardised_residual": -0.26662461
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000024",
+            "unit_name": "Flask 24",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000060"
+            ],
+            "response": 110.0,
+            "value_count": 1,
+            "standardised_residual": -1.51087279
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000025",
+            "unit_name": "Flask 25",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000061"
+            ],
+            "response": 168.0,
+            "value_count": 1,
+            "standardised_residual": 1.06649844
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000026",
+            "unit_name": "Flask 26",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000062"
+            ],
+            "response": 160.0,
+            "value_count": 1,
+            "standardised_residual": 0.71099896
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000027",
+            "unit_name": "Flask 27",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000063"
+            ],
+            "response": 174.0,
+            "value_count": 1,
+            "standardised_residual": 1.25535754
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000028",
+            "unit_name": "Flask 28",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000064"
+            ],
+            "response": 120.0,
+            "value_count": 1,
+            "standardised_residual": -1.14426395
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000029",
+            "unit_name": "Flask 29",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000065"
+            ],
+            "response": 150.0,
+            "value_count": 1,
+            "standardised_residual": 0.188859099
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000030",
+            "unit_name": "Flask 3",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000066"
+            ],
+            "response": 34.0,
+            "value_count": 1,
+            "standardised_residual": -1.03317036
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000031",
+            "unit_name": "Flask 30",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000067"
+            ],
+            "response": 139.0,
+            "value_count": 1,
+            "standardised_residual": -0.299952686
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000032",
+            "unit_name": "Flask 31",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000068"
+            ],
+            "response": 96.0,
+            "value_count": 1,
+            "standardised_residual": 0.466593067
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000033",
+            "unit_name": "Flask 32",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000069"
+            ],
+            "response": 104.0,
+            "value_count": 1,
+            "standardised_residual": 0.822092547
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000034",
+            "unit_name": "Flask 33",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000070"
+            ],
+            "response": 82.0,
+            "value_count": 1,
+            "standardised_residual": -0.155531022
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000035",
+            "unit_name": "Flask 34",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000071"
+            ],
+            "response": 60.0,
+            "value_count": 1,
+            "standardised_residual": -1.13315459
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000036",
+            "unit_name": "Flask 4",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000072"
+            ],
+            "response": 40.0,
+            "value_count": 1,
+            "standardised_residual": -0.766545753
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000037",
+            "unit_name": "Flask 5",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000073"
+            ],
+            "response": 80.0,
+            "value_count": 1,
+            "standardised_residual": 1.01095165
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000038",
+            "unit_name": "Flask 6",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000074"
+            ],
+            "response": 75.0,
+            "value_count": 1,
+            "standardised_residual": 0.788764471
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000039",
+            "unit_name": "Flask 7",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000075"
+            ],
+            "response": 20.0,
+            "value_count": 1,
+            "standardised_residual": -1.66640381
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000040",
+            "unit_name": "Flask 8",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000076"
+            ],
+            "response": 70.0,
+            "value_count": 1,
+            "standardised_residual": 0.555467937
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000041",
+            "unit_name": "Flask 9",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000077"
+            ],
+            "response": 82.0,
+            "value_count": 1,
+            "standardised_residual": 1.08871716
+          },
+          {
+            "unit_id": "00000000-0000-4000-8000-000000000042",
+            "unit_name": "Synthetic retained fixture",
+            "run_ids": [
+              "00000000-0000-4000-8000-000000000078"
+            ],
+            "response": 130.0,
+            "value_count": 1,
+            "standardised_residual": -0.211077816
+          }
+        ],
+        "left_out": [],
+        "outlier_test": {
+          "kind": "tested",
+          "unit_id": "00000000-0000-4000-8000-000000000008",
+          "unit_name": "Flask 1",
+          "studentized_residual": -3.10036836,
+          "df": 26,
+          "p_value": 0.00460646331,
+          "adjusted_p_value": 0.165832679,
+          "significance_level": 0.05,
+          "flagged": false
+        },
+        "fit_checks": {
+          "pure_error": {
+            "sum_of_squares": 18230.75,
+            "df": 27,
+            "f_statistic": null,
+            "p_value": null,
+            "reason": null
+          },
+          "lack_of_fit": {
+            "sum_of_squares": 0.0,
+            "df": 0,
+            "f_statistic": null,
+            "p_value": null,
+            "reason": "no_lack_of_fit_df"
+          },
+          "curvature": {
+            "sum_of_squares": null,
+            "df": null,
+            "f_statistic": null,
+            "p_value": null,
+            "reason": "curvature_not_applicable"
+          }
+        },
+        "canonical_analysis": null,
+        "warnings": [],
+        "supported_region": {
+          "tested_ranges": {},
+          "tested_combinations": [
+            {
+              "Material type": "1",
+              "Temperature": "125"
+            },
+            {
+              "Material type": "1",
+              "Temperature": "15"
+            },
+            {
+              "Material type": "1",
+              "Temperature": "70"
+            },
+            {
+              "Material type": "2",
+              "Temperature": "125"
+            },
+            {
+              "Material type": "2",
+              "Temperature": "15"
+            },
+            {
+              "Material type": "2",
+              "Temperature": "70"
+            },
+            {
+              "Material type": "3",
+              "Temperature": "125"
+            },
+            {
+              "Material type": "3",
+              "Temperature": "15"
+            },
+            {
+              "Material type": "3",
+              "Temperature": "70"
+            }
+          ],
+          "max_leverage": 0.25
+        }
+      },
+      "refusal": null,
+      "withheld": null,
+      "not_current": []
+    }
+  ]
+}

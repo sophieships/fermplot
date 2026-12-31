@@ -22,6 +22,14 @@ GOLDEN = "docs/contracts/fixtures/golden/"
             "test_retained_measurements.py",
         ),
         ("docs/contracts/fixtures/golden/run-data-sources.json", "test_clock_alignment.py"),
+        (
+            "docs/contracts/fixtures/golden/study-effects.json",
+            "test_study_effects_published_example.py",
+        ),
+        (
+            "docs/contracts/fixtures/battery-life-experiment.json",
+            "test_study_effects_published_example.py",
+        ),
         ("backend/tests/fixtures/pilot_fedbatch/expected.toml", "test_pilot_fedbatch.py"),
     ],
 )
