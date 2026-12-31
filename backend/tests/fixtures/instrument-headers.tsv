@@ -21,9 +21,9 @@ BLU	Viable spot brightness (%)		none
 BLU	Viable spot area (%)		none
 BLU	Mixing cycles		none
 BLU	Dilution		none
-FLEX	Na+		none
-FLEX	K+		none
-FLEX	Ca++		none
+FLEX	Na+		sodium_conc
+FLEX	K+		potassium_conc
+FLEX	Ca++		calcium_conc
 FLEX	PO2		ask
 FLEX	PCO2		pco2
 FLEX	Total Density		none
@@ -34,14 +34,14 @@ FLEX	Live Cell Std. Deviation		none
 FLEX	Pre-Dilution Multiplier		none
 FLEX	Cell Density Dilution		none
 FLEX	Valid Images		none
-FLEX	Vessel Pressure (psi)		none
+FLEX	Vessel Pressure (psi)		ask
 FLEX	Sparging O2%		none
 FLEX	Chemistry Dilution Ratio		none
 FLEX	pH @ Temp		none
 FLEX	PCO2 @ Temp		none
 FLEX	PO2 @ Temp		none
 FLEX	CO2 Saturation		none
-FLEX	HCO3		none
+FLEX	HCO3		bicarbonate_conc
 FLEX	Chemistry Flow Time		none
 FLEX	pH / Gas Flow Time		none
 FLEX	Cell Density Flow		none
@@ -131,7 +131,7 @@ Labfors	Humidity_rel [%]		none
 Labfors	Pressure [bar]		none
 Labfors	Induction []		none
 DAS	DO2.Out [%]		none
-DAS	DO2.SP [%DO]		none
+DAS	DO2.SP [%DO]		ask
 DAS	F2.Out [sL/h]		none
 DAS	F2.PV [sL/h]		none
 DAS	F2.SP [sL/h]		none
@@ -143,15 +143,15 @@ DAS	FC2.PV [mL/h]		none
 DAS	FC2.SP [mL/h]		none
 DAS	FD2.PV [mL/h]		none
 DAS	FD2.SP [mL/h]		none
-DAS	N2.SP [rpm]		none
+DAS	N2.SP [rpm]		ask
 DAS	N2.TStirPV [mNm]		none
 DAS	Lvl2.PV [µS]		none
 DAS	OfflineA2.OD []		none
 DAS	pH2.Out [%]		none
-DAS	pH2.SP [pH]		none
+DAS	pH2.SP [pH]		ph_setpoint
 DAS	RQ2.PV []		none
 DAS	T2.Out [%]		none
-DAS	T2.SP [°C]		none
+DAS	T2.SP [°C]		temperature_setpoint
 DAS	XCO22.Out [%]		none
 DAS	Corr XCO22.Out [%]		none
 DAS	XCO22.SP [%]		none
@@ -170,10 +170,10 @@ DAS	LoopC2.PV []		none
 DAS	LoopD2.Out [%]		none
 DAS	LoopD2.SP []		none
 DAS	LoopD2.PV []		none
-ambr	7 - Acid flow rate		none
-ambr	7 - Acid volume pumped		none
-ambr	7 - Base flow rate		none
-ambr	7 - Base volume pumped		none
+ambr	7 - Acid flow rate		acid_pump_rate
+ambr	7 - Acid volume pumped		acid_volume_added
+ambr	7 - Base flow rate		base_pump_rate
+ambr	7 - Base volume pumped		base_volume_added
 ambr	7 -  pressure reading		none
 ambr	7 - Feed#1 flow rate		none
 ambr	7 - Feed#1 volume pumped		none
@@ -205,14 +205,14 @@ W68	Temperature (°C)		temperature
 W68	Agitation rate (rpm)		agitation
 W68	Transmission (arb. Unit)		none
 W68	Reflection (arb. Unit)		none
-W68	Conductivity (mS/cm)		none
-W68	Permittivity (pF/cm)		none
+W68	Conductivity (mS/cm)		conductivity
+W68	Permittivity (pF/cm)		permittivity
 W68	fc (kHz)		none
 W68	DeltaEps (pF/cm)		none
 W68	Alpha		none
 W68	Fitting Quality (Cole fit R2)		none
 W68	Fitting Error (Cole fit RMSE)		none
-W68	Antifoam		none
+W68	Antifoam		ask
 W68	Antifoam volume (mL)		none
 W68	VCD SEM (cells/mL)		none
 W68	TCD Mean (cells/mL)		total_cell_density
@@ -379,9 +379,9 @@ conflict	Glutamine SD		none
 conflict	Glucose output		none
 conflict	Glucose concentration SD		none
 conflict	Glucose concentration SP		none
-conflict	Temperature SP		none
+conflict	Temperature SP		temperature_setpoint
 conflict	Temperature.Out		none
-conflict	Dissolved oxygen SP		none
+conflict	Dissolved oxygen SP		do_setpoint
 conflict	Viable cell density SD		none
 conflict	Dissolved oxygen CV		none
 conflict	Glucose concentration SEM		none
@@ -390,7 +390,7 @@ conflict	Glucose concentration avg SD		none
 conflict	Ethanol concentration SD		none
 conflict	Methanal concentration		none
 conflict	Ethanal concentration		none
-conflict	Maltose concentration		none
+conflict	Maltose concentration		maltose_conc
 conflict	Lactone concentration		none
 conflict	Dissolved N2		none
 conflict	Glucose controller state		none
@@ -490,11 +490,11 @@ ambr	6 - RQ		rq
 ambr	6 - Stir speed		agitation
 ambr	6 - Temperature		temperature
 DAS	DO1.Out [%]		none
-DAS	DO1.SP [%DO]		none
+DAS	DO1.SP [%DO]		ask
 DAS	F1.Out [sL/h]		none
 DAS	F1.SP [sL/h]		none
 DAS	FA1.SP [mL/h]		none
-DAS	FAir1.SP [sL/h]		none
+DAS	FAir1.SP [sL/h]		airflow_setpoint
 DAS	FB1.SP [mL/h]		none
 DAS	FC1.SP [mL/h]		none
 DAS	FCO21.SP [sL/h]		none
@@ -509,21 +509,21 @@ DAS	LoopC1.Out [%]		none
 DAS	LoopC1.SP []		none
 DAS	LoopD1.Out [%]		none
 DAS	LoopD1.SP []		none
-DAS	N1.SP [rpm]		none
+DAS	N1.SP [rpm]		agitation_setpoint
 DAS	pH1.Out [%]		none
-DAS	pH1.SP [pH]		none
+DAS	pH1.SP [pH]		ph_setpoint
 DAS	T1.Out [%]		none
-DAS	T1.SP [°C]		none
+DAS	T1.SP [°C]		temperature_setpoint
 DAS	XCO21.Out [%]		none
 DAS	XCO21.SP [%]		none
 DAS	XO21.Out [%]		none
 DAS	XO21.SP [%]		none
 DAS	DO3.Out [%]		none
-DAS	DO3.SP [%DO]		none
+DAS	DO3.SP [%DO]		ask
 DAS	F3.Out [sL/h]		none
 DAS	F3.SP [sL/h]		none
 DAS	FA3.SP [mL/h]		none
-DAS	FAir3.SP [sL/h]		none
+DAS	FAir3.SP [sL/h]		airflow_setpoint
 DAS	FB3.SP [mL/h]		none
 DAS	FC3.SP [mL/h]		none
 DAS	FCO23.SP [sL/h]		none
@@ -538,11 +538,11 @@ DAS	LoopC3.Out [%]		none
 DAS	LoopC3.SP []		none
 DAS	LoopD3.Out [%]		none
 DAS	LoopD3.SP []		none
-DAS	N3.SP [rpm]		none
+DAS	N3.SP [rpm]		agitation_setpoint
 DAS	pH3.Out [%]		none
-DAS	pH3.SP [pH]		none
+DAS	pH3.SP [pH]		ph_setpoint
 DAS	T3.Out [%]		none
-DAS	T3.SP [°C]		none
+DAS	T3.SP [°C]		temperature_setpoint
 DAS	XCO23.Out [%]		none
 DAS	Corr XCO23.Out [%]		none
 DAS	XCO23.SP [%]		none

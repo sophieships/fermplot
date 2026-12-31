@@ -1,0 +1,133 @@
+Amino	Alanine (g/L)|L-Alanine [mM]		alanine_conc
+Amino	Arginine (g/L)|L-Arginine [mM]		arginine_conc
+Amino	Asparagine (g/L)|L-Asparagine [mM]		asparagine_conc
+Amino	Aspartate (g/L)|L-Aspartate [mM]		aspartate_conc
+Amino	Cysteine (g/L)|L-Cysteine [mM]		cysteine_conc
+Amino	Cystine (g/L)|L-Cystine [mM]		cystine_conc
+Amino	Glycine (g/L)|Glycin [mM]		glycine_conc
+Amino	Histidine (g/L)|L-Histidine [mM]		histidine_conc
+Amino	Isoleucine (g/L)|L-Isoleucine [mM]		isoleucine_conc
+Amino	Leucine (g/L)|L-Leucine [mM]		leucine_conc
+Amino	Lysine (g/L)|L-Lysine [mM]|L-lysine (g/L)		lysine_conc
+Amino	Methionine (g/L)|L-Methionine [mM]		methionine_conc
+Amino	Phenylalanine (g/L)|L-Phenylalanine [mM]		phenylalanine_conc
+Amino	Proline (g/L)|L-Proline [mM]		proline_conc
+Amino	Serine (g/L)|L-Serine [mM]		serine_conc
+Amino	Threonine (g/L)|L-Threonine [mM]		threonine_conc
+Amino	Tryptophan (g/L)|L-Tryptophan [mM]		tryptophan_conc
+Amino	Tyrosine (g/L)|L-Tyrosine [mM]		tyrosine_conc
+Amino	Valine (g/L)|L-Valine [mM]		valine_conc
+Amino	Ornithine (g/L)|L-Ornithine [mM]		ornithine_conc
+Amino	Citrulline (g/L)|L-Citrulline [mM]		citrulline_conc
+Amino	GABA (g/L)|Gamma-aminobutyric acid [mM]		gaba_conc
+Amino	Taurine (g/L)|Taurin [mM]		taurine_conc
+Acids	Citrate (g/L)|Citric acid [mM]		citrate_conc
+Acids	Succinate (g/L)|Succinic acid [mM]		succinate_conc
+Acids	Fumarate (g/L)|Fumaric acid [mM]		fumarate_conc
+Acids	Malate (g/L)|Malic acid [mM]		malate_conc
+Acids	Pyruvate (g/L)|Pyruvic acid [mM]		pyruvate_conc
+Acids	2-Oxoglutarate (g/L)|2-Oxoglutaric acid [mM]		oxoglutarate_conc
+Acids	Formate (g/L)|Formic acid [mM]		formate_conc
+Acids	Propionate (g/L)|Propionic acid [mM]		propionate_conc
+Acids	Butyrate (g/L)|Butyric acid [mM]		butyrate_conc
+Acids	Isobutyrate (g/L)|Isobutyric acid [mM]		isobutyrate_conc
+Acids	Valerate (g/L)|Valeric acid [mM]		valerate_conc
+Acids	Isovalerate (g/L)|Isovaleric acid [mM]		isovalerate_conc
+Acids	Itaconate (g/L)|Itaconic acid [mM]		itaconate_conc
+Acids	Gluconate (g/L)|Gluconic acid [mM]		gluconate_conc
+Acids	Oxalate (g/L)|Oxalic acid [mM]		oxalate_conc
+Acids	3-Hydroxypropionate (g/L)|3-Hydroxypropionic acid [mM]		hydroxypropionate_conc
+Acids	cis,cis-Muconate (g/L)|cis,cis-Muconic acid [mM]		muconate_conc
+Sugars	Fructose (g/L)|D-Fructose [mM]		fructose_conc
+Sugars	Galactose (g/L)|D-Galactose [mM]		galactose_conc
+Sugars	Mannose (g/L)|D-Mannose [mM]		mannose_conc
+Sugars	Xylose (g/L)|D-Xylose [mM]		xylose_conc
+Sugars	Arabinose (g/L)|L-Arabinose [mM]		arabinose_conc
+Sugars	Sucrose (g/L)|Saccharose [mM]		sucrose_conc
+Sugars	Maltose (g/L)|Maltosa [mM]		maltose_conc
+Sugars	Maltotriose (g/L)|Maltotriosa [mM]		maltotriose_conc
+Sugars	Trehalose (g/L)|Tréhalose [mM]		trehalose_conc
+Sugars	Cellobiose (g/L)|Celobiosa [mM]		cellobiose_conc
+Sugars	Xylitol (g/L)|Xylit [mM]		xylitol_conc
+Sugars	Sorbitol (g/L)|D-Sorbitol [mM]		sorbitol_conc
+Sugars	Mannitol (g/L)|D-Mannitol [mM]		mannitol_conc
+Sugars	Erythritol (g/L)|Erythrit [mM]		erythritol_conc
+Sugars	Arabitol (g/L)|D-Arabitol [mM]		arabitol_conc
+Sugars	Glucosamine (g/L)|D-Glucosamine [mM]		glucosamine_conc
+Organics	1-Butanol (g/L)|n-Butanol [mM]		butanol_conc
+Organics	Isobutanol (g/L)|Isobutyl alcohol [mM]		isobutanol_conc
+Organics	1-Propanol (g/L)|n-Propanol [mM]		propanol_conc
+Organics	Isopropanol (g/L)|2-Propanol [mM]		isopropanol_conc
+Organics	Acetone (g/L)|Propanone [mM]		acetone_conc
+Organics	Acetoin (g/L)|3-Hydroxy-2-butanone [mM]		acetoin_conc
+Organics	Acetaldehyde (g/L)|Ethanal [mM]		acetaldehyde_conc
+Organics	2,3-Butanediol (g/L)|Butane-2,3-diol [mM]		butanediol_23_conc
+Organics	1,3-Propanediol (g/L)|Propane-1,3-diol [mM]		propanediol_13_conc
+Organics	1,4-Butanediol (g/L)|Butane-1,4-diol [mM]		butanediol_14_conc
+Organics	3-Methyl-1-butanol (g/L)|Isoamyl alcohol [mM]		isoamyl_alcohol_conc
+Organics	Ethyl acetate (g/L)|Ethylacetat [mM]		ethyl_acetate_conc
+Organics	Furfural (g/L)|2-Furaldehyde [mM]		furfural_conc
+Organics	5-Hydroxymethylfurfural (g/L)|HMF [mM]		hmf_conc
+Organics	Urea (g/L)|Carbamide [mM]		urea_conc
+Organics	Cholesterol (g/L)|Cholesterin [mM]		cholesterol_conc
+Ions	Phosphate (g/L)|PO4 [mM]		phosphate_conc
+Ions	Sulfate (g/L)|Sulphate [mM]		sulfate_conc
+Ions	Nitrate (g/L)|NO3 [mM]		nitrate_conc
+Ions	Sodium (g/L)|Na+ [mM]		sodium_conc
+Ions	Potassium (g/L)|K+ [mM]		potassium_conc
+Ions	Calcium (g/L)|Ca++ [mM]		calcium_conc
+Ions	Magnesium (g/L)|Mg++ [mM]		magnesium_conc
+Ions	Chloride (g/L)|Cl- [mM]		chloride_conc
+Ions	Ferrous iron (g/L)|Fe2+ [mM]		ferrous_conc
+Ions	Ferric iron (g/L)|Fe3+ [mM]		ferric_conc
+Ions	Bicarbonate (g/L)|HCO3 [mM]		bicarbonate_conc
+Cedex	LDH (U/L)|LDH2D [U/L]		ldh_activity
+Identity	2-Butanol (g/L)		ask
+Short	Gly (g/L)|Gly [mM]|Asp (g/L)|Asp [mM]|Asn (mM)|Asp/Asn [g/L]|Glu [g/L]|Glu/Gln (mM)|Mal (g/L)|But (g/L)|Pro (g/L)		ask
+Basis	PO4-P (mg/L)|NO3-N [mg/L]|SO4-S (mg/L)|NH4-N [mg/L]|NH3-N (g/L)|PO₄-P (g/L)|NO₃-N (mg/L)		ask
+Basis	Phosphate as P (g/L)|Nitrate as N (mg/L)|Sulfate as S [g/L]|Phosphate-P (mg/L)|Urea nitrogen (mg/L)		ask
+Basis	Total P [mM]|Total N as nitrate		none
+Iron	Iron (mg/L)|Fe [mM]|FE2D		ask
+Salt	L-Lysine HCl (g/L)|Lysine hydrochloride (g/L)|L-Lysine dihydrochloride [g/L]|L-Lysine sulfate (g/L)|L-Lysin HCl [g/L]|Chlorhydrate de lysine (g/L)|Lisina HCl [g/L]|L-Arginine HCl [g/L]|L-Histidine HCl (g/L)|Sodium pyruvate (mg/L)|Sodium citrate (g/L)|Trisodium citrate (g/L)|Potassium phosphate [g/L]|MgSO4 (g/L)|Sodium chloride [g/L]|Calcium chloride [mg/L]|Potassium nitrate (g/L)|Sodium butyrate (g/L)|Sodium gluconate [g/L]		none
+Hydrate	Citric acid monohydrate (g/L)|Citric acid·H2O [g/L]|L-Asparagine monohydrate (g/L)|D-Glucose monohydrate [g/L]|Lactose monohydrate (g/L)|MgSO4·7H2O [g/L]|Maltose monohydrate [g/L]|Citric acid hydrate (g/L)		none
+Salt	L-Lysine (HCl) [g/L]|L-Lysine, hydrochloride|Citric acid (monohydrate) [g/L]|Asparagine (monohydrate) (g/L)		ask
+Identity	D-Lysine (g/L)|DL-Alanine (mM)|D-Serine [mM]|1,2-Propanediol (g/L)|2,3-Butanediol isomer ratio|1-Butanol output (g/L)|Lysine area [mAU]|Arginine peak height|LDH mass [g/L]|Potassium feed (g/L)|Citrate SD (mM)|Glutamate yield (g/g)|Isocitrate (mM)|Shikimate (mM)|Adipate [g/L]		none
+Dimension	Lysine [mV]|Citrate (%)|Xylitol (g/h)|Sodium (rpm)|GABA (RFU)|LDH (mg/L)|LDH (AU/mL)|LDH (mM)|Tyrosine (SD)|Xylose (g/L) [area]		ask
+Controller	R03 / Temperature [C]		temperature
+Controller	R03 / DO [%]		do
+Controller	R03 / pH		ph
+Controller	R03 / Feed Delivered [kg]		feed_delivered
+Cedex	ASPB	g/L	aspartate_conc
+Cedex	ASNLB	g/L	asparagine_conc
+Cedex	PYRB	mg/L	pyruvate_conc
+Cedex	LDH2D	U/L	ldh_activity
+Cedex	CA2B	mg/L	calcium_conc
+Cedex	MG2B	mg/L	magnesium_conc
+Cedex	KB	mmol/L	potassium_conc
+Cedex	NAB	mmol/L	sodium_conc
+Cedex	PHO2B	mg/L	phosphate_conc
+FLEX	Na+|Na⁺ (mM)	mM	sodium_conc
+FLEX	K+|K⁺ (mM)	mM	potassium_conc
+FLEX	Ca++|Ca²⁺ (mM)	mM	calcium_conc
+FLEX	HCO3	mM	bicarbonate_conc
+Language	L-Lysin [g/l]|Lisina (g/L)		lysine_conc
+Language	Zitronensäure [g/L]|Acide citrique (g/L)|Ácido cítrico, g/L		citrate_conc
+Language	Bernsteinsäure, g/L|Acide succinique (mM)|Succinato [g/L]		succinate_conc
+Language	Xilosa (g/L)		xylose_conc
+Language	Magnésium [mM]|Magnesio [mM]		magnesium_conc
+Cedex	GLYB	mg/L	glycerol_conc
+Cedex	GLU2B	mmol/L	glutamate_conc
+Cedex	GLN2B	mmol/L	glutamine_conc
+Language	Laktat (g/L)|Lactato [mM]		lactate_conc
+Language	Ammonium (mM)|Amonio [mM]		ammonia_conc
+Language	Harnstoff (g/L)|Urea [mM]		urea_conc
+Language	Phosphat [mM]|Fosfato (mM)		phosphate_conc
+Language	Dinatriumphosphat [g/L]|Fosfato de sodio [g/L]		none
+Short	Gln (mM)		glutamine_conc
+Short	Lac [mM]|Lac (g/L)		lactate_conc
+Ions	Ammonium ion (g/L)|Ammoniumion [mM]|Ion amonio (g/L)		ammonium_conc
+Organics	23-BDO (g/L)|23BDO [mM]		butanediol_23_conc
+Organics	13-PDO (g/L)|13PDO [mM]		propanediol_13_conc
+Organics	14-BDO (g/L)|14BDO [mM]		butanediol_14_conc
+Acids	cis-cis-Muconate (g/L)|cis-cis-Muconic acid [mM]		muconate_conc
+Identity	1 (g/L)|2 [g/L]|cis (g/L)		none

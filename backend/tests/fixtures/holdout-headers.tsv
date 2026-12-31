@@ -71,7 +71,7 @@ holdout	Glucose_R5 (rpm)		ask
 holdout	T5.PV		ask
 holdout	Xv_R1 (%)		ask
 holdout	R4 Temperature (kg)		ask
-holdout	R1_DOT.SP [%]		none
+holdout	R1_DOT.SP [%]		do_setpoint
 holdout	BR02_Temp.Out (°C)		none
 holdout	Temperatur (Bad) [°C]		none
 holdout	Température, enveloppe		none
@@ -96,5 +96,5 @@ holdout	Dead cell count_R4		none
 holdout	N5.Out [rpm]		none
 holdout	Speed (pump shaft) [rpm]		none
 holdout	Working volume (target) [L]		none
-holdout	Acid pump_R1 (mL/h)		none
+holdout	Acid pump_R1 (mL/h)		acid_pump_rate
 holdout	O2 valve opening [%]		none

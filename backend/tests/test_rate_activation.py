@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.db import rate_activation
@@ -36,6 +36,8 @@ REVIEWED_AT = datetime(2026, 10, 14, 9, 0, tzinfo=timezone.utc)
 def engine(guarded_database, request):
     engine = create_engine(guarded_database.migration_database_url)
     with Session(engine) as db:
+        # Exercise activation on a legacy catalogue that lacks the controller unit.
+        db.execute(delete(Unit).where(Unit.symbol == "1/h"))
         seed_metrics(db)
         absorbance = str(db.scalars(select(Unit.id).where(Unit.symbol == "AU")).one())
         targets = getattr(request, "param", None) or {

@@ -51,6 +51,12 @@ UNCURATABLE_UNIT_STATES = tuple(UNIT_NOTICE_REASONS)
 
 # Header-only spellings never override a catalogue entry or repair a rejected alias.
 _HEADER_ALIASES = {
+    "mPa.s": "cP",
+    "mPa·s": "cP",
+    "N.m": "N·m",
+    "N m": "N·m",
+    "h⁻¹": "1/h",
+    "h^-1": "1/h",
     "g/l": "g/L",
     "mg/l": "mg/L",
     "mg/dl": "mg/dL",

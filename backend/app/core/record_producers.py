@@ -17,6 +17,7 @@ HeaderResolution = tuple[
 
 REACTOR_TERMS = (
     "br",
+    "cstr",
     "r",
     "v",
     "f",

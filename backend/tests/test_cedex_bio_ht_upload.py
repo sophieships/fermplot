@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, MeasurementType
+from app.models.domain import DataSource
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import SAMPLE_CODE, analyte, document, timestamp
 from tests.unit_resolution_support import (
@@ -166,9 +166,6 @@ def test_a_v6_export_creates_untimed_samples_whose_results_keep_their_measuremen
 
 
 def test_results_stated_in_mg_l_mmol_l_and_u_l_take_their_canonical_values(ingest_env, client):
-    with SessionLocal() as db:
-        db.add(MeasurementType(code="ldh_activity", name="LDH activity"))
-        db.commit()
     adopt_default_units(
         {
             "glutamine_conc": "mM",
