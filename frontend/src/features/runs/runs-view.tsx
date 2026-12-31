@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RunsOnboarding } from '@/components/runs-onboarding';
 import { Button } from '@/components/ui/button';
 import { useCommandReplay } from '@/hooks/use-command-replay';
 import { useUnitSymbols } from '@/hooks/use-unit-symbols';
@@ -16,7 +17,6 @@ import {
 } from '@/lib/api/endpoints/runs';
 import type { RequiredChangeReason } from '@/lib/change-reason';
 import { countLabel } from '@/lib/count-label';
-import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
@@ -32,7 +32,6 @@ import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
 import { RunsNoMatches } from './components/runs-empty-state';
-import { RunsOnboarding } from './components/runs-onboarding';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
@@ -338,7 +337,7 @@ function RunsViewContent() {
     );
   };
 
-  const { isSwitching, principal, selectWorkspace } = useCurrentUser();
+  const { principal } = useCurrentUser();
   // Advisory only: a 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -501,8 +500,6 @@ function RunsViewContent() {
 
   const onboarding = hasLoaded && total === 0 && !hasActiveFilters && workspaceTotal === 0;
 
-  const demoWorkspace = switchableDemoWorkspace(principal);
-
   return (
     // `relative`: the selection bar is positioned against this column, not the viewport.
     <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col gap-4">
@@ -511,22 +508,7 @@ function RunsViewContent() {
         title="Runs"
         titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
         actions={
-          onboarding ? (
-            demoWorkspace ? (
-              <Button
-                variant="secondary"
-                disabled={isSwitching}
-                onClick={() => {
-                  void selectWorkspace(demoWorkspace.id).catch((error) => {
-                    logError(error);
-                    toast.error(`Could not open ${demoWorkspace.name}. Try again.`);
-                  });
-                }}
-              >
-                See a demo run
-              </Button>
-            ) : null
-          ) : (
+          !onboarding && (
             <Button variant="cta" asChild>
               <Link to="/upload">
                 <IconUpload aria-hidden="true" className="size-4" />
@@ -578,7 +560,9 @@ function RunsViewContent() {
       {firstLoad ? (
         <RunsSkeleton />
       ) : onboarding ? (
-        <RunsOnboarding />
+        <div className="min-h-0 overflow-y-auto">
+          <RunsOnboarding />
+        </div>
       ) : (
         <>
           <div className="shrink-0 space-y-3">

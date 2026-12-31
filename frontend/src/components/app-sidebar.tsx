@@ -68,12 +68,15 @@ function NavSecondaryItemButton({
   );
 }
 
-const reportItems: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
+const dailyItems: NavItem[] = [
+  { title: 'Dashboard', url: '/', icon: IconLayoutDashboard },
+  { title: 'Upload', url: '/upload', icon: IconUpload },
+  { title: 'Runs', url: '/runs', icon: IconRoute2 },
+  { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
+];
 
 const analyzeItems: NavItem[] = [
   { title: 'Experiments', url: '/experiments', icon: IconFlask },
-  { title: 'Runs', url: '/runs', icon: IconRoute2 },
-  { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
   { title: 'Analytics', url: '/analytics', icon: IconChartBar },
 ];
 const artifactItems: NavItem[] = [
@@ -81,8 +84,7 @@ const artifactItems: NavItem[] = [
   { title: 'Boards', url: '/boards', icon: IconLayoutBoard },
 ];
 
-const dataItems: NavItem[] = [
-  { title: 'Upload', url: '/upload', icon: IconUpload },
+const setupItems: NavItem[] = [
   { title: 'Data library', url: '/data-library', icon: IconDatabase },
   { title: 'Metrics', url: '/data-library/metrics', icon: IconRulerMeasure },
   { title: 'Source profiles', url: '/data-library/source-profiles', icon: IconFileSettings },
@@ -107,17 +109,23 @@ function navGroups(
   const groups: NavGroupSpec[] = [
     {
       key: 'primary',
-      items: [{ title: 'Dashboard', url: '/', icon: IconLayoutDashboard }],
+      items: dailyItems,
     },
     {
       key: 'analyze',
       label: 'Analyze',
-      items: [...analyzeItems, ...(artifactsEnabled ? artifactItems : [])],
+      items: [
+        ...analyzeItems,
+        ...(artifactsEnabled ? artifactItems : []),
+        ...(reportsEnabled
+          ? [{ title: 'Reports', url: '/reports' as const, icon: IconReport }]
+          : []),
+      ],
     },
     {
-      key: 'data',
-      label: 'Data',
-      items: [...dataItems, ...(reportsEnabled ? reportItems : [])],
+      key: 'setup',
+      label: 'Setup',
+      items: setupItems,
     },
   ];
 

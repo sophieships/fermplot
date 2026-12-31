@@ -92,14 +92,8 @@ export function MetricPanelBoundary({
   return (
     <ErrorBoundary
       onError={onErrorChange}
-      fallback={({ error, reset }) => (
-        <FailedPanel
-          metricName={metricName}
-          slotColor={slotColor}
-          unit={unit}
-          error={error}
-          reset={reset}
-        />
+      fallback={({ reset }) => (
+        <FailedPanel metricName={metricName} slotColor={slotColor} unit={unit} reset={reset} />
       )}
     >
       {children}
@@ -114,13 +108,11 @@ function FailedPanel({
   metricName,
   slotColor,
   unit,
-  error,
   reset,
 }: {
   metricName: string;
   slotColor: string;
   unit: string | null;
-  error: Error;
   reset: () => void;
 }) {
   const unitSymbol = formatUnitSymbol(unit);
@@ -146,7 +138,7 @@ function FailedPanel({
         <IconAlertTriangle aria-hidden="true" className="size-5 text-error" />
         {/* eslint-disable-next-line no-restricted-syntax -- a render error boundary for one chart panel, not a query. */}
         <p className="text-sm font-medium">{metricName} did not load</p>
-        <p className="text-xs text-muted-foreground" title={error.message}>
+        <p className="text-xs text-muted-foreground">
           The chart could not be drawn. Retry, or reload the page.
         </p>
         <Button variant="secondary" size="sm" className="mt-0.5" onClick={reset}>

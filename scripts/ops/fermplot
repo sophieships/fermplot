@@ -10,7 +10,7 @@ check_docker() {
     command -v docker >/dev/null || die "Install Docker Desktop or Docker Engine with the Compose plugin."
     local version arch memory
     version=$(docker version --format '{{.Server.Version}}') || die "Start Docker and check permission to use it."
-    [[ ${version%%.*} -ge 25 ]] || die "Upgrade Docker Engine to 25 or newer."
+    [[ ${version%%.*} -ge 28 ]] || die "Upgrade Docker Engine to 28 or newer to keep localhost private."
     version=$(docker compose version --short) || die "Install the Docker Compose plugin."
     version=${version#v}
     [[ $version =~ ^([0-9]+)\.([0-9]+) ]] || die "Cannot read the Docker Compose version."
@@ -30,13 +30,14 @@ check_space() {
     available=$(df -Pk . | awk 'END {print $4}')
     (( available >= 8388608 )) || die "Free at least 8 GiB on the installation disk."
     available=$(docker run --rm -p "127.0.0.1:$port:80" postgres:16-alpine df -Pk / | awk 'END {print $4}') ||
-        die "Check Docker's error above. If port $port is busy, choose another with bash fermplot install PORT."
+        die "If port $port is busy, retry with bash fermplot install PORT."
     (( available >= 8388608 )) || die "Free at least 8 GiB on Docker's disk."
 }
 
 # Compose gives exported settings precedence even over an explicit --env-file.
 compose() (
     cd "$project"
+    if [[ -f tls/compose.yml ]]; then set -- -f tls/compose.yml "$@"; fi
     /usr/bin/env -i PATH="$PATH" HOME="$HOME" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" \
         DOCKER_HOST="${DOCKER_HOST:-}" DOCKER_CONTEXT="${DOCKER_CONTEXT:-}" \
         docker compose -p "$project" --env-file settings -f docker-compose.base.yml \
@@ -57,6 +58,10 @@ prepare() {
             "$active/settings" > "$project/settings"
     else
         credentials "$revision"
+    fi
+    if [[ -n $active && -d $active/tls ]]; then
+        cp -R "$active/tls" "$project/"
+        sharing
     fi
     echo "$revision" > "$project/revision"
     compose pull --quiet backend frontend
@@ -113,8 +118,7 @@ services:
 EOF
 }
 
-# Reserve half of a private /24 for each side of an upgrade so the original
-# networks remain available for rollback until the new installation is live.
+# Split the /24 between the original and candidate networks.
 check_networks() {
     local subnet=${FERMPLOT_SUBNET:-} base=0 name offset=0 range
     if [[ -n $active ]]; then
@@ -137,11 +141,78 @@ check_networks() {
         fi
         docker network create --label "com.docker.compose.project=$project" ${args[@]+"${args[@]}"} \
             "$project-probe-$offset" >/dev/null ||
-            die "Docker needs three free networks. Ask your administrator to free unused networks or choose an unused FERMPLOT_SUBNET for install or restore."
+            die "Docker needs three networks. Free unused networks or set FERMPLOT_SUBNET."
         probes+=("$project-probe-$offset")
         offset=$((offset + 32))
     done
     docker network rm "${probes[@]}" >/dev/null
+}
+
+certificate() {
+    local name san=DNS dir=$project/new
+    name=$(printf %s "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [[ $name =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]] ||
+        die "Give a host name or IPv4 address without a scheme or port."
+    if [[ $name =~ ^[0-9.]+$ ]]; then san=IP; fi
+    mkdir -p "$dir"
+    openssl req -sha256 -newkey rsa:2048 -nodes -x509 -days 365 -keyout "$dir/key" -out "$dir/cert" -config /dev/stdin <<EOF
+[req]
+prompt=no
+distinguished_name=dn
+x509_extensions=server
+[dn]
+CN=fermPlot
+[server]
+basicConstraints=critical,CA:false
+extendedKeyUsage=serverAuth
+subjectAltName=$san:$name
+EOF
+    echo "$name" > "$dir/host"
+}
+
+sharing() {
+    local name bind=0.0.0.0
+    name=$(cat "$project/tls/host")
+    if [[ $name =~ ^[0-9.]+$ ]]; then bind=$name; fi
+    # A missing LAN address must never prevent the loopback listener from starting.
+    sed '/set_real_ip_from/d; s/proxy_add_x_forwarded_for/remote_addr/g;
+        s|listen 80;|listen 8443 ssl; ssl_certificate /tls/cert; ssl_certificate_key /tls/key;|' \
+        "$project/docker/nginx/nginx.conf.template" > "$project/tls/nginx.conf"
+    cat > "$project/tls/compose.yml" <<EOF
+services:
+  backend:
+    environment:
+      PUBLIC_APP_URL: https://$name:8443
+      ALLOWED_ORIGINS: http://localhost:$port,https://$name:8443
+  tls:
+    image: nginx:alpine
+    restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    ports: ["$bind:8443:8443"]
+    networks: [fermplot_network, frontend_network]
+    volumes:
+      - ./tls:/tls:ro
+      - ./docker/nginx/maintenance.html:/var/www/fermplot/maintenance.html:ro
+    command: [nginx, -c, /tls/nginx.conf, -g, "daemon off;"]
+EOF
+}
+
+start_tls() {
+    local host address=127.0.0.1
+    host=$(cat "$project/tls/host")
+    if ! openssl x509 -in "$project/tls/cert" -noout -checkend 0 >/dev/null; then
+        echo "The certificate has expired. Run share again." >&2
+        return 1
+    fi
+    compose up -d --no-deps --wait tls || return 1
+    if [[ -d $project/previous ]]; then
+        if [[ $host =~ ^[0-9.]+$ ]]; then address=$host; fi
+        curl --retry 3 --retry-connrefused --noproxy '*' --max-time 10 -fsS --cacert "$project/tls/cert" \
+            --resolve "$host:8443:$address" "https://$host:8443/" -o /dev/null || return 1
+    fi
+    echo "Open https://$host:8443"
+    echo "Local certificate. Only accept a matching fingerprint:"
+    openssl x509 -in "$project/tls/cert" -noout -sha256 -fingerprint
 }
 
 latest_revision() {
@@ -151,10 +222,10 @@ latest_revision() {
 }
 
 start() {
-    compose up -d --no-build --wait --wait-timeout 240
-    local url="http://127.0.0.1:$port" code
-    curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -fsS "$url/" -o /dev/null
-    code=$(curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -sS -o /dev/null -w '%{http_code}' "$url/api/runs")
+    compose up -d --no-build --wait --wait-timeout 240 nginx worker
+    local url="http://127.0.0.1:$port" code probe=(curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -sS -o /dev/null)
+    "${probe[@]}" -f "$url/"
+    code=$("${probe[@]}" -w '%{http_code}' "$url/api/runs")
     [[ $code == 401 ]] || die "API health check expected a sign-in challenge (401), received $code."
     compose exec -T worker true
     if [[ -f $project/retire ]]; then
@@ -162,12 +233,16 @@ start() {
         old=$(cat "$project/retire")
         [[ $old =~ ^lab-[0-9a-f]{16}$ && $old != "$project" ]] || die "Invalid prior installation."
         project=$old remove_containers
-        rm "$project/retire"
+        rm -rf "$old/tls" "$project/retire"
         echo "Upgrade complete. Previous Docker volumes belong to $old."
     fi
-    touch "$project/installed"
-    rm -f resume
     echo "Open $(sed -n 's/^PUBLIC_APP_URL=//p' "$project/settings")"
+    if [[ -d $project/tls ]] && ! start_tls; then
+        echo "Sharing unavailable. Check the address and port 8443." >&2
+        [[ ! -d $project/previous ]] || exit 1
+    fi
+    touch "$project/installed"
+    rm -rf "$project/previous" resume
 }
 
 database() { compose exec -T db "$@" -U fermplot -d fermplot; }
@@ -175,10 +250,11 @@ files() { compose run --rm -T --no-deps --entrypoint tar backend -C /app "$@"; }
 
 checksums() (
     cd "$1"
+    set -- database.dump files.tar revision network
     if command -v sha256sum >/dev/null; then
-        sha256sum database.dump files.tar revision network
+        sha256sum "$@"
     else
-        shasum -a 256 database.dump files.tar revision network
+        shasum -a 256 "$@"
     fi
 )
 
@@ -186,7 +262,7 @@ check_capacity() {
     local size required available
     size=$({ compose exec -T db du -sk /var/lib/postgresql/data &&
         compose exec -T backend du -sk /app/storage /app/data; } | awk '{sum+=$1} END {printf "%.0f",sum}')
-    # The host and Docker may share a disk. Allow for the dump, restored copy and WAL.
+    # The dump, copy and WAL can share a disk.
     required=$((size * $1 + 1048576))
     available=$(df -Pk . | awk 'END {print $4}')
     (( size > 0 && available >= required )) || die "Free at least $required KiB on the installation disk before maintenance."
@@ -244,8 +320,7 @@ candidate() {
 }
 
 activate() {
-    # A migration can outlast the API startup deadline. No port is published until
-    # current points at the only copy that can receive writes, even after a reboot.
+    # Migrate outside the API timeout. Select the checked copy before publishing ports.
     compose up -d --wait --wait-timeout 90 db
     compose run --rm -T --no-deps --entrypoint python backend -m alembic upgrade head
     compose up -d --no-build --wait --wait-timeout 240 backend worker frontend
@@ -304,8 +379,15 @@ recover() {
         fi
         docker volume inspect "${project}_fermplot_"{pgdata,data,storage} >/dev/null ||
             die "Missing data volumes. Check your Docker context or restore a backup into a new directory."
+        if [[ -d $project/previous ]]; then
+            if [[ -f $project/tls/compose.yml ]]; then compose rm -sf tls; fi
+            rm -rf "$project/tls"
+            if [[ -f $project/previous/host ]]; then mv "$project/previous" "$project/tls"
+            else rmdir "$project/previous"; fi
+        fi
         if [[ -f resume ]]; then
             echo "Restarting the active installation." >&2
+            compose stop nginx
             start
         fi
     fi
@@ -391,6 +473,7 @@ case ${1:-} in
             if [[ $1 == restore ]]; then
                 candidate "$(cat "$snapshot/revision")"
                 restore
+                echo "Restored for local use. Run bash fermplot share HOST to enable HTTPS."
             else
                 candidate ""
                 release_generation=$(generation)
@@ -402,6 +485,26 @@ case ${1:-} in
             start
         fi
         if [[ $1 == install ]]; then echo "Create the first administrator with: bash fermplot admin"; fi
+        ;;
+    share)
+        [[ $# == 2 ]] || die "Use bash fermplot share HOST or share off."
+        if [[ $2 != off ]]; then
+            command -v openssl >/dev/null || die "Install OpenSSL to create a local certificate."
+            certificate "$2"
+        fi
+        touch resume
+        if [[ -d $project/tls ]]; then
+            compose rm -sf tls
+            mv "$project/tls" "$project/previous"
+        else
+            mkdir "$project/previous"
+        fi
+        if [[ $2 != off ]]; then
+            mv "$project/new" "$project/tls"
+            sharing
+        fi
+        compose stop nginx
+        start
         ;;
     admin) compose exec backend /app/drop-owner-credentials.sh python -m app.db.bootstrap_admin ;;
     backup)
@@ -433,5 +536,5 @@ case ${1:-} in
         remove_containers
         echo "Kept Docker volumes for $project and settings in $PWD. Run bash fermplot install to restart."
         ;;
-    *) die "Use bash fermplot install [PORT], admin, backup, restore BACKUP_DIRECTORY [PORT], upgrade or uninstall." ;;
+    *) die "Use bash fermplot install [PORT], admin, share HOST|off, backup, restore BACKUP_DIRECTORY [PORT], upgrade or uninstall." ;;
 esac
