@@ -36,6 +36,8 @@ default still matches. Review never rewrites older observations or repairs their
 
 ## Scalar methods
 
+[Run quantities](contracts/run-quantities.md) and experiment responses use the same evaluators.
+
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
 from one acquisition per run over a closed time window (`all`, finite interval, phase,
 `event_span`, or event instant). Observations are never implicitly pooled across sources or

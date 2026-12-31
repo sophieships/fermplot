@@ -223,7 +223,7 @@ BIOPROCESS_METRICS: list[SeedMetric] = [
         "description": "Concentration of viable cells per mL",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
-        "alternative_names": ["VCD", "VCD (cells/mL)"],
+        "alternative_names": ["VCD", "Viable Cells", "Live Cell Count", "VCD (cells/mL)"],
         "valid_range_min": 0,
         "analysis_role": "biomass",
         "quantity_kind": "concentration",

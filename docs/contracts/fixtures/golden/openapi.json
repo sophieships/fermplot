@@ -5175,6 +5175,43 @@
         "title": "BalancePreviewRequest",
         "type": "object"
       },
+      "BalanceReading": {
+        "additionalProperties": false,
+        "properties": {
+          "acquisition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "resolver_exclusions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Resolver Exclusions",
+            "type": "object"
+          },
+          "window": {
+            "$ref": "#/components/schemas/RetainedWindow"
+          }
+        },
+        "required": [
+          "metric",
+          "acquisition",
+          "window",
+          "resolver_exclusions"
+        ],
+        "title": "BalanceReading",
+        "type": "object"
+      },
       "BalanceRepeatDisagreement": {
         "additionalProperties": false,
         "description": "A repeat spread that triggered an advisory or withheld the result.",
@@ -5756,6 +5793,59 @@
           "resolver_implementation_digest"
         ],
         "title": "BalanceSnapshotContext",
+        "type": "object"
+      },
+      "BalanceValue": {
+        "additionalProperties": false,
+        "properties": {
+          "convention_version": {
+            "title": "Convention Version",
+            "type": "integer"
+          },
+          "doubling_time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doubling Time Hours"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BalanceReading"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/RetainedBalanceResult"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Output"
+          }
+        },
+        "required": [
+          "convention_version",
+          "spec",
+          "inputs",
+          "result",
+          "interval",
+          "doubling_time_hours"
+        ],
+        "title": "BalanceValue",
         "type": "object"
       },
       "BatchFileRead": {
@@ -11068,7 +11158,15 @@
             ]
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Input"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Input"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Input"
+              }
+            ],
+            "title": "Spec"
           }
         },
         "required": [
@@ -12227,7 +12325,15 @@
             ]
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Input"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Input"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Input"
+              }
+            ],
+            "title": "Spec"
           }
         },
         "required": [
@@ -31314,6 +31420,17 @@
           "harvest_titer": {
             "$ref": "#/components/schemas/HarvestTiterTemplate"
           },
+          "inoculation_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inoculation Hours"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/QuantitySeries"
@@ -31323,6 +31440,7 @@
           }
         },
         "required": [
+          "inoculation_hours",
           "harvest_titer",
           "data_revision",
           "series"
@@ -31344,7 +31462,15 @@
             "type": "string"
           },
           "value": {
-            "$ref": "#/components/schemas/QuantityValue"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuantityValue"
+              },
+              {
+                "$ref": "#/components/schemas/BalanceValue"
+              }
+            ],
+            "title": "Value"
           }
         },
         "required": [
@@ -31380,21 +31506,37 @@
           },
           "stale_reasons": {
             "items": {
-              "enum": [
-                "spec_changed",
-                "method_changed",
-                "resolver_changed",
-                "run_changed",
-                "catalogue_changed",
-                "plan_changed"
-              ],
-              "type": "string"
+              "anyOf": [
+                {
+                  "enum": [
+                    "spec_changed",
+                    "method_changed",
+                    "resolver_changed",
+                    "run_changed",
+                    "catalogue_changed",
+                    "plan_changed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "convention_changed",
+                  "type": "string"
+                }
+              ]
             },
             "title": "Stale Reasons",
             "type": "array"
           },
           "value": {
-            "$ref": "#/components/schemas/QuantityValue"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuantityValue"
+              },
+              {
+                "$ref": "#/components/schemas/BalanceValue"
+              }
+            ],
+            "title": "Value"
           }
         },
         "required": [
@@ -31456,7 +31598,15 @@
             ]
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Output"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Output"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Output"
+              }
+            ],
+            "title": "Spec"
           },
           "state": {
             "enum": [
@@ -103655,7 +103805,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ScientificSpecV1-Input"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScientificSpecV1-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScientificSpecV2-Input"
+                  }
+                ],
+                "title": "Spec"
               }
             }
           },

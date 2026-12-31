@@ -51,7 +51,8 @@ export const FRESHNESS_LABELS: Record<Freshness, string> = {
   unavailable: 'Unavailable',
 };
 
-export const FRESHNESS_REASON_LABELS: Record<FreshnessReason, string> = {
+export const FRESHNESS_REASON_LABELS: Record<FreshnessReason | 'convention_changed', string> = {
+  convention_changed: 'the analysis convention changed',
   spec_changed: 'the definition changed',
   method_changed: 'the method implementation changed',
   resolver_changed: 'the input resolver changed',
@@ -232,7 +233,9 @@ export type CellDisplay = {
 
 export const SAMPLE_EXCLUSION = 'Analytical samples excluded because draw records are incomplete';
 
-function excludesAnalyticalSamples(result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>) {
+export function excludesAnalyticalSamples(
+  result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>
+) {
   return (
     result.method !== 'viable_cell_integrals:v1' && result.withdrawal_source === 'not_supplied'
   );
