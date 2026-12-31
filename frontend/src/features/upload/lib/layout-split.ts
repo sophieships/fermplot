@@ -1,6 +1,6 @@
+import { importText } from '@/lib/import-message';
 import type { SourceFileSplitBody, SplitRowBody } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
-import { REJECTION_MESSAGES } from './upload-destination';
 
 export const SPLIT_OPERATION = 'source_files.split';
 export const SPLIT_DUPLICATE_MESSAGE = 'This file matches an ingested source';
@@ -30,17 +30,6 @@ export interface SplitRow {
   place: SplitPlace;
 }
 
-export const SPLIT_ROW_MESSAGES: Readonly<Record<string, string>> = {
-  ...REJECTION_MESSAGES,
-  series_not_in_file: 'This series is not in the file.',
-  series_repeated: 'Another row reads this series.',
-  run_repeated: 'Another row reads into this run.',
-  unit_repeated: 'Another row reads into this planned unit.',
-  run_name_repeated: 'Another row names this new run.',
-  run_name_taken: 'A run already has this name.',
-  run_name_invalid: 'Name the new run.',
-};
-
 function isRecord(value: unknown): value is LayoutFields {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -64,7 +53,7 @@ function placeKey(place: SplitPlace, runsShared: boolean): string | null {
 }
 
 function ownProblem(place: SplitPlace): string | null {
-  if (place.kind === 'new' && place.name.trim() === '') return SPLIT_ROW_MESSAGES.run_name_invalid;
+  if (place.kind === 'new' && place.name.trim() === '') return importText('run_name_invalid');
   if (place.kind === 'run' && place.run === null) return 'Choose a run.';
   if (place.kind === 'unit' && place.unit === null) return 'Choose a planned unit.';
   return null;
@@ -72,9 +61,9 @@ function ownProblem(place: SplitPlace): string | null {
 
 const REPEATED: Readonly<Record<SplitPlace['kind'], string>> = {
   none: '',
-  new: SPLIT_ROW_MESSAGES.run_name_repeated,
-  run: SPLIT_ROW_MESSAGES.run_repeated,
-  unit: SPLIT_ROW_MESSAGES.unit_repeated,
+  new: importText('run_name_repeated'),
+  run: importText('run_repeated'),
+  unit: importText('unit_repeated'),
 };
 
 const STUDY_CHANGED = 'This study changed between choices. Choose its units again.';

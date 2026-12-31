@@ -1,0 +1,540 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+unset CDPATH
+
+die() { echo "fermPlot: $*" >&2; exit 1; }
+random_hex() { od -v -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+check_docker() {
+    command -v docker >/dev/null || die "Install Docker Desktop or Docker Engine with the Compose plugin."
+    local version arch memory
+    version=$(docker version --format '{{.Server.Version}}') || die "Start Docker and check permission to use it."
+    [[ ${version%%.*} -ge 28 ]] || die "Upgrade Docker Engine to 28 or newer to keep localhost private."
+    version=$(docker compose version --short) || die "Install the Docker Compose plugin."
+    version=${version#v}
+    [[ $version =~ ^([0-9]+)\.([0-9]+) ]] || die "Cannot read the Docker Compose version."
+    (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 25) )) ||
+        die "Upgrade Docker Compose to 2.25 or newer."
+    arch=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+    case $arch in
+        linux/amd64|linux/arm64) ;;
+        *) die "Docker reports $arch. Use Linux containers on an amd64 or arm64 machine." ;;
+    esac
+    memory=$(docker info --format '{{.MemTotal}}')
+    (( memory >= 3750000000 )) || die "Allocate at least 4 GB of memory to Docker."
+}
+
+check_space() {
+    local available
+    available=$(df -Pk . | awk 'END {print $4}')
+    (( available >= 8388608 )) || die "Free at least 8 GiB on the installation disk."
+    available=$(docker run --rm -p "127.0.0.1:$port:80" postgres:16-alpine df -Pk / | awk 'END {print $4}') ||
+        die "If port $port is busy, retry with bash fermplot install PORT."
+    (( available >= 8388608 )) || die "Free at least 8 GiB on Docker's disk."
+}
+
+# Compose gives exported settings precedence even over an explicit --env-file.
+compose() (
+    cd "$project"
+    if [[ -f tls/compose.yml ]]; then set -- -f tls/compose.yml "$@"; fi
+    /usr/bin/env -i PATH="$PATH" HOME="$HOME" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" \
+        DOCKER_HOST="${DOCKER_HOST:-}" DOCKER_CONTEXT="${DOCKER_CONTEXT:-}" \
+        docker compose -p "$project" --env-file settings -f docker-compose.base.yml \
+        -f docker-compose.prod.yml -f lab.yml "$@"
+)
+
+prepare() {
+    local revision=$1 file
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || die "Missing or invalid image revision."
+    mkdir -p "$project/docker/nginx"
+    for file in docker-compose.base.yml docker-compose.prod.yml docker/nginx/{entrypoint.sh,nginx.conf.template,maintenance.html}; do
+        curl -fsSL --retry 2 "https://raw.githubusercontent.com/sophieships/fermplot/$revision/$file" -o "$project/$file"
+    done
+    chmod 755 "$project/docker/nginx/entrypoint.sh"
+    chmod 644 "$project/docker/nginx/"{nginx.conf.template,maintenance.html}
+    if [[ -n $active ]]; then
+        sed -e "s/^IMAGE_TAG=.*/IMAGE_TAG=sha-${revision:0:9}/" -e "s/^CONTAINER_PREFIX=.*/CONTAINER_PREFIX=$project/" \
+            "$active/settings" > "$project/settings"
+    else
+        credentials "$revision"
+    fi
+    if [[ -n $active && -d $active/tls ]]; then
+        cp -R "$active/tls" "$project/"
+        sharing
+    fi
+    echo "$revision" > "$project/revision"
+    compose pull --quiet backend frontend
+    compose run --rm -T --no-deps --user root --entrypoint sh backend \
+        -ec 'mkdir -p /app/storage/uploads; chown appuser:appgroup /app/data /app/storage /app/storage/uploads'
+}
+
+credentials() {
+    local revision=$1 owner runtime jwt
+    owner=$(random_hex 32)
+    runtime=$(random_hex 32)
+    jwt=$(random_hex 48)
+    cat > "$project/settings" <<EOF
+IMAGE_TAG=sha-${revision:0:9}
+CONTAINER_PREFIX=$project
+FERMPLOT_ENV_FILE=./settings
+NGINX_HOST_PORT=$port
+PUBLIC_APP_URL=http://localhost:$port
+ALLOWED_ORIGINS=\${PUBLIC_APP_URL}
+POSTGRES_DB=fermplot
+POSTGRES_USER=fermplot
+POSTGRES_PASSWORD=$owner
+MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:$owner@db:5432/fermplot
+DATABASE_URL=postgresql+psycopg://fermplot_app:$runtime@db:5432/fermplot
+JWT_SECRET=$jwt
+EMAIL_BACKEND=disabled
+EOF
+}
+
+override() {
+    cat > "$project/lab.yml" <<'EOF'
+services:
+  db:
+    volumes: !override
+      - fermplot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fermplot", "-d", "fermplot"]
+      interval: 3s
+  backend:
+    build: !reset null
+    volumes: !override
+      - fermplot_data:/app/data
+      - fermplot_storage:/app/storage
+    healthcheck:
+      start_interval: 3s
+  worker:
+    build: !reset null
+    volumes: !override
+      - fermplot_storage:/app/storage
+  frontend:
+    build: !reset null
+    healthcheck:
+      start_interval: 3s
+EOF
+}
+
+# Split the /24 between the original and candidate networks.
+check_networks() {
+    local subnet=${FERMPLOT_SUBNET:-} base=0 name offset=0 range
+    if [[ -n $active ]]; then
+        read -r subnet base < "$active/network"
+        if [[ $base == 0 ]]; then base=128; else base=0; fi
+    elif [[ -n ${snapshot:-} && -z $subnet ]]; then
+        read -r subnet base < "$snapshot/network"
+    fi
+    if [[ $subnet != auto && -n $subnet && ! $subnet =~ ^(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.0/24$ ]]; then
+        die "Choose a private /24 network, for example FERMPLOT_SUBNET=10.90.5.0/24."
+    fi
+    echo "${subnet:-auto} $base" > "$project/network"
+    local args=() probes=()
+    for name in fermplot_network worker_network frontend_network; do
+        if [[ -n $subnet && $subnet != auto ]]; then
+            range="${subnet%.0/24}.$((base + offset))/27"
+            args=(--subnet "$range")
+            if (( offset == 0 )); then echo 'networks:' >> "$project/lab.yml"; fi
+            echo "  $name: {ipam: {config: [{subnet: $range}]}}" >> "$project/lab.yml"
+        fi
+        docker network create --label "com.docker.compose.project=$project" ${args[@]+"${args[@]}"} \
+            "$project-probe-$offset" >/dev/null ||
+            die "Docker needs three networks. Free unused networks or set FERMPLOT_SUBNET."
+        probes+=("$project-probe-$offset")
+        offset=$((offset + 32))
+    done
+    docker network rm "${probes[@]}" >/dev/null
+}
+
+certificate() {
+    local name san=DNS dir=$project/new
+    name=$(printf %s "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [[ $name =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]] ||
+        die "Give a host name or IPv4 address without a scheme or port."
+    if [[ $name =~ ^[0-9.]+$ ]]; then san=IP; fi
+    mkdir -p "$dir"
+    openssl req -sha256 -newkey rsa:2048 -nodes -x509 -days 365 -keyout "$dir/key" -out "$dir/cert" -config /dev/stdin <<EOF
+[req]
+prompt=no
+distinguished_name=dn
+x509_extensions=server
+[dn]
+CN=fermPlot
+[server]
+basicConstraints=critical,CA:false
+extendedKeyUsage=serverAuth
+subjectAltName=$san:$name
+EOF
+    echo "$name" > "$dir/host"
+}
+
+sharing() {
+    local name bind=0.0.0.0
+    name=$(cat "$project/tls/host")
+    if [[ $name =~ ^[0-9.]+$ ]]; then bind=$name; fi
+    # A missing LAN address must never prevent the loopback listener from starting.
+    sed '/set_real_ip_from/d; s/proxy_add_x_forwarded_for/remote_addr/g;
+        s|listen 80;|listen 8443 ssl; ssl_certificate /tls/cert; ssl_certificate_key /tls/key;|' \
+        "$project/docker/nginx/nginx.conf.template" > "$project/tls/nginx.conf"
+    cat > "$project/tls/compose.yml" <<EOF
+services:
+  backend:
+    environment:
+      PUBLIC_APP_URL: https://$name:8443
+      ALLOWED_ORIGINS: http://localhost:$port,https://$name:8443
+  tls:
+    image: nginx:alpine
+    restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+    ports: ["$bind:8443:8443"]
+    networks: [fermplot_network, frontend_network]
+    volumes:
+      - ./tls:/tls:ro
+      - ./docker/nginx/maintenance.html:/var/www/fermplot/maintenance.html:ro
+    command: [nginx, -c, /tls/nginx.conf, -g, "daemon off;"]
+EOF
+}
+
+start_tls() {
+    local host address=127.0.0.1
+    host=$(cat "$project/tls/host")
+    if ! openssl x509 -in "$project/tls/cert" -noout -checkend 0 >/dev/null; then
+        echo "The certificate has expired. Run share again." >&2
+        return 1
+    fi
+    compose up -d --no-deps --wait tls || return 1
+    if [[ -d $project/previous ]]; then
+        if [[ $host =~ ^[0-9.]+$ ]]; then address=$host; fi
+        curl --retry 3 --retry-connrefused --noproxy '*' --max-time 10 -fsS --cacert "$project/tls/cert" \
+            --resolve "$host:8443:$address" "https://$host:8443/" -o /dev/null || return 1
+    fi
+    echo "Open https://$host:8443"
+    echo "Local certificate. Only accept a matching fingerprint:"
+    openssl x509 -in "$project/tls/cert" -noout -sha256 -fingerprint
+}
+
+latest_revision() {
+    local image=ghcr.io/sophieships/fermplot/backend:latest
+    docker pull -q "$image" >&2 || die "Cannot check for a new release. Check your network and retry."
+    docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+}
+
+start() {
+    compose up -d --no-build --wait --wait-timeout 240 nginx worker
+    local url="http://127.0.0.1:$port" code probe=(curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -sS -o /dev/null)
+    "${probe[@]}" -f "$url/"
+    code=$("${probe[@]}" -w '%{http_code}' "$url/api/runs")
+    [[ $code == 401 ]] || die "API health check expected a sign-in challenge (401), received $code."
+    compose exec -T worker true
+    if [[ -f $project/retire ]]; then
+        local old
+        old=$(cat "$project/retire")
+        [[ $old =~ ^lab-[0-9a-f]{16}$ && $old != "$project" ]] || die "Invalid prior installation."
+        project=$old remove_containers
+        rm -rf "$old/tls" "$project/retire"
+        echo "Upgrade complete. Previous Docker volumes belong to $old."
+    fi
+    echo "Open $(sed -n 's/^PUBLIC_APP_URL=//p' "$project/settings")"
+    if [[ -d $project/tls ]] && ! start_tls; then
+        echo "Sharing unavailable. Check the address and port 8443." >&2
+        [[ ! -d $project/previous ]] || exit 1
+    fi
+    touch "$project/installed"
+    rm -rf "$project/previous" resume
+}
+
+database() { compose exec -T db "$@" -U fermplot -d fermplot; }
+files() { compose run --rm -T --no-deps --entrypoint tar backend -C /app "$@"; }
+
+checksums() (
+    cd "$1"
+    set -- database.dump files.tar revision network
+    if command -v sha256sum >/dev/null; then
+        sha256sum "$@"
+    else
+        shasum -a 256 "$@"
+    fi
+)
+
+check_capacity() {
+    local size required available
+    size=$({ compose exec -T db du -sk /var/lib/postgresql/data &&
+        compose exec -T backend du -sk /app/storage /app/data; } | awk '{sum+=$1} END {printf "%.0f",sum}')
+    # The dump, copy and WAL can share a disk.
+    required=$((size * $1 + 1048576))
+    available=$(df -Pk . | awk 'END {print $4}')
+    (( size > 0 && available >= required )) || die "Free at least $required KiB on the installation disk before maintenance."
+    if (( $1 > 1 )); then
+        available=$(compose exec -T db df -Pk /var/lib/postgresql/data | awk 'END {print $4}')
+        (( available >= required )) || die "Free at least $required KiB on Docker's disk before upgrading."
+    fi
+}
+
+backup() {
+    local staging=backups/.partial
+    mkdir -p backups
+    mkdir "$staging"
+    touch resume
+    compose stop nginx worker backend
+    database pg_dump -Fc > "$staging/database.dump"
+    compose exec -T db pg_restore --list < "$staging/database.dump" > /dev/null
+    files -cf - data storage > "$staging/files.tar"
+    tar -tf "$staging/files.tar" > /dev/null
+    cp "$project/revision" "$project/network" "$staging/"
+    checksums "$staging" > "$staging/SHA256"
+    snapshot="backups/$(date -u +%Y%m%dT%H%M%SZ)-$(random_hex 4)"
+    mv "$staging" "$snapshot"
+    echo "Backup: $PWD/$snapshot"
+}
+
+verify_backup() {
+    checksums "$snapshot" | cmp - "$snapshot/SHA256" || die "Backup is incomplete or damaged. Choose a verified copy."
+}
+
+restore() {
+    compose up -d --wait --wait-timeout 90 db
+    database psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE fermplot_app LOGIN'
+    database pg_restore --exit-on-error < "$snapshot/database.dump"
+    files -xf - < "$snapshot/files.tar"
+}
+
+generation() {
+    local value
+    value=$(compose run --rm -T --no-deps --entrypoint python backend -m app.core.data_generation)
+    [[ $value =~ ^[0-9]+$ ]] || die "The image did not report a data generation."
+    echo "$value"
+}
+
+candidate() {
+    project=lab-$(random_hex 8)
+    mkdir "$project"
+    echo "$project" > candidate.new
+    mv candidate.new candidate
+    override
+    check_networks
+    local revision=$1
+    if [[ -z $revision ]]; then revision=$(latest_revision); fi
+    prepare "$revision"
+}
+
+activate() {
+    # Migrate outside the API timeout. Select the checked copy before publishing ports.
+    compose up -d --wait --wait-timeout 90 db
+    compose run --rm -T --no-deps --entrypoint python backend -m alembic upgrade head
+    compose up -d --no-build --wait --wait-timeout 240 backend worker frontend
+    compose exec -T backend python -c '
+import http.client
+conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=10)
+conn.request("GET", "/api/runs")
+code = conn.getresponse().status
+if code != 401:
+    raise SystemExit(f"API health check expected a sign-in challenge (401), received {code}.")'
+    compose exec -T worker true
+    if [[ -n $active ]]; then echo "$active" > "$project/retire"; fi
+    touch resume
+    mv candidate current
+    start
+}
+
+remove_containers() {
+    compose rm -sf
+    docker network rm --force "${project}_"{frontend,worker,fermplot}_network
+}
+
+discard_candidate() {
+    local id containers networks volumes label item
+    id=$(cat candidate)
+    [[ $id =~ ^lab-[0-9a-f]{16}$ && $id != "$active" ]] || die "Invalid candidate identifier."
+    label="label=com.docker.compose.project=$id"
+    containers=$(docker ps -aq --filter "$label")
+    networks=$(docker network ls -q --filter "$label")
+    volumes=$(docker volume ls -q --filter "$label")
+    for item in $containers; do docker rm -f "$item"; done
+    for item in $networks; do docker network rm "$item"; done
+    for item in $volumes; do docker volume rm "$item"; done
+    rm -rf "$id"
+    rm candidate
+}
+
+recover() {
+    rm -rf backups/.partial
+    active=""
+    if [[ -f current ]]; then
+        active=$(cat current)
+        [[ $active =~ ^lab-[0-9a-f]{16}$ ]] || die "Invalid installation identifier."
+    fi
+    if [[ -f candidate ]]; then discard_candidate; fi
+    project=$active
+    if [[ -n $active ]]; then
+        port=$(sed -n 's/^NGINX_HOST_PORT=//p' "$project/settings")
+        if [[ ! -f $project/installed && $action == install && -n $retry_port && $port != "$retry_port" ]]; then
+            validate_port "$retry_port"
+            sed -e "s/^NGINX_HOST_PORT=.*/NGINX_HOST_PORT=$retry_port/" \
+                -e "s@^PUBLIC_APP_URL=.*@PUBLIC_APP_URL=http://localhost:$retry_port@" \
+                "$project/settings" > "$project/settings.new"
+            mv "$project/settings.new" "$project/settings"
+            port=$retry_port
+        fi
+        docker volume inspect "${project}_fermplot_"{pgdata,data,storage} >/dev/null ||
+            die "Missing data volumes. Check your Docker context or restore a backup into a new directory."
+        if [[ -d $project/previous ]]; then
+            if [[ -f $project/tls/compose.yml ]]; then compose rm -sf tls; fi
+            rm -rf "$project/tls"
+            if [[ -f $project/previous/host ]]; then mv "$project/previous" "$project/tls"
+            else rmdir "$project/previous"; fi
+        fi
+        if [[ -f resume ]]; then
+            echo "Restarting the active installation." >&2
+            compose stop nginx
+            start
+        fi
+    fi
+}
+
+finish() {
+    local rc=$?
+    trap - EXIT
+    if [[ $rc != 0 && $started == yes ]]; then
+        set +e
+        (set -e; recover)
+    fi
+    rm -f lock/pid
+    rmdir lock
+    exit "$rc"
+}
+
+validate_port() {
+    [[ $1 =~ ^[1-9][0-9]{3,4}$ && $1 -ge 1024 && $1 -le 65535 ]] ||
+        die "Choose a port from 1024 to 65535."
+}
+
+process_start() {
+    LC_ALL=C TZ=UTC ps -p "$1" -o lstart= | awk '{$1=$1; print}'
+}
+
+clear_lock() (
+    cd lock || exit 1
+    local holder stamp
+    if [[ -s pid ]]; then
+        read -r holder stamp < pid || exit 1
+        if [[ "$(process_start "$holder" 2>/dev/null)" == "$stamp" ]]; then exit 1; fi
+    fi
+    rm -f pid && rmdir ../lock
+)
+
+take_lock() {
+    local tmp stamp
+    tmp=$(mktemp -d .pending.XXXXXXXX)
+    stamp=$(process_start "$$")
+    mkdir "$tmp/lock"
+    echo "$$ $stamp" > "$tmp/lock/pid"
+    if ! mv -f "$tmp/lock" . 2>/dev/null; then
+        if ! clear_lock || ! mv -f "$tmp/lock" . 2>/dev/null; then
+            rm -rf "$tmp"
+            die "Another fermPlot command is running."
+        fi
+    fi
+    rmdir "$tmp"
+}
+
+if [[ ${1:-} == restore ]]; then
+    [[ -d ${2:-} ]] || die "Use bash fermplot restore BACKUP_DIRECTORY [PORT]."
+    snapshot=$(cd "$2" && pwd -P)
+fi
+cd "$(dirname "$0")"
+mkdir -p .fermplot
+cd .fermplot
+take_lock
+action=${1:-}
+retry_port=${2:-}
+started=no
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
+check_docker
+recover
+started=yes
+if [[ -n $active ]]; then
+    [[ ${1:-} != restore ]] || die "Restore in a new directory to keep this installation intact."
+elif [[ ${1:-} != install && ${1:-} != restore ]]; then
+    die "Run bash fermplot install first."
+fi
+
+case ${1:-} in
+    install|restore)
+        if [[ -z $project ]]; then
+            port=${2:-8080}
+            if [[ $1 == restore ]]; then port=${3:-8080}; fi
+            validate_port "$port"
+            if [[ $1 == restore ]]; then verify_backup; fi
+            check_space
+            if [[ $1 == restore ]]; then
+                candidate "$(cat "$snapshot/revision")"
+                restore
+                echo "Restored for local use. Run bash fermplot share HOST to enable HTTPS."
+            else
+                candidate ""
+                release_generation=$(generation)
+                (( release_generation >= 4 )) ||
+                    die "No installable version is published yet. Retry when a generation 4 image is available."
+            fi
+            activate
+        else
+            start
+        fi
+        if [[ $1 == install ]]; then echo "Create the first administrator with: bash fermplot admin"; fi
+        ;;
+    share)
+        [[ $# == 2 ]] || die "Use bash fermplot share HOST or share off."
+        if [[ $2 != off ]]; then
+            command -v openssl >/dev/null || die "Install OpenSSL to create a local certificate."
+            certificate "$2"
+        fi
+        touch resume
+        if [[ -d $project/tls ]]; then
+            compose rm -sf tls
+            mv "$project/tls" "$project/previous"
+        else
+            mkdir "$project/previous"
+        fi
+        if [[ $2 != off ]]; then
+            mv "$project/new" "$project/tls"
+            sharing
+        fi
+        compose stop nginx
+        start
+        ;;
+    admin) compose exec backend /app/drop-owner-credentials.sh python -m app.db.bootstrap_admin ;;
+    backup)
+        check_capacity 1
+        backup
+        start
+        ;;
+    upgrade)
+        revision=$(latest_revision)
+        if [[ $revision == "$(cat "$project/revision")" ]]; then
+            echo "Already running the latest published release."
+            exit 0
+        fi
+        old_generation=$(generation)
+        candidate "$revision"
+        new_generation=$(generation)
+        [[ $old_generation == "$new_generation" ]] ||
+            die "Cannot upgrade data generation $old_generation to $new_generation. Keep the old install and see the self-host guide."
+        project=$active
+        check_capacity 3
+        backup
+        verify_backup
+        compose stop
+        project=$(cat candidate)
+        restore
+        activate
+        ;;
+    uninstall)
+        remove_containers
+        echo "Kept Docker volumes for $project and settings in $PWD. Run bash fermplot install to restart."
+        ;;
+    *) die "Use bash fermplot install [PORT], admin, share HOST|off, backup, restore BACKUP_DIRECTORY [PORT], upgrade or uninstall." ;;
+esac

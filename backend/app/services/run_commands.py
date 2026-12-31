@@ -478,6 +478,8 @@ def declare_event_kind(
     revision = run.data_revision
     if before != after or event.kind_origin["kind"] != "person":
         after["kind_origin"] = person_origin(context)
+        if event.import_source is not None:
+            event.import_source = {**event.import_source, "edited": True}
         event.event_kind = update.event_kind
         event.trigger = after["trigger"]
         event.kind_origin = after["kind_origin"]

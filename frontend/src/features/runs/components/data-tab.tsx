@@ -509,7 +509,13 @@ export function DataTab({
             )}
           </EmptyState>
         ) : domain === null ? (
-          <RunDataEmptyState draft={draft} runId={runId} hasVariables={data.variables.length > 0} />
+          <RunDataEmptyState
+            draft={draft}
+            failedJobId={ingestion.failedJobId}
+            runId={runId}
+            hasVariables={data.variables.length > 0}
+            withheld={availableExclusions.length > 0 || availableAssayExclusions.length > 0}
+          />
         ) : plot.layoutMode === 'overlay' ? (
           <RunOverlayChart
             data={data}

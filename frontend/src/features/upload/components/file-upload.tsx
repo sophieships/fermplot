@@ -25,7 +25,6 @@ import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { ExistingRunChoice } from './existing-run-choice';
 import { FileDropZone } from './file-drop-zone';
-import { LayoutReview } from './layout-review';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
@@ -45,6 +44,11 @@ export type { DestinationAccess } from '../hooks/use-destination-upload-section'
 
 const AssayReaderMap = dynamic(
   () => import('./assay-reader-map').then((module) => module.AssayReaderMap),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
+
+const LayoutReview = dynamic(
+  () => import('./layout-review').then((module) => module.LayoutReview),
   { loading: () => <Skeleton className="h-40 w-full" /> }
 );
 
@@ -186,7 +190,13 @@ export default function FileUpload({
   }, []);
 
   const firstFile = selectedFiles[0] ?? null;
-  const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
+  const {
+    choices: readChoices,
+    readAs,
+    setReadAs,
+    inferring,
+    suggestion,
+  } = useReadChoices(firstFile);
 
   function addFiles(files: File[]): void {
     if (run && selectedFiles.length + files.length > 1) {
@@ -295,7 +305,7 @@ export default function FileUpload({
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
-      <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} />
+      <FileDropZone multiple={!run} readOnlyReason={readOnlyReason} onFiles={addFiles} />
 
       {selectedFiles.length > 0 && (
         <div className="mt-6">
@@ -357,6 +367,7 @@ export default function FileUpload({
             readAs={readAs}
             onReadAsChange={setReadAs}
             inferring={inferring}
+            suggestion={suggestion}
             locked={destinationLocked}
             timezone={selectedTimezone}
             onTimezoneChange={setSelectedTimezone}

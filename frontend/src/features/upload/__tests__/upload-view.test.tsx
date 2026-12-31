@@ -135,6 +135,9 @@ it('keeps a file through a failed refresh and pauses if the linked draft gained 
     auth: { role: 'technician' },
   });
   await screen.findByRole('heading', { name: 'Upload to Run A' });
+  expect(screen.getByLabelText('Browse for files')).not.toHaveAttribute('multiple');
+  await selectFiles('one.csv', 'two.csv');
+  expect(screen.getByText('Select one file at a time for this run.')).toBeVisible();
   await selectFiles('data.csv');
   await act(() => queryClient.refetchQueries({ queryKey: ['upload-run'] }));
   expect(screen.getByText('data.csv')).toBeVisible();
@@ -145,6 +148,7 @@ it('keeps a file through a failed refresh and pauses if the linked draft gained 
   expect(await screen.findByRole('button', { name: 'Choose existing run' })).toBeEnabled();
   expect(uploads(api)[0].get('run_id')).toBe(run.id);
   expect(screen.queryByText('Already has readings')).toBeNull();
+  expect(screen.getByLabelText('Browse for files')).toHaveAttribute('multiple');
 });
 
 it('lists the upload extensions and size limit from the server', async () => {

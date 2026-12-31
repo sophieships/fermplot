@@ -1,15 +1,16 @@
-import { type DragEvent, useState } from 'react';
+import { type DragEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
-export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
-
 export function FileDropZone({
+  multiple,
   readOnlyReason,
   onFiles,
 }: {
+  multiple: boolean;
   readOnlyReason: string | null;
   onFiles: (files: File[]) => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const allowed = readOnlyReason === null;
   const colors = dragging
@@ -38,29 +39,29 @@ export function FileDropZone({
     >
       <input
         type="file"
-        multiple
+        multiple={multiple}
         onChange={(event) => select(event.target.files)}
         disabled={!allowed}
-        className="sr-only"
-        id={FILE_BROWSE_INPUT_ID}
+        hidden
+        ref={input}
+        aria-label="Browse for files"
+        id="file-browse-input"
       />
-      {allowed ? (
-        <>
-          <p className="text-muted-foreground">
-            {dragging ? 'Release to drop files' : 'Drag and drop a file here'}
-          </p>
-          <Button asChild className="mt-3 cursor-pointer">
-            <label htmlFor={FILE_BROWSE_INPUT_ID}>Browse for files</label>
-          </Button>
-        </>
-      ) : (
-        <>
-          <Button type="button" disabled>
-            Browse for files
-          </Button>
-          <p className="text-muted-foreground mt-3 text-sm">{readOnlyReason}</p>
-        </>
+      {allowed && (
+        <p className="text-muted-foreground">
+          {dragging ? 'Release to drop files' : 'Drag and drop a file here'}
+        </p>
       )}
+      <Button
+        type="button"
+        variant="cta"
+        className="mt-3"
+        disabled={!allowed}
+        onClick={() => input.current?.click()}
+      >
+        Browse for files
+      </Button>
+      {!allowed && <p className="text-muted-foreground mt-3 text-sm">{readOnlyReason}</p>}
     </div>
   );
 }

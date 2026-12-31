@@ -43,6 +43,7 @@ const AUDIT_TARGET_TYPE_KEYS = {
   organism: true,
   pilot_catalogue_plan: true,
   process_phase: true,
+  reference_set: true,
   report_publication: true,
   response_job: true,
   retained_storage: true,
