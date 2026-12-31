@@ -1,131 +1,13 @@
 """Shared seed, client and execution accounting for contract lanes."""
 
 import json
-import shutil
-from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine
 
-from tests import database_snapshots
-from tests.artifact_fixtures import (
-    Study,
-    build_study,
-    prepare_artifact_study,
-    seed_series_catalogue,
-    series_actor,
-    series_environment,
-)
+from tests.artifact_fixtures import artifact_study as artifact_study
+from tests.artifact_fixtures import series_study as series_study
 from tests.contract_conformance._harness import EXECUTED, identifier_choices
 from tests.contract_conformance._harness import authed_client as build_client
-
-# A study takes seconds to build through the API on a loaded runner, and every case only
-# reads or adds to it, so each worker builds it once and later cases restore a database
-# snapshot and file copy of the built state.
-
-
-def _snapshot_key(name):
-    return "conformance", name
-
-
-def _snapshot_for_name(name):
-    if name is None:
-        return None
-    return database_snapshots.find(_snapshot_key(name)) or database_snapshots.find(
-        _snapshot_key("series")
-    )
-
-
-@pytest.fixture
-def study_snapshot_name(request):
-    if "artifact_study" in request.fixturenames:
-        return "artifact"
-    if "series_study" in request.fixturenames:
-        return "series"
-    return None
-
-
-_CONFORMANCE_DIR = Path(__file__).resolve().parent
-
-
-def _conformance_database_source(request):
-    if _CONFORMANCE_DIR not in request.path.resolve().parents:
-        return None
-    if "study_snapshot_name" in request.fixturenames:
-        name = request.getfixturevalue("study_snapshot_name")
-    elif "artifact_study" in request.fixturenames:
-        name = "artifact"
-    elif "series_study" in request.fixturenames:
-        name = "series"
-    else:
-        name = None
-    snapshot = _snapshot_for_name(name)
-    return snapshot.database if snapshot else None
-
-
-database_snapshots.DATABASE_SOURCES.append(_conformance_database_source)
-
-
-@pytest.fixture
-def study_snapshot(study_snapshot_name):
-    return _snapshot_for_name(study_snapshot_name)
-
-
-def _built(name, database, tmp_path, tmp_path_factory, engine, build):
-    snapshot = database_snapshots.find(_snapshot_key(name))
-    if snapshot is None:
-        state = build()
-        engine.dispose()
-        files = tmp_path_factory.mktemp(f"{name}-snapshot")
-        shutil.copytree(tmp_path, files, dirs_exist_ok=True)
-        snapshot = database_snapshots.take(
-            _snapshot_key(name), working=database, files=files, state=state
-        )
-    return snapshot.state
-
-
-@pytest.fixture
-def series_study(
-    guarded_database,
-    monkeypatch,
-    tmp_path,
-    tmp_path_factory,
-    api_client,
-    principal_factory,
-    study_snapshot,
-):
-    series_environment(monkeypatch)
-    actor = series_actor(principal_factory)
-    client = api_client(principal=actor)
-    engine = create_engine(guarded_database.database_url)
-
-    def build():
-        study = build_study(client, engine, actor, seed_series_catalogue(engine), tmp_path)
-        return {
-            "catalogue": study.catalogue,
-            "experiment_id": study.experiment_id,
-            "run_ids": study.run_ids,
-        }
-
-    try:
-        if study_snapshot is not None:
-            shutil.copytree(study_snapshot.files, tmp_path, dirs_exist_ok=True)
-        state = _built("series", guarded_database, tmp_path, tmp_path_factory, engine, build)
-        yield Study(client, engine, actor, **state)
-    finally:
-        engine.dispose()
-
-
-@pytest.fixture
-def artifact_study(series_study, guarded_database, tmp_path, tmp_path_factory):
-    def build():
-        return {"response_id": prepare_artifact_study(series_study, tmp_path).response_id}
-
-    state = _built(
-        "artifact", guarded_database, tmp_path, tmp_path_factory, series_study.engine, build
-    )
-    series_study.response_id = state["response_id"]
-    return series_study
 
 
 @pytest.fixture

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import AnalysisRun
+from tests.artifact_fixtures import ARTIFACT_STUDY, SERIES_STUDY
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
@@ -20,6 +21,7 @@ from tests.contract_conformance._harness import (
     send,
     settings,
 )
+from tests.database_snapshots import parameters, starts_from
 from tests.test_sample_commands import _sample
 from tests.unit_resolution_support import keyed
 
@@ -41,22 +43,20 @@ MISSING_BODIES = {
 }
 
 
-@pytest.fixture
-def study_snapshot_name(request):
-    if "operation" not in request.fixturenames:
-        return "artifact" if "artifact_study" in request.fixturenames else "series"
-    operation = request.getfixturevalue("operation")
-    return "artifact" if "analysis" in operation.definition.raw["tags"] else "series"
+def _needed_study(operation):
+    return ARTIFACT_STUDY if "analysis" in operation.definition.raw["tags"] else SERIES_STUDY
 
 
 @pytest.fixture
-def lane_world(operation, study_snapshot_name, authed_client, ids, request):
+@starts_from(lambda request: _needed_study(parameters(request)["operation"]))
+def lane_world(operation, authed_client, ids, request):
     """Seed only the resources needed by the requested operation."""
 
-    study = request.getfixturevalue(f"{study_snapshot_name}_study")
+    needs_results = _needed_study(operation) is ARTIFACT_STUDY
+    study = request.getfixturevalue("artifact_study" if needs_results else "series_study")
     client = authed_client(study)
     headers = authorized_headers(study.actor)
-    if study_snapshot_name == "artifact":
+    if needs_results:
         with Session(study.engine) as db:
             execution = db.execute(
                 select(AnalysisRun.id, AnalysisRun.run_id)

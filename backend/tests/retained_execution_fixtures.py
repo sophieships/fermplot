@@ -3,7 +3,6 @@
 import hashlib
 import json
 import math
-import shutil
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -42,7 +41,7 @@ from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
 from app.workers.job_queue import claim
 from app.workers.response_control import RESPONSE_KIND
-from tests import database_snapshots
+from tests.database_snapshots import StartingState, restored
 from tests.scientific_read_fixtures import (
     curated_measurement,
     establish_scientific_read_fixture,
@@ -282,10 +281,6 @@ def shifted_column(
     ).one()
 
 
-# A database source that starts a test from a prepared scalar fixture leaves it here.
-RESTORED_SCALAR = pytest.StashKey[database_snapshots.Snapshot]()
-
-
 def scalar_actor() -> Principal:
     return Principal(
         id=DEVELOPER_USER_ID,
@@ -303,10 +298,9 @@ def scalar_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AUTH_MODE", "disabled")
 
 
-def build_scalar_fixture(engine, root: Path, param=None) -> SimpleNamespace:
+def _build_scalar(engine, root: Path, param=None) -> dict:
     """Seed one retained run and the reviewed plan that approves its metric."""
     frame = "source_relative" if param == "source_relative" else "absolute_utc"
-    actor = scalar_actor()
     with Session(engine) as db:
         seed_development(db)
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
@@ -349,29 +343,32 @@ def build_scalar_fixture(engine, root: Path, param=None) -> SimpleNamespace:
                 "output": {"unit_id": metric.default_unit_id},
             }
         )
-        return SimpleNamespace(
-            engine=engine,
-            actor=actor,
-            run_id=run.id,
-            spec=spec,
-            plan=plan,
-            root=root,
-            source_path=path,
-        )
+        return {
+            "run_id": run.id,
+            "spec": spec,
+            "plan": plan,
+            "source_path": path.relative_to(root),
+        }
 
 
-def restored_scalar(snapshot: database_snapshots.Snapshot, engine, root: Path) -> SimpleNamespace:
-    shutil.copytree(snapshot.files, root, dirs_exist_ok=True)
-    built = snapshot.state.scalar
+def open_scalar(engine, root: Path, built: dict) -> SimpleNamespace:
     return SimpleNamespace(
         engine=engine,
         actor=scalar_actor(),
-        run_id=built.run_id,
-        spec=built.spec.model_copy(deep=True),
-        plan=built.plan.model_copy(deep=True),
+        run_id=built["run_id"],
+        spec=built["spec"],
+        plan=built["plan"],
         root=root,
-        source_path=root / built.source_path.relative_to(built.root),
+        source_path=root / built["source_path"],
     )
+
+
+def _scalar_state(bench, _built):
+    scalar_environment(bench.patch)
+    return {"scalar": _build_scalar(bench.engine, bench.root)}
+
+
+SCALAR = StartingState(("scalar",), _scalar_state, kept=False)
 
 
 @pytest.fixture
@@ -379,12 +376,14 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
     """Yield a retained run; the parameter is an hours offset for timestamped readings or ``"source_relative"`` for an elapsed-time-only source."""
     scalar_environment(monkeypatch)
     engine = create_utc_engine(guarded_database.database_url)
-    snapshot = request.node.stash.get(RESTORED_SCALAR, None)
+    snapshot = restored(request, SCALAR)
     try:
         if snapshot is not None:
-            yield restored_scalar(snapshot, engine, tmp_path)
+            snapshot.copy_files(tmp_path)
+            built = snapshot.built["scalar"]
         else:
-            yield build_scalar_fixture(engine, tmp_path, getattr(request, "param", None))
+            built = _build_scalar(engine, tmp_path, getattr(request, "param", None))
+        yield open_scalar(engine, tmp_path, built)
     finally:
         engine.dispose()
 

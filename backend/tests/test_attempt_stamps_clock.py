@@ -17,7 +17,7 @@ from tests.artifact_fixtures import series_study as series_study
 from tests.response_fixtures import database_clock, skewed_application_clock
 from tests.response_fixtures import responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.cold_start]
 
 
 def _queued_request(study) -> UUID:

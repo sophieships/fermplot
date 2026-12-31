@@ -13,7 +13,7 @@ from app.workers.response_control import RESPONSE_KIND
 from tests.artifact_fixtures import author_response, compute_responses
 from tests.artifact_fixtures import series_study as series_study
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.cold_start]
 
 
 def test_a_job_whose_chunk_install_outlasted_the_storage_budget_publishes_on_its_next_claim(

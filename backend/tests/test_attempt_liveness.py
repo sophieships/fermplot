@@ -33,7 +33,7 @@ from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
 from tests.retained_execution_fixtures import retained_allowance
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.cold_start]
 
 CLAIMED_AGO = timedelta(seconds=1000)
 BOUNDS = {

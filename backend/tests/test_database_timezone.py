@@ -46,6 +46,7 @@ def database_timezone(guarded_database):
         engine.dispose()
 
 
+@pytest.mark.cold_start
 @pytest.mark.core
 def test_phase_bytes_artifact_hash_and_run_etag_ignore_database_timezone(
     series_study, database_timezone
