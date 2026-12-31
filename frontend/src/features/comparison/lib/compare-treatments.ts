@@ -1,6 +1,5 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { numericExtent } from '@/lib/numeric-extent';
 import { assignRunStyles, type RunStyle } from '@/lib/run-styles';
@@ -110,10 +109,7 @@ function meanSeries(
       timeHours: hours,
       value,
       valueText: text.mean,
-      pointNote:
-        value === null
-          ? undefined
-          : `${text.note ? `${text.note}, ` : ''}n = ${countLabel(statistics.n, 'run')}`,
+      pointNote: `${text.note ? `${text.note}, ` : ''}n = ${statistics.n} of ${treatment.runIds.length}`,
       timestampUtc: null,
       sourceTimeHours: null,
       gapAfter: false,
@@ -246,6 +242,15 @@ export function treatmentPanels(
         alignmentOrigin: frame === 'anchor_relative' ? 0 : undefined,
         canUseRunAnnotations: frame === 'anchor_relative',
         series,
+        missingTreatments: treatments
+          .filter(({ id }) => !series.some((item) => item.runId === id))
+          .map(({ id, name, slot, dash, runIds }) => ({
+            seriesId: JSON.stringify([grid.panel_id, id]),
+            seriesName: name,
+            slot,
+            dash,
+            total: runIds.length,
+          })),
         excluded,
         converted: [],
         yDomain: numericExtent(
