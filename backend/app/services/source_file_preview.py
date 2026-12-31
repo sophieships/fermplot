@@ -70,7 +70,7 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
     unit_tree_fingerprints,
 )
-from app.services.scientific_eligibility import UnitFingerprints, channel_ineligibility_reason
+from app.services.scientific_eligibility import channel_ineligibility_reason
 from app.services.species_conversion import load_species_rows
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 from app.services.upload_storage import MAX_FILE_SIZE
@@ -178,19 +178,6 @@ def _binding(
 
 def _stated(unit_raw: str | None) -> str | None:
     return None if unit_may_be_cut(unit_raw) else unit_raw
-
-
-def _withheld(
-    bound: ColumnResolution | None,
-    units: UnitResolver,
-    fingerprints: UnitFingerprints,
-    file_symbol: str | None,
-) -> str | None:
-    if bound is None or bound.metric is None:
-        return None
-    return channel_ineligibility_reason(
-        bound.metric, bound, units, unit_fingerprints=fingerprints, file_symbol=file_symbol
-    )
 
 
 def _preview_digest(
@@ -376,7 +363,9 @@ def _read_preview(
     withheld = {
         name: conflicts[name].code
         if name in conflicts
-        else _withheld(bound, units, fingerprints, gathered[name].unit_raw)
+        else channel_ineligibility_reason(
+            name, bound, units, unit_fingerprints=fingerprints, file_symbol=gathered[name].unit_raw
+        )
         for name, bound in bindings.items()
     }
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}

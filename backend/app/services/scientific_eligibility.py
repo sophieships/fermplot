@@ -13,6 +13,7 @@ from sqlalchemy.sql.selectable import Exists
 from app.core.feed_rates import FEED_RATES
 from app.core.gas_references import GAS_CHECK_VERSION
 from app.core.quantity_kinds import CELL_DENSITY_ROOT, GAS_FLOW_KINDS, PAIRED_TITER_SOURCE_UNITS
+from app.core.record_producers import header_unit
 from app.models.domain import (
     AssayResult,
     IngestionJob,
@@ -303,6 +304,7 @@ _REFERENCE_UNITS = {
 
 def reviewed_file_unit(
     metric: MeasurementType,
+    column_name: str,
     symbol: str | None,
     chosen: UUID | None,
     units: UnitResolver,
@@ -311,7 +313,8 @@ def reviewed_file_unit(
     """Pin a reviewed source unit only for this column, without assigning a global default."""
     if metric.default_unit_id is not None or chosen is None:
         return None
-    stated = units.resolve_stated(symbol).unit
+    # A rule can supply the chosen unit while a long-table tag is the only file evidence.
+    stated = units.resolve_stated(symbol if symbol is not None else header_unit(column_name)).unit
     if stated is None or stated.id != chosen:
         return None
     root = conversion_root(stated)
@@ -389,14 +392,17 @@ def record_normalization_unit_evidence(
 
 
 def channel_ineligibility_reason(
-    metric: MeasurementType,
-    resolution: ColumnResolution,
+    column_name: str,
+    resolution: ColumnResolution | None,
     units: UnitResolver,
     *,
     unit_fingerprints: UnitFingerprints,
     file_symbol: str | None,
 ) -> str | None:
     """Give a bound channel's fresh points a unit reason; test_staged_source_withheld pins it."""
+    if resolution is None or resolution.metric is None:
+        return None
+    metric = resolution.metric
     if metric.quantity_kind in GAS_FLOW_KINDS and not gas_flow_stamp_matches(
         resolution.gas_flow_stamp, metric.quantity_kind
     ):
@@ -415,7 +421,9 @@ def channel_ineligibility_reason(
         if (
             resolution.method == PROFILE_METHOD
             and resolution.unit_origin == "profile"
-            and reviewed_file_unit(metric, file_symbol, source.id, units, unit_fingerprints)
+            and reviewed_file_unit(
+                metric, column_name, file_symbol, source.id, units, unit_fingerprints
+            )
             is not None
         ):
             return None

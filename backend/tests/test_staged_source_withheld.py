@@ -167,22 +167,30 @@ def _new_sugar_metric(profiling, client, *, classified=True):
 
 
 @pytest.mark.parametrize(
-    ("column", "unit", "admitted"),
+    ("shape", "column", "unit", "admitted"),
     [
-        ("Sugar assay (g/L)", "g/L", True),
-        ("Sugar assay", "g/L", False),
-        ("Sugar assay (L)", "L", False),
+        ("wide", "Sugar assay (g/L)", "g/L", True),
+        ("wide", "Sugar assay", "g/L", False),
+        ("wide", "Sugar assay (L)", "L", False),
+        ("long", "Sugar assay (g/L)", "g/L", True),
+        ("long", "Sugar assay (mg/L)", "g/L", False),
     ],
 )
 def test_reviewed_file_unit_on_a_new_metric_reaches_run_data(
-    profiling, client, column, unit, admitted
+    profiling, client, shape, column, unit, admitted
 ):
     headers = profiling.session()
-    data = f"Time (h),{column}\n0,2.5\n1,1.25\n".encode()
+    if shape == "long":
+        data = f"Time,Tag,Value\n0,{column},2.5\n1,{column},1.25\n".encode()
+        layout = document(
+            ["Time", "Tag", "Value"], [HOURS, TAG, value()], shape="long", units="none"
+        )
+    else:
+        data = f"Time (h),{column}\n0,2.5\n1,1.25\n".encode()
+        layout = document(["Time (h)", column], [HOURS, value()])
     staged_id = _staged(client, headers, "sugar.csv", data)
     code = _new_sugar_metric(profiling, client)
     headers = profiling.session()
-    layout = document(["Time (h)", column], [HOURS, value()])
     channels = {column: metric_rule(code, unit)}
     preview = _preview(client, headers, staged_id, layout, "UTC", channels=channels)
     _, revision = _approved_revision(client, headers, staged_id, layout, channels=channels)
