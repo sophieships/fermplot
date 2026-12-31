@@ -51,7 +51,7 @@ from app.services.csv_safety import (
     SafeCsvWriter,
 )
 from app.services.notes import export_notes
-from app.services.run_detail import run_detail_read
+from app.services.run_detail import export_run_detail
 from app.services.run_export_sources import (
     Source,
     SourceSelection,
@@ -324,7 +324,7 @@ def _iter_members(
         yield from _drain(buffer)
 
         if "metadata" in include:
-            detail = run_detail_read(db, actor, run).model_dump(mode="json", by_alias=True)
+            detail = export_run_detail(db, actor, run).model_dump(mode="json", by_alias=True)
             if actor.delegated is None and (
                 notes := list(export_notes(db, run.workspace_id, run.id))
             ):

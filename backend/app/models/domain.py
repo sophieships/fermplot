@@ -528,6 +528,9 @@ from app.models.runs import (
 from app.models.runs import (
     RunOriginKind as RunOriginKind,
 )
+from app.models.runs import (
+    SeedLink as SeedLink,
+)
 from app.models.source_file_batches import (
     BatchFileOutcome as BatchFileOutcome,
 )

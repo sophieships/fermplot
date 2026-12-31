@@ -46,6 +46,8 @@ flowchart LR
   `docs/contracts/workspace-route-permissions.json` and
   `docs/contracts/workspace-read-scopes/`.
 
+See the [seed train decision](seed-train.md) for inoculation links between runs.
+
 ## Run and experiment notes
 
 Workspace viewers can read discussions. Technicians and higher roles can post notes and

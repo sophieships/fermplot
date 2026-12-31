@@ -40,7 +40,7 @@ from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
 from app.core.record_producers import OriginKind
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
-from app.models.domain import Experiment, Note, Organism, Run
+from app.models.domain import Experiment, Note, Organism, Run, SeedLink
 from app.schemas.runs import MAX_SEED, MIN_SEED, RunSortField, RunSortOrder
 from app.services.flagged_channel_points import holds_flagged_point
 
@@ -58,6 +58,7 @@ DISCOVERY_FACET_FIELDS = (
     *DISCOVERY_STRING_FIELDS[2:],
     "operation_mode",
     "seed",
+    "seed_source",
     "tags",
 )
 INTEGER_JSON_PATTERN = r"^-?[0-9]+$"
@@ -89,6 +90,7 @@ class RunDiscoveryFilters:
     unassigned: bool = False
     flagged: bool = False
     ids: tuple[UUID, ...] = ()
+    seed_source: str | None = None
 
 
 def validate_run_discovery_filters(
@@ -109,6 +111,7 @@ def validate_run_discovery_filters(
     operation_mode: str | None = None,
     campaign: str | None = None,
     seed: int | None = None,
+    seed_source: str | None = None,
     scale_l_min: float | None = None,
     scale_l_max: float | None = None,
     tag: list[str] | None = None,
@@ -152,6 +155,7 @@ def validate_run_discovery_filters(
         operation_mode=operation_mode,
         campaign=campaign,
         seed=seed,
+        seed_source=seed_source,
         scale_l_min=scale_l_min,
         scale_l_max=scale_l_max,
         tags=tuple(normalized_tags),
@@ -253,6 +257,13 @@ def _metadata_tags() -> Case[list[str] | None]:
     return _metadata_tags_expression(Run.run_metadata)
 
 
+def _seed_key() -> ColumnElement[str]:
+    return func.coalesce(
+        cast(SeedLink.source_run_id, String()),
+        cast(func.jsonb_build_array(SeedLink.bank, SeedLink.lot), String()),
+    )
+
+
 class _Filterable(Protocol):
     def filter(self, *criteria: ColumnElement[bool]) -> Self: ...
 
@@ -260,10 +271,18 @@ class _Filterable(Protocol):
 def apply_run_discovery_filters[Statement: _Filterable](
     query: Statement,
     filters: RunDiscoveryFilters,
+    allowed_run_ids: frozenset[UUID] | None = None,
     *,
     search_notes: bool = True,
 ) -> Statement:
     """Narrow a run query to the runs the filters select."""
+    if filters.seed_source is not None:
+        matches = select(SeedLink.run_id).where(_seed_key() == filters.seed_source)
+        if allowed_run_ids is not None:
+            matches = matches.where(
+                or_(SeedLink.source_run_id.is_(None), SeedLink.source_run_id.in_(allowed_run_ids))
+            )
+        query = query.filter(Run.id.in_(matches))
     if filters.ids:
         query = query.filter(Run.id.in_(filters.ids))
     if filters.statuses:
@@ -404,7 +423,7 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
     """One grouped count and one missing count per facet field over the filtered runs."""
     statements: list[_FacetStatement] = []
     metadata = filtered_runs.c.metadata
-    for field in DISCOVERY_FACET_FIELDS[:-1]:
+    for field in DISCOVERY_FACET_FIELDS[:-2]:
         if field == "scale_l":
             grouped_value = _metadata_number_expression(metadata, field, Numeric)
         elif field == "seed":
@@ -436,6 +455,28 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
             )
         )
 
+    source = cast(
+        func.jsonb_build_array(_seed_key(), Run.name, SeedLink.bank, SeedLink.lot), String()
+    )
+    joined = filtered_runs.outerjoin(SeedLink, SeedLink.run_id == filtered_runs.c.id)
+    statements.extend(
+        (
+            select(
+                literal("seed_source"),
+                source,
+                func.count(func.distinct(filtered_runs.c.id)),
+                literal(False),
+            )
+            .select_from(joined.outerjoin(Run, Run.id == SeedLink.source_run_id))
+            .where(SeedLink.id.is_not(None))
+            .group_by(source),
+            select(
+                literal("seed_source"), cast(literal(None), String()), func.count(), literal(True)
+            )
+            .select_from(joined)
+            .where(SeedLink.id.is_(None)),
+        )
+    )
     tags = metadata["tags"]
     safe_tags = case(
         (_valid_string_array(tags), tags),

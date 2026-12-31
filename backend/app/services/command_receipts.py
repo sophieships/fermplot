@@ -71,6 +71,7 @@ UNGATED_OPERATIONS = frozenset(
         "run.phase.create",
         "run.phase.update",
         "run.calibration.declare",
+        "run.seed_links.edit",
         "run.opening_amount.declare",
         "run.opening_amount.remove",
         "experiment.opening_amount.declare",

@@ -236,6 +236,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/runs/{run_id}/acquisitions",
         "GET /api/runs/{run_id}/assay-results",
         "GET /api/runs/{run_id}/calibrations",
+        "GET /api/seed-links",
+        "POST /api/runs/{run_id}/seed-links",
         "GET /api/notes/{subject}/{subject_id}",
         "POST /api/notes/{subject}/{subject_id}",
         "PATCH /api/notes/{subject}/{subject_id}/{note_id}",
