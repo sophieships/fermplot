@@ -344,7 +344,7 @@ def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, clie
     assert (at_bound.status_code, at_bound.json()["refusal"]) == (200, None)
 
 
-def test_inspecting_and_previewing_write_no_row(previewing, client):
+def test_inspecting_and_previewing_write_only_queue_state(previewing, client):
     filename, content, profile, timezone = CASES["csv"]
     staged_id = _staged(client, previewing, filename, content)
     refused = _staged(client, previewing, *PARTIAL[:2])
@@ -355,6 +355,9 @@ def test_inspecting_and_previewing_write_no_row(previewing, client):
     _previewed(client, previewing, refused, *PARTIAL[2:4])
 
     assert inspection.status_code == 200, inspection.text
+    before["scientific_workspace_control"] += 1
+    before["jobs"] += 3
+    before["source_preview_jobs"] += 3
     assert _row_counts() == before
 
 
@@ -472,18 +475,19 @@ def test_empty_channel_keeps_a_summary_and_pages_the_same_evidence_after_import(
     (group,) = preview["accounting"]["omissions"]
     assert group["common"] == [{"channel": "pH", "text": "---", "count": 55}]
     assert len(group["items"]) == 50
-    page = client.post(
-        f"/api/source-files/{staged}/preview",
-        headers=previewing,
-        json={
-            "layout_profile": VESSEL_PROFILE.model_dump(mode="json"),
-            "timezone": "UTC",
-            "omission_offset": 50,
-        },
-    )
+    path = f"/api/source-files/{staged}/preview"
+    body = {
+        "layout_profile": VESSEL_PROFILE.model_dump(mode="json"),
+        "timezone": "UTC",
+        "omission_offset": 50,
+    }
+    page = client.post(path, headers=previewing, json=body)
     assert page.status_code == 200, page.text
     last = page.json()["accounting"]["omissions"][0]
     assert [r["row"] for r in last["items"]] == [52, 53, 54, 55, 56]
+    again = client.post(path, headers={**previewing, "Prefer": "respond-async"}, json=body)
+    assert again.status_code == 200
+    assert again.json() == page.json()
     run_id = create_run("empty channel")
     _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run_id)
     _ingest()
@@ -539,3 +543,21 @@ def test_tabbed_labview_with_header_and_disconnected_probe(previewing, client):
     assert ph["last"]["time_hours"] == 0.0125
     assert ph["last"]["value"] is None
     assert preview["accounting"]["omissions"][0]["items"][-1]["text"] == "probe off"
+
+
+def test_inspection_finds_vessels_beyond_the_display_sample(previewing, client):
+    rows = [f"{hour},R1,7" for hour in range(2100)] + ["2100,R2,7.1"]
+    data = ("Time (h),Vessel,pH\n" + "\n".join(rows)).encode()
+    staged = _staged(client, previewing, "vessels.csv", data)
+    inspection = client.get(f"/api/source-files/{staged}/inspection", headers=previewing).json()
+    assert inspection["vessels"] == ["R1", "R2"]
+
+
+def test_folder_csv_checks_the_last_reading_before_accepting_a_reader(previewing, client):
+    headers = {**previewing, "Prefer": "return=representation"}
+    for last, accepted in [("7.2", ["timeseries"]), ("broken", [])]:
+        contents = f"Time (h),pH\n0,7.1\n1,{last}\n".encode()
+        staged = _staged(client, previewing, "small.csv", contents)
+        response = client.get(f"/api/source-files/{staged}/inspection", headers=headers)
+        assert response.status_code == 200
+        assert response.json().get("accepted_readers", []) == accepted
