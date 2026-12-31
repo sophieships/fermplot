@@ -3,8 +3,9 @@ import { type ApiFetchStub, stubApiFetch, typedResponse } from '@/__tests__/fetc
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
+import { parseCsv } from '@/lib/parse-csv';
 import { fileId, plannedUnit, UNITS, unitPage } from '../../__tests__/batch-fixtures';
-import { csvPlaces, fillRows, parseCsv } from '../batch-fill';
+import { csvPlaces, fillRows } from '../batch-fill';
 
 const RUN = runListItemFixture({ id: '44444444-4444-4444-8444-444444444444', name: 'F1' });
 const STUDY = '55555555-5555-4555-8555-555555555555';

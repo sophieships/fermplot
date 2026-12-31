@@ -51,6 +51,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "notes",
         "reference_members",
         "reference_sets",
+        "run_templates",
         "runs",
         "seed_links",
         "uploaded_files",

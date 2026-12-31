@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { RunsOnboarding } from '@/components/runs-onboarding';
 import { Button } from '@/components/ui/button';
 import { useCommandReplay } from '@/hooks/use-command-replay';
 import { useUnitSymbols } from '@/hooks/use-unit-symbols';
@@ -33,6 +32,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
+import { RunSetupButton } from './components/run-setup-button';
 import { RunsNoMatches } from './components/runs-empty-state';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
@@ -53,6 +53,11 @@ import {
   runWriteErrorMessage,
 } from './lib/run-write';
 import { buildSummaryColumns } from './lib/summary-columns';
+
+const RunsOnboarding = dynamic(
+  () => import('@/components/runs-onboarding').then((m) => m.RunsOnboarding),
+  { loading: () => <RunsSkeleton /> }
+);
 
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   loading: () => <RunsTableSkeleton />,
@@ -522,12 +527,15 @@ function RunsViewContent() {
         titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
         actions={
           !onboarding && (
-            <Button variant="cta" asChild>
-              <Link to="/upload">
-                <IconUpload aria-hidden="true" className="size-4" />
-                Upload
-              </Link>
-            </Button>
+            <>
+              <RunSetupButton reload={reload} />
+              <Button variant="cta" asChild>
+                <Link to="/upload">
+                  <IconUpload aria-hidden="true" className="size-4" />
+                  Upload
+                </Link>
+              </Button>
+            </>
           )
         }
       >

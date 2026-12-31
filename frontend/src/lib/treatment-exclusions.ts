@@ -34,7 +34,16 @@ export function comparisonRunNames({
 }: {
   runs: readonly { id: string; name: string }[];
 }): ReadonlyMap<string, string> {
-  return new Map(runs.map(({ id, name }) => [id, name]));
+  const counts = new Map<string, number>();
+  const positions = new Map<string, number>();
+  for (const { name } of runs) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return new Map(
+    runs.map(({ id, name }) => {
+      const position = (positions.get(name) ?? 0) + 1;
+      positions.set(name, position);
+      return [id, counts.get(name) === 1 ? name : name + ' (' + position + ')'];
+    })
+  );
 }
 
 export function treatmentExclusions(

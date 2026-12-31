@@ -34,6 +34,7 @@ interface PlotLegend {
   label: string;
   color: string;
   symbol: 'line' | 'center' | 'hollow';
+  dash?: number[];
 }
 
 export interface EffectsPlot {
@@ -286,14 +287,16 @@ export function halfNormalPlot(
     symbolSize: 9,
     itemStyle: { color: theme.series[0], opacity: 1 },
     data: fit.effects.map((effect) => ({
+      name: effect.term,
       value: [effect.plotting_position, effect.abs_effect],
       symbol: effect.beyond_me ? 'diamond' : 'circle',
     })),
     markLine: {
       ...REFERENCE_LINE,
-      data: margins.map(({ value, color }) => ({
+      data: margins.map(({ label, value, color }) => ({
+        name: label,
         yAxis: value,
-        lineStyle: { color, width: 2 },
+        lineStyle: { color, width: 2, type: 'dashed' },
       })),
     },
     tooltip: {
@@ -316,6 +319,7 @@ export function halfNormalPlot(
       label: `${label} ${fit.scale === 'log' ? `×${format(value)}` : format(value, unit)}`,
       color,
       symbol: 'line',
+      dash: [5, 3],
     })),
     option: plotOption(
       axis,
@@ -352,6 +356,7 @@ export function rawResponsePlot(
   const series: ScatterSeriesOption = {
     type: 'scatter',
     data: points.map((point) => ({
+      name: [point.unit.unit_name, point.center ? CENTER : null].filter(Boolean).join(' · '),
       value: [axisCoordinate(axis, point.level), point.unit.response],
       symbolOffset: [coincidentPointOffset(point.index, counts.get(point.level)!), 0],
       symbol: point.center ? 'diamond' : 'circle',
@@ -418,6 +423,7 @@ function meanSeries(
     z: 6,
     lineStyle: { color, width: 2 },
     data: group.points.map((point) => ({
+      name: predicted(point) ? PREDICTED : undefined,
       value: [axisCoordinate(axis, point.x), point.estimate],
       symbol: 'circle',
       itemStyle: {
@@ -436,7 +442,12 @@ function meanSeries(
       data: group.points.flatMap((point) => {
         if (point.low == null || point.high == null) return [];
         const x = axisCoordinate(axis, point.x);
-        return [[{ coord: [x, point.low] }, { coord: [x, point.high] }]];
+        return [
+          [
+            { name: predicted(point) ? PREDICTED : group.name, coord: [x, point.low] },
+            { coord: [x, point.high] },
+          ],
+        ];
       }),
     },
     tooltip: {
