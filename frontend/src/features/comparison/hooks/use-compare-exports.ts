@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { excludedNotes, type PanelContext } from '@/components/charts/figure-menu';
 import { logError } from '@/lib/error-utils';
+import { comparisonRunNames } from '@/lib/treatment-exclusions';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanelFootnote } from '../lib/compare-cohort';
 import {
@@ -12,9 +13,14 @@ import {
   treatmentSummaryCsv,
 } from '../lib/compare-export';
 import type { CompareColumn } from '../lib/compare-summary';
+import { matchesTreatmentPanel, treatmentMembers } from '../lib/compare-treatments';
 
 import type { ComparisonProvenance } from '../lib/comparison-provenance';
-import type { TreatmentComparison, TreatmentSpread } from '../lib/treatment-statistics';
+import {
+  type TreatmentComparison,
+  type TreatmentSpread,
+  treatmentBandLabels,
+} from '../lib/treatment-statistics';
 import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
 
 export interface CompareExportsInput {
@@ -34,7 +40,10 @@ export interface CompareExportsInput {
 }
 
 export interface CompareExports {
-  figure: PanelContext & { overlayNotes: (code: string) => string[] };
+  figure: PanelContext & {
+    panelNotes: (panel: CohortPanel) => string[];
+    overlayNotes: (code: string) => string[];
+  };
   exportCsv: (code: string) => void;
   exportBundle: () => void;
   exportLongCsv: () => void;
@@ -120,19 +129,44 @@ export function useCompareExports({
     ...(comparison?.quality_exclusions ?? []),
     ...(comparison?.eligibility_exclusions ?? []),
   ];
+  const runNames = comparison ? comparisonRunNames(comparison) : new Map<string, string>();
+  const panelNotes = (panel: CohortPanel) => {
+    const treatment = panel.treatment;
+    const descriptors = panel.series.flatMap((entry) =>
+      entry.descriptor ? [entry.descriptor] : []
+    );
+    if (treatment && comparison) {
+      descriptors.push(
+        ...treatmentMembers(comparison, treatment.grid).map((entry) => entry.descriptor)
+      );
+      // A treatment can be returned without its individual curves.
+      const members = new Set(treatment.lines.flatMap((line) => line.run_ids));
+      for (const entry of exclusions) {
+        if (
+          'descriptor' in entry &&
+          members.has(entry.run_id) &&
+          matchesTreatmentPanel(entry.descriptor, treatment.grid.panel)
+        )
+          descriptors.push(entry.descriptor);
+      }
+    }
+    return [
+      ...(panel.treatment ? [treatmentBandLabels[spread]] : []),
+      ...excludedNotes(exclusions, panel.metricCode, descriptors, runNames),
+    ];
+  };
   return {
     figure: {
       name: cohortName,
       provenance,
-      exclusions,
+      panelNotes,
       overlayNotes: (code) => {
         const panel = panels.find((p) => p.code === code);
         if (!panel) return [];
         const footnote = cohortPanelFootnote(panel);
-        return [
-          ...(footnote ? [footnote] : []),
-          ...excludedNotes(exclusions, panel.metricCode),
-        ].map((note) => panel.name + ' · ' + note);
+        return [...(footnote ? [footnote] : []), ...panelNotes(panel)].map(
+          (note) => panel.name + ' · ' + note
+        );
       },
     },
     exportCsv,

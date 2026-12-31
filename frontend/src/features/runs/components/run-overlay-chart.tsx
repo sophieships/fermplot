@@ -39,6 +39,7 @@ const RunTimeSeriesChart = dynamic(
 );
 
 interface RunOverlayChartProps {
+  runName?: string;
   data: RunDataResponse;
   variables: readonly RunDataVariable[];
   assayResults: RunAssayResult[];
@@ -56,6 +57,7 @@ interface RunOverlayChartProps {
 
 export function RunOverlayChart({
   data,
+  runName = data.run_id,
   variables,
   assayResults,
   samples,
@@ -240,6 +242,7 @@ export function RunOverlayChart({
             </ul>
             <RunTimeSeriesChart
               data={plottedData}
+              figureTitle={[runName, 'Overlay ' + (groupIndex + 1), group.label].join(' · ')}
               notes={[
                 ...logNotes,
                 ...axes
@@ -254,7 +257,9 @@ export function RunOverlayChart({
                           ...data.assay_quality_exclusions,
                           ...data.assay_eligibility_exclusions,
                         ],
-                        panel.metricCode
+                        panel.metricCode,
+                        panel.descriptors,
+                        runName
                       ),
                     ].map((note) => panel.name + ' · ' + note)
                   ),

@@ -242,7 +242,14 @@ export function MetricPanelGrid({
                   figure={
                     figure && {
                       name: figure.name,
-                      notes: [...excludedNotes(figure.exclusions, panel.metricCode)],
+                      notes: [
+                        ...excludedNotes(
+                          figure.exclusions,
+                          panel.metricCode,
+                          panel.descriptors ?? [],
+                          figure.name
+                        ),
+                      ],
                       provenance: figure.provenance && {
                         ...figure.provenance,
                         series_descriptors: panel.descriptors,

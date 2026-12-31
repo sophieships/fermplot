@@ -234,7 +234,19 @@ export function CompareOverlay({
             name: 'comparison-overlay-' + plotted.map((p) => p.name).join('-'),
             panels: [
               {
-                title: plotted.map((p) => p.name).join(' · '),
+                title: axes
+                  .flatMap((group, index) =>
+                    group.map((panel) =>
+                      [
+                        panel.name,
+                        formatUnitSymbol(panel.unit),
+                        axes.length > 1 ? AXIS_SIDES[index] : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')
+                    )
+                  )
+                  .join(' · '),
                 notes: [
                   `${runCount} of ${cohortRunCount} ${pluralize(cohortRunCount, member)}`,
                   ...plotted.flatMap((p) => overlayNotes?.(p.code) ?? []),

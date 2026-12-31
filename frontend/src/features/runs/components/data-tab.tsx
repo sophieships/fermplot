@@ -439,6 +439,7 @@ export function DataTab({
           <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />
         ) : plot.layoutMode === 'overlay' ? (
           <RunOverlayChart
+            runName={runName}
             data={data}
             variables={overlayVariables}
             assayResults={overlay.results.filter((result) =>

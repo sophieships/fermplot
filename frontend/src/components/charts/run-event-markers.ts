@@ -239,7 +239,7 @@ export interface EventAnnotationInput {
   markArea?: MarkAreaComponentOption;
 }
 
-export type EventAnnotationSeries = CustomSeriesOption & { id: string };
+export type EventAnnotationSeries = CustomSeriesOption & { id: string; figureLabel: string };
 
 /**
  * The data-less series events are drawn on: rules, bands, marks at the top of the plot and the
@@ -266,6 +266,7 @@ export function eventAnnotationSeries({
   return {
     id,
     name: id,
+    figureLabel: 'Event',
     type: 'custom',
     silent: true,
     // Above the curves and points, below the rules: an assay point drawn where an incident

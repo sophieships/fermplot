@@ -90,6 +90,9 @@ it('exports the spread band, individual runs and quality markers a treatment pan
   await openView(search);
 
   const sd = await exportPng();
+  expect(sd.getOption().graphic).toContainEqual(
+    expect.objectContaining({ style: expect.objectContaining({ text: 'Run mean ± 1 SD' }) })
+  );
   expect(layers(sd)).toEqual(layers(liveChart()));
   expect(ofType(sd, 'line')).toHaveLength(1);
   expect(ofType(sd, 'scatter')).toHaveLength(0);
@@ -113,6 +116,11 @@ it('exports the spread band, individual runs and quality markers a treatment pan
   await userEvent.click(screen.getByRole('radio', { name: 'Range' }));
   await screen.findByText('Run mean · Range of runs');
   const range = await exportPng();
+  expect(range.getOption().graphic).toContainEqual(
+    expect.objectContaining({
+      style: expect.objectContaining({ text: 'Run mean · Range of runs' }),
+    })
+  );
   expect(layers(range)).toEqual(layers(liveChart()));
   expect(ofType(range, 'line')).toHaveLength(1);
   expect(ofType(range, 'custom')).toMatchObject([{ data: [[0, 3.5, 4.5], expect.anything()] }]);
@@ -333,4 +341,37 @@ it('prints partial run coverage, reduction and exclusions alongside the plotted 
   expect(notes).toContain('1 of 2 runs');
   expect(notes).toContain('2 of 240 points');
   expect(notes).toContain('3 excluded');
+});
+
+it('distinguishes duplicate run names and attributes only matching exclusions', async () => {
+  const a = series(RUN_A);
+  const other = {
+    ...a.descriptor,
+    acquisition: { ...a.descriptor.acquisition, id: RUN_B, source_kind: 'assay' as const },
+  };
+  const response = comparison([a, series(RUN_B)]);
+  serveCompare(api, () => ({
+    ...response,
+    runs: response.runs.map((run) => ({ ...run, name: 'Vessel' })),
+    quality_exclusions: [a.descriptor, other, { ...a.descriptor, unit_id: RUN_B }].map(
+      (descriptor, i) => ({
+        descriptor,
+        run_id: RUN_A,
+        variable_name: 'product_concentration',
+        unit: 'g/L',
+        quality: 'bad' as const,
+        count: i + 1,
+      })
+    ),
+  }));
+  await openView();
+  const chart = await exportPng();
+  const labels = (chart.getOption().graphic as { style?: { text?: string } }[]).map(
+    (g) => g.style?.text
+  );
+  expect(labels).toContain('Vessel (1)');
+  expect(labels).toContain('Vessel (2)');
+  expect(labels.filter((t) => t?.includes('excluded'))).toEqual([
+    expect.stringMatching(/^Vessel \(1\) · Online .*1 excluded/),
+  ]);
 });

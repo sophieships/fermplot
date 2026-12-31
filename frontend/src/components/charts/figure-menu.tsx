@@ -12,7 +12,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import type { RunEligibilityExclusion, RunQualityExclusion } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
+import { acquisitionDetailLabel, type SeriesDescriptor } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import type { ScientificProvenance } from './chart-export-provenance';
 import type { FigureSource } from './export-run-chart';
@@ -20,25 +22,36 @@ import { FLAGGED_MARKER_SERIES_ID } from './flagged-markers';
 
 export interface PanelContext {
   notes?: readonly string[];
-  exclusions?: readonly {
-    variable_name: string | null;
-    count: number;
-    quality?: string;
-    ineligibility_reason?: string;
-  }[];
+  exclusions?: readonly (RunQualityExclusion | RunEligibilityExclusion)[];
   name: string;
   provenance?: ScientificProvenance;
 }
 
-export function excludedNotes(exclusions: PanelContext['exclusions'], metric: string) {
-  return (
-    exclusions
-      ?.filter((entry) => entry.variable_name === metric)
-      .map(
-        (entry) =>
-          `${entry.count} excluded · ${humanizeCode(entry.quality ?? entry.ineligibility_reason ?? 'unknown')}`
-      ) ?? []
-  );
+export function excludedNotes(
+  exclusions: PanelContext['exclusions'],
+  metric: string,
+  descriptors: readonly SeriesDescriptor[],
+  names: string | ReadonlyMap<string, string>
+) {
+  return (exclusions ?? []).flatMap((entry) => {
+    if (entry.variable_name !== metric) return [];
+    const acquisitionId =
+      'descriptor' in entry ? entry.descriptor.acquisition.id : entry.acquisition_id;
+    const unitId = 'descriptor' in entry ? entry.descriptor.unit_id : entry.unit_id;
+    const match = descriptors.find(
+      ({ acquisition, unit_id, unit_symbol }) =>
+        acquisition.run_id === entry.run_id &&
+        acquisition.id === acquisitionId &&
+        unit_id === unitId &&
+        unit_symbol === entry.unit
+    );
+    if (!match) return [];
+    const run = typeof names === 'string' ? names : (names.get(entry.run_id) ?? entry.run_id);
+    const source = match.acquisition.source_kind === 'assay' ? 'Offline' : 'Online';
+    const detail = acquisitionDetailLabel(match.acquisition) ?? match.acquisition.id.slice(0, 8);
+    const reason = humanizeCode('quality' in entry ? entry.quality : entry.ineligibility_reason);
+    return [run + ' · ' + source + ' · ' + detail + ' · ' + entry.count + ' excluded · ' + reason];
+  });
 }
 
 export function visibleOption(option: object, instance: EChartsInstance | null) {

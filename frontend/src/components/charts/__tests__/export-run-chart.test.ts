@@ -199,3 +199,37 @@ it('refuses an empty browser raster without downloading a broken file', async ()
   await expect(exportFigure(source, 305, 300, 'png')).rejects.toThrow(RangeError);
   expect(downloads).toHaveLength(0);
 });
+
+it('draws faint members and open circle and downward triangle keys and wraps measured labels', async () => {
+  const { xml } = await vector({
+    grid: {},
+    xAxis: { type: 'value' },
+    yAxis: { type: 'value' },
+    series: [
+      {
+        type: 'line',
+        name: 'Long member name '.repeat(5),
+        data: [
+          [0, 5],
+          [1, 7],
+        ],
+        lineStyle: { color: 'red', width: 1, opacity: 0.32 },
+      },
+      ...flaggedPointSeries('Glucose', [{ hours: 1, value: 7, quality: 'suspect' }], 'blue'),
+      ...censoredAssaySeries(
+        '培養液の濃度'.repeat(10),
+        [{ hours: 1, value: 4, censoring: 'left' }],
+        'green'
+      ),
+    ],
+  });
+  const key = xml.querySelector('path[stroke="red"]:not([stroke-linejoin])');
+  expect(key?.getAttribute('stroke-opacity')).toBe('0.32');
+  const labels = Array.from(xml.querySelectorAll('text'), (e) => e.textContent);
+  expect(labels.filter((t) => t?.includes('member')).length).toBeGreaterThan(1);
+  expect(labels.filter((t) => t?.includes('培養液')).length).toBeGreaterThan(1);
+  expect(xml.querySelector('circle[stroke="blue"][fill="none"]')).not.toBeNull();
+  const triangle = xml.querySelector('polygon[stroke="green"][fill="none"]');
+  const coords = triangle?.getAttribute('points')?.split(' ').map(Number);
+  expect(coords?.[5]).toBeGreaterThan(coords?.[1] ?? 0);
+});

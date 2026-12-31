@@ -48,6 +48,7 @@ const WIDTH_STEP_PX = 50;
 
 interface RunTimeSeriesChartProps {
   notes?: readonly string[];
+  figureTitle?: string;
   data: RunDataResponse;
   layout: PlotLayout;
   assayResults?: RunAssayResult[];
@@ -66,6 +67,7 @@ interface RunTimeSeriesChartProps {
 
 export function RunTimeSeriesChart({
   notes = [],
+  figureTitle,
   data,
   layout,
   assayResults,
@@ -135,10 +137,10 @@ export function RunTimeSeriesChart({
       {option && (
         <FigureButton
           read={() => ({
-            name: `run-${data.run_id}-overlay`,
+            name: figureTitle ?? `run-${data.run_id}-overlay`,
             panels: [
               {
-                title: 'Run overlay',
+                title: figureTitle ?? 'Run overlay',
                 notes,
                 option: visibleOption(build(lightChartTheme()), chartRef.current),
               },

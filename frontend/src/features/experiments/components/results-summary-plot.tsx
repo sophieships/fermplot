@@ -48,7 +48,18 @@ export function ResultsSummaryPlot({
       ]
         .filter(Boolean)
         .join(' · '),
-      legend: [...model.levels, { label: 'Level mean', color: theme.foreground, symbol: 'line' }],
+      legend: [
+        ...model.levels,
+        { label: 'Level mean', color: theme.foreground, symbol: 'line' },
+        ...model.bounds.map(({ side, declared }) => ({
+          label: [side + ' limit', declared, response.output_unit?.symbol ?? response.balance_unit]
+            .filter(Boolean)
+            .join(' '),
+          color: theme.mutedForeground,
+          symbol: 'line',
+          dash: [5, 3],
+        })),
+      ],
       option: summaryPlotOption(panel, model, response, options, theme),
     }));
   const figures = figuresFor(model, theme);

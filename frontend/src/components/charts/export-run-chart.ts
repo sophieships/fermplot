@@ -14,7 +14,7 @@ interface FigurePanel {
   notes?: readonly string[];
   option: object;
   provenance?: ScientificProvenance;
-  legend?: readonly { label: string; color: string; symbol?: string }[];
+  legend?: readonly { label: string; color: string; symbol?: string; dash?: number[] }[];
 }
 export interface FigureSource {
   name: string;
@@ -23,6 +23,8 @@ export interface FigureSource {
 
 type Fields = Record<string, unknown>;
 interface Layer {
+  decoration?: boolean;
+  figureLabel?: string;
   type: string;
   name?: string;
   data?: unknown[];
@@ -71,12 +73,21 @@ function figureCsv(panels: FigurePanel[]) {
     const range = (zoom && dataZoomWindow(zoom, domain)) || domain;
     const inside = (x: unknown) => typeof x !== 'number' || !(x < range[0] || x > range[1]);
     for (const series of option.series) {
+      if (series.decoration) continue;
       const yAxis = list(option.yAxis)[series.yAxisIndex ?? 0];
-      const annotation = series.type === 'custom' && series.name?.startsWith('__fermplot_');
-      const name = annotation ? 'Event' : (series.name ?? panel.title);
-      const prefix = (layer: string) => [panel.title, name, layer, xAxis?.name, yAxis?.name];
+      const annotation = series.figureLabel;
+      const name = annotation ?? series.name ?? panel.title;
+      const prefix = (layer: string, label = name) => [
+        panel.title,
+        label,
+        layer,
+        xAxis?.name,
+        yAxis?.name,
+      ];
       for (const entry of series.data ?? []) {
-        const value = entry && typeof entry === 'object' && 'value' in entry ? entry.value : entry;
+        const item = entry && typeof entry === 'object' && 'value' in entry ? entry : null;
+        const value = item ? item.value : entry;
+        const note = item && 'name' in item ? item.name : undefined;
         const [x, y, z] = Array.isArray(value) ? value : [null, value];
         if (
           !inside(x) ||
@@ -87,7 +98,9 @@ function figureCsv(panels: FigurePanel[]) {
           ...prefix(annotation ? 'event' : series.type),
           position(xAxis, x),
           position(yAxis, y),
-          z
+          z,
+          undefined,
+          note
         );
       }
       for (const mark of [...(series.markArea?.data ?? []), ...(series.markLine?.data ?? [])]) {
@@ -103,7 +116,10 @@ function figureCsv(panels: FigurePanel[]) {
         const left = x !== undefined && x < range[0] ? range[0] : x;
         const right = end !== undefined && end > range[1] ? range[1] : end;
         add(
-          ...prefix(b ? 'interval' : 'reference'),
+          ...prefix(
+            b ? 'interval' : annotation ? 'event' : 'reference',
+            annotation && b ? a.name : name
+          ),
           position(xAxis, left),
           a.yAxis ?? a.coord?.[1],
           b?.coord?.[1],
