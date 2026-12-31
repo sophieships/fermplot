@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
+import { FormulaFields } from '@/components/formula-fields';
 import { LoadError } from '@/components/load-error';
 import { QuantityResult } from '@/components/quantity-result';
 import { Button } from '@/components/ui/button';
@@ -18,9 +19,11 @@ import {
 import type { components } from '@/lib/api/generated/openapi';
 import { type ChangeReason, toRequiredChangeReasonPayload } from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formulaDraft, type Operand, operand, withFormula } from '@/lib/quantity-formula';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import { runKeys } from '@/lib/run-query-keys';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import type { ScientificSpecV1 } from '@/lib/validation/experiment-responses.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type Bounds, QuantityPlot } from './quantity-plot';
 
@@ -29,6 +32,7 @@ type ScalarMethod = QuantitySpec['calculation']['method'];
 type Harvest = components['schemas']['HarvestTiterTemplate'];
 
 type EditorProps = Actions & {
+  quantities: QuantityRead[];
   initialMethod?: ScalarMethod;
   runId: string;
   row?: QuantityRead;
@@ -99,7 +103,7 @@ function isBiomass(item: QuantitySeries) {
   );
 }
 
-function inputFor(item: QuantitySeries, runId: string): QuantitySpec['input'] {
+function inputFor(item: QuantitySeries, runId: string): ScientificSpecV1['input'] {
   return {
     metric_id: item.metric_id,
     source_kind: item.acquisition.source_kind === 'assay' ? 'assay_results' : 'measurements',
@@ -122,6 +126,7 @@ export function QuantityEditor(props: EditorProps) {
   const { runId, dataRevision, catalogFingerprint, row } = props;
   const { scopeKey } = useCurrentUser();
   const [suspect, setSuspect] = useState(row?.spec.selection.quality.includes('suspect') ?? false);
+  const [copy, setCopy] = useState<QuantityRead>();
   const [selection, setSelection] = useState<string>();
   const [method, setMethod] = useState<ScalarMethod>(
     row?.spec.calculation.method ?? props.initialMethod ?? 'rate:v1'
@@ -142,19 +147,50 @@ export function QuantityEditor(props: EditorProps) {
       : !harvest || (item.quantity_kind === 'concentration' && !isBiomass(item))
   );
   const preferred = harvest ? choices.filter((item) => item.species === 'product') : choices;
-  const bound = row?.spec.input.acquisition_selection;
+  const bound = (copy ?? row)?.spec.input.acquisition_selection;
   const current = bound?.policy === 'explicit_per_run:v1' ? bound.bindings[0].acquisition_id : null;
   const selected = selection
     ? choices.find((item) => seriesKey(item) === selection)
     : current
       ? choices.find(
-          (item) => item.acquisition.id === current && item.metric_id === row?.spec.input.metric_id
+          (item) =>
+            item.acquisition.id === current &&
+            item.metric_id === (copy ?? row)?.spec.input.metric_id &&
+            item.assay_method === (copy ?? row)?.spec.input.assay_method
         )
       : preferred.length === 1
         ? preferred[0]
         : undefined;
   return (
     <fieldset disabled={props.busy} className="space-y-3">
+      {props.quantities.some((q) => operand(q.name, q.spec).length > 0) && (
+        <label className="grid gap-1 text-sm">
+          Copy a quantity definition
+          <select
+            className="h-9 rounded-md border bg-background px-2"
+            value={copy?.id ?? ''}
+            onChange={(e) => {
+              const q = props.quantities.find((q) => q.id === e.target.value);
+              if (!q) return;
+              setCopy(q);
+              setMethod(q.spec.calculation.method);
+              setSelection(undefined);
+              setSuspect(q.spec.selection.quality.includes('suspect'));
+            }}
+          >
+            <option disabled value="">
+              Choose a number
+            </option>
+            {props.quantities
+              .filter((q) => operand(q.name, q.spec).length > 0)
+              .map((q) => (
+                <option value={q.id} key={q.id}>
+                  {q.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       <div className="flex flex-wrap items-center gap-4">
         <label className="grid gap-1 text-sm">
           Quantity
@@ -162,6 +198,7 @@ export function QuantityEditor(props: EditorProps) {
             className="h-9 rounded-md border bg-background px-2"
             value={method}
             onChange={(e) => {
+              setCopy(undefined);
               setMethod(e.target.value as ScalarMethod);
               setSelection(undefined);
             }}
@@ -179,7 +216,10 @@ export function QuantityEditor(props: EditorProps) {
           <select
             className="h-9 rounded-md border bg-background px-2"
             value={selected ? seriesKey(selected) : ''}
-            onChange={(e) => setSelection(e.target.value)}
+            onChange={(e) => {
+              setCopy(undefined);
+              setSelection(e.target.value);
+            }}
           >
             <option value="" disabled>
               Choose a series
@@ -203,7 +243,10 @@ export function QuantityEditor(props: EditorProps) {
       )}
       {selected && (
         <QuantityForm
-          key={method + seriesKey(selected) + suspect}
+          key={method + seriesKey(selected) + suspect + copy?.id}
+          copy={copy}
+          operands={props.quantities.flatMap((q) => operand(q.name, q.spec))}
+          units={query.data.calculation_units ?? {}}
           method={method}
           harvest={query.data.harvest_titer}
           {...props}
@@ -216,6 +259,9 @@ export function QuantityEditor(props: EditorProps) {
 }
 
 function QuantityForm({
+  copy,
+  operands,
+  units,
   method,
   harvest,
   item,
@@ -226,6 +272,9 @@ function QuantityForm({
   busy,
   dataRevision,
 }: EditorProps & {
+  copy?: QuantityRead;
+  operands: Operand[];
+  units: Record<string, string | undefined>;
   item: QuantitySeries;
   suspect: boolean;
   method: ScalarMethod;
@@ -233,8 +282,13 @@ function QuantityForm({
 }) {
   const growth = method === 'rate:v1';
   const titer = method === 'event_value:v1';
-  const [all, setAll] = useState(!growth && row?.spec.selection.window.kind !== 'interval');
-  const [bounds, setBounds] = useState<Bounds>(() => initialBounds(item, row));
+  const [formula, setFormula] = useState(() =>
+    formulaDraft(row?.spec.formula, row?.spec.output.unit_id ?? undefined)
+  );
+  const [all, setAll] = useState(
+    !growth && (copy ?? row)?.spec.selection.window.kind !== 'interval'
+  );
+  const [bounds, setBounds] = useState<Bounds>(() => initialBounds(item, copy ?? row));
   const [name, setName] = useState(
     row?.name ?? (growth ? 'Growth rate' : titer ? harvest.label : METHOD_LABELS[method])
   );
@@ -275,13 +329,23 @@ function QuantityForm({
         output: { unit_id: rate.output_unit_id },
       };
   } else if (all || valid) {
-    spec = {
-      schema_version: 1,
-      input,
-      selection: { quality, window: all ? { kind: 'all' } : window },
-      calculation: { method },
-      output,
-    };
+    const errors: string[] = [];
+    const effective = withFormula(
+      {
+        schema_version: 1,
+        input,
+        selection: {
+          quality,
+          window: all ? { kind: 'all' } : window,
+          missing_policy: 'no_result_with_reason',
+        },
+        calculation: { method, parameters: {} },
+        output: { unit_id: item.unit_id, dimensionless: false },
+      },
+      formula,
+      errors
+    );
+    spec = errors.length ? null : effective;
   }
   const reviewed =
     preview.data && JSON.stringify(preview.variables) === JSON.stringify(spec)
@@ -371,6 +435,16 @@ function QuantityForm({
           No log-linear rate is approved for this series and unit. Check the catalog plan.
         </div>
       )}
+      {!growth && !titer && (
+        <FormulaFields
+          draft={formula}
+          choices={operands}
+          basis={item.unit_id}
+          name={copy?.name ?? item.name}
+          units={units}
+          onChange={setFormula}
+        />
+      )}
       {row && reason.fields}
       {preview.isError && <div role="alert">{getApiErrorMessage(preview.error)}</div>}
       {reviewed && reviewed.data_revision !== dataRevision && (
@@ -390,6 +464,7 @@ function QuantityForm({
         {reviewed && (
           <Button
             disabled={
+              Boolean(spec?.formula && reviewed.value.result.reason) ||
               !name.trim() ||
               busy ||
               reviewed.data_revision !== dataRevision ||

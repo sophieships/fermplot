@@ -20,6 +20,10 @@ def _consumed_units(context: RetainedManifestContext) -> list[RetainedUnit]:
     units = {unit.id: unit for unit in context.units}
     consumed = set()
     roots = [context.spec.output.unit_id, context.plan.consumed_approval.canonical_unit_id]
+    if context.spec.formula:
+        roots.append(context.spec.formula.input_unit_id)
+        if context.spec.formula.right:
+            roots.append(context.spec.formula.right.unit_id)
     if context.rate is not None:
         roots.extend(
             [

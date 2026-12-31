@@ -139,7 +139,7 @@ class ResponseCatalogue:
 
     def digest(self, spec: ScientificSpecV1, approval: PilotMetricApproval) -> str:
         """Hash the result's metric, conversion trees, lookup claims, species and rate row."""
-        if spec.input.titer_basis in {"cell_content", "mass_fraction"}:
+        if spec.formula or spec.input.titer_basis in {"cell_content", "mass_fraction"}:
             return canonical_digest(read_catalog_epoch(self.db), ASCII_COMPACT_FINITE_STR)
         metric = self.db.get(MeasurementType, spec.input.metric_id, populate_existing=True)
         output = spec.output.unit_id
@@ -337,12 +337,19 @@ def balance_approval_digest(approvals: Mapping[str, PilotMetricApproval]) -> str
 
 
 def plan_approval_digest(
-    spec: ScientificSpecV1, approval: PilotMetricApproval | None, rate_pin: RateUnitPin | None
+    spec: ScientificSpecV1,
+    approval: PilotMetricApproval | None,
+    rate_pin: RateUnitPin | None,
+    partner: PilotMetricApproval | None = None,
 ) -> str | None:
     """Hash the metric approval and the exact rate approval and pin, when applicable."""
     if approval is None:
         return None
     content = _approval_content(approval)
+    if spec.formula and spec.formula.right:
+        if partner is None:
+            return None
+        content["partner"] = _approval_content(partner)
     rate = matching_rate_approval(spec, approval)
     if rate is not None:
         content["rate_approval"] = rate.model_dump(mode="json")

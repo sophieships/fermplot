@@ -130,6 +130,8 @@ def check_bound_instances(
     db: Session, spec: ResponseSpec, check_run: Callable[[UUID], None]
 ) -> None:
     inputs = (spec.input,) if spec.schema_version == 1 else spec_inputs(spec).values()
+    if spec.schema_version == 1 and spec.formula and spec.formula.right:
+        check_bound_instances(db, spec.formula.right.specification(), check_run)
     for given in inputs:
         acquisitions = given.acquisition_selection
         if acquisitions.policy == "explicit_per_run:v1":

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.catalogue_readiness import RateApproval
@@ -39,6 +39,7 @@ class QuantityInputs(Closed):
     harvest_titer: HarvestTiterTemplate
     data_revision: Revision
     series: list[QuantitySeries]
+    calculation_units: dict[str, UUID] = Field(default_factory=dict)
 
 
 class QuantitySelection(Closed):

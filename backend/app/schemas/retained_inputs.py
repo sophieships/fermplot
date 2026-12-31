@@ -319,6 +319,20 @@ class RetainedRateContext(_RetainedModel):
     approval: RateApproval
 
 
+class FormulaReading(Closed):
+    hours: FiniteFloat | None
+    value: FiniteFloat | None
+    sample: UUID | None
+    reason: str | None
+
+
+class CalculationEvidence(Closed):
+    formula: str
+    left: list[FormulaReading]
+    right: list[FormulaReading]
+    omitted: int
+
+
 class RetainedScalarResult(_RetainedModel, ResponseModel):
     """The scalar evaluator outcome stored in existing AnalysisResult history."""
 
@@ -333,7 +347,8 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     time_hours: FiniteFloat | None = None
     event_time_hours: FiniteFloat | None = None
     distance_hours: FiniteFloat | None = None
-    evaluator_version: Literal[1, 2, 3]
+    evaluator_version: Literal[1, 2, 3, 4]
+    calculated: CalculationEvidence | None = Field(default=None, exclude_if=lambda v: v is None)
     titer_basis: TiterBasis | None = Field(default=None, exclude_if=lambda value: value is None)
     titer_partners: tuple[TiterPartner, ...] | None = Field(
         default=None, max_length=8, exclude_if=lambda value: value is None
@@ -386,6 +401,12 @@ class ScalarSnapshotContext(_RetainedModel, ResponseModel):
     catalogue_epoch: int = Field(ge=0)
     plan: RetainedPlanIdentity
     spec: ScientificSpecV1
+    partner_approval: PilotMetricApproval | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    partner_acquisition: AcquisitionRead | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     metric: dict[str, JsonValue]
     units: tuple[RetainedUnit, ...]

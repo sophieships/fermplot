@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.auth import active_workspace
 from app.core.analysis_event_choices import event_value_tolerance_by_source
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import MeasurementType
+from app.models.domain import MeasurementType, Unit
 from app.schemas.auth import Principal
 from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.run_quantities import QuantityInputs, QuantitySeries
@@ -111,5 +111,11 @@ def quantity_inputs(
                 )
             )
     return QuantityInputs(
-        harvest_titer=HARVEST_TITER, data_revision=str(run.data_revision), series=series
+        calculation_units={
+            unit.symbol: unit.id
+            for unit in db.scalars(select(Unit).where(Unit.symbol.in_(["1", "g/L"])))
+        },
+        harvest_titer=HARVEST_TITER,
+        data_revision=str(run.data_revision),
+        series=series,
     )

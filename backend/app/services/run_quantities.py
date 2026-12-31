@@ -39,6 +39,7 @@ from app.services.audit import stage_required_audit
 from app.services.balance.retained import ResponsePlanAdmission
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import event_window_authoring_issue
+from app.services.formula_units import valid_declaration
 from app.services.growth_suggestion import doubling_time
 from app.services.jobs import NewJob, enqueue
 from app.services.pilot_catalogue_plans import require_current_plan_catalogue
@@ -225,6 +226,12 @@ def write_quantity(
                 RefusalKind.CONFLICT,
                 "quantity_review_changed",
                 message="The inputs changed. Preview the quantity again.",
+            )
+        if not valid_declaration(db, spec):
+            raise Refusal(
+                RefusalKind.INVALID,
+                "output_unit_incompatible",
+                message="Choose compatible units for this calculation.",
             )
         job_id = enqueue(
             db,

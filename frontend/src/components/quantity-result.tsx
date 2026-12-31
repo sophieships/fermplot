@@ -3,6 +3,7 @@ import { formatMeasurement, formatMeasurementBounds } from '@/lib/format-measure
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import { scalarDisplay } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
+import { CalculationDetails } from './calculation-details';
 
 type Value = components['schemas']['QuantityValue'];
 
@@ -31,7 +32,7 @@ export function QuantityResult({ value }: { value: Value }) {
     <div className="space-y-1 text-sm tabular-nums">
       <div className="flex flex-wrap items-baseline gap-x-3">
         <strong className="text-base">{display.text}</strong>
-        {display.detail && <span>{display.detail}</span>}
+        {display.detail && display.detail !== 'Calculated' && <span>{display.detail}</span>}
         {interval?.interval_low != null && interval.interval_high != null && (
           <span>
             95% CI{' '}
@@ -41,8 +42,10 @@ export function QuantityResult({ value }: { value: Value }) {
         )}
       </div>
       <div>
-        {value.metric} · {method} · {windowLabel(window)} · {result.accounting.included} readings
+        {value.metric} · {spec.formula ? null : method + ' · '}
+        {windowLabel(window)} · {result.accounting.included} readings reviewed
       </div>
+      <CalculationDetails evidence={result.calculated} />
       {value.doubling_time_hours !== null && (
         <div>
           Doubling time of {value.metric} · {formatMeasurement(value.doubling_time_hours, 'h')}

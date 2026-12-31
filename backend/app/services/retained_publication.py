@@ -353,6 +353,7 @@ def publish_retained_execution(
                 scalar_context.spec,
                 approval if isinstance(approval, PilotMetricApproval) else None,
                 scalar_context.rate.relation if scalar_context.rate is not None else None,
+                scalar_context.partner_approval,
             ),
         )
         scalar = scalar_context.result

@@ -221,6 +221,10 @@ def require_current_plan_catalogue(
 
 def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:
     """Require the exact reviewed observation basis and rate result tuple when applicable."""
+    if spec.formula and spec.formula.right:
+        refusal = plan_admission_refusal(plan, spec=spec.formula.right.specification())
+        if refusal is not None:
+            return refusal
     approvals = {approval["metric_id"]: approval for approval in plan["metrics"]}
     approval = approvals.get(str(spec.input.metric_id))
     if approval is None:

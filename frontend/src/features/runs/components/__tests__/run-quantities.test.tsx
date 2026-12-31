@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
-import type { QuantitySeries } from '@/lib/api/endpoints/runs';
+import type { QuantityRead, QuantitySeries } from '@/lib/api/endpoints/runs';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { RunQuantities } from '../run-quantities';
 import { runId } from './analysis-tab-fixtures';
@@ -41,6 +41,7 @@ it('reviews a typed window with the plotted acquisition and quality before savin
   api.on('get', '/api/runs/{run_id}/quantities/inputs', {
     data_revision: '3',
     series: [series],
+    calculation_units: {},
     harvest_titer: {
       quantity: 'harvest_titer',
       label: 'Harvest titer',
@@ -82,4 +83,76 @@ it('reviews a typed window with the plotted acquisition and quality before savin
     })
   );
   expect(api.requestsTo('post', '/api/runs/{run_id}/quantities')).toHaveLength(0);
+});
+
+it('copies the two reviewed definitions and asks for a unitless ratio', async () => {
+  const api = stubApiFetch();
+  const named = (id: string, method: 'max:v1' | 'min:v1'): QuantityRead => ({
+    id,
+    name: id,
+    state: 'succeeded',
+    job_id: id,
+    failure: null,
+    selection: null,
+    published: null,
+    spec: {
+      schema_version: 1,
+      input: {
+        metric_id: series.metric_id,
+        source_kind: 'measurements',
+        acquisition_selection: {
+          policy: 'explicit_per_run:v1',
+          bindings: [{ run_id: runId, acquisition_id: series.acquisition.id }],
+        },
+        assay_method: null,
+      },
+      selection: {
+        window: { kind: 'all' },
+        quality: ['good'],
+        missing_policy: 'no_result_with_reason',
+      },
+      output: { unit_id: 'grams', dimensionless: false },
+      calculation: { method, parameters: {} },
+    },
+  });
+  api.on('get', '/api/runs/{run_id}/quantities', [named('Peak', 'max:v1'), named('Low', 'min:v1')]);
+  api.on('get', '/api/runs/{run_id}/quantities/inputs', {
+    data_revision: '3',
+    series: [series],
+    calculation_units: { '1': 'ratio' },
+    harvest_titer: {
+      quantity: 'harvest_titer',
+      label: 'Harvest titer',
+      method: 'event_value:v1',
+      window: {
+        kind: 'event',
+        event: { policy: 'unique_event_kind:v1', event_kind: 'final_harvest' },
+      },
+      selection: 'prior',
+      tolerance_rule: 'event_value_tolerance_by_source:v1',
+      source_kind: 'assay_results',
+      titer_basis: 'concentration',
+    },
+  });
+  api.on('post', '/api/runs/{run_id}/quantities/preview', () => new Promise(() => {}));
+  await renderApp(
+    <RunQuantities runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} canEdit />
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
+  await user.selectOptions(await screen.findByLabelText('Copy a quantity definition'), 'Peak');
+  await user.selectOptions(screen.getByLabelText('After summarizing'), 'ratio:v1');
+  await user.selectOptions(screen.getByLabelText('Second quantity'), 'Low');
+  await user.click(screen.getByRole('button', { name: 'Preview' }));
+  await waitFor(() =>
+    expect(api.lastRequest('post', '/api/runs/{run_id}/quantities/preview').body).toMatchObject({
+      calculation: { method: 'max:v1' },
+      formula: {
+        operation: 'ratio:v1',
+        left_name: 'Peak',
+        right: { name: 'Low', method: 'min:v1' },
+      },
+      output: { unit_id: 'ratio' },
+    })
+  );
 });

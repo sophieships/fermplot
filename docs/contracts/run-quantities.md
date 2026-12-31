@@ -26,6 +26,16 @@ removed job cannot publish. The response worker shares its workspace slots,
 storage reservations, evaluator and publication transaction with experiment jobs.
 Published analysis runs, results and input manifests survive removal.
 
+## Calculation evidence
+
+A scalar may carry one versioned `formula`. It embeds a second definition or
+a factor with its unit. Both inputs use one snapshot, storage reservation,
+combined observation limit and publication. The review covers the copied
+definitions. Retained observations identify their side in `input_key`.
+The result includes `calculated` with a readable formula, input values, times,
+sample IDs, exclusion reasons and the count beyond the displayed evidence limit.
+Compare and run exports use that published result.
+
 ## Growth review
 
 Opening the editor requests `GET /inputs`. It lists distinct approved acquisitions

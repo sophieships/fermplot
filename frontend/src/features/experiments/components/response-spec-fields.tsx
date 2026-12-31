@@ -1,7 +1,9 @@
+import { FormulaFields } from '@/components/formula-fields';
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
+import { formulaDraft, type Operand } from '@/lib/quantity-formula';
 import { MethodNameSchema, RateFitSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import type { ResponseDraft } from '../lib/response-drafts';
@@ -22,6 +24,7 @@ export function ResponseSpecFields({
   experimentId,
   id,
   draft,
+  operands = [],
   metrics,
   units,
   toleranceDefaults,
@@ -34,6 +37,7 @@ export function ResponseSpecFields({
   experimentId: string;
   id: string;
   draft: SpecDraft;
+  operands?: Operand[];
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
   toleranceDefaults?: EventToleranceDefaults;
@@ -109,7 +113,7 @@ export function ResponseSpecFields({
           quantity={quantity}
           fixedBasis={fixedBasis}
           disabled={disabled || (Boolean(quantity) && !toleranceDefaults)}
-          onChange={onChange}
+          onChange={(next) => onChange({ ...next, formula: formulaDraft() })}
         />
         {isRate && (
           <>
@@ -186,13 +190,17 @@ export function ResponseSpecFields({
           </>
         )}
         <div>
-          <Label htmlFor={`${id}-output`}>Output unit</Label>
+          <Label htmlFor={`${id}-output`}>
+            {draft.formula?.operation ? 'Reading unit' : 'Output unit'}
+          </Label>
           <select
             id={`${id}-output`}
             className={designSelectClass}
             value={draft.outputChoice}
             disabled={disabled || (isRate && !outputUnits.length)}
-            onChange={(event) => set('outputChoice', event.target.value)}
+            onChange={(event) =>
+              onChange({ ...draft, outputChoice: event.target.value, formula: formulaDraft() })
+            }
           >
             <option value="">Choose a unit</option>
             {draft.outputChoice && !outputUnits.some((unit) => unit.id === draft.outputChoice) && (
@@ -239,6 +247,19 @@ export function ResponseSpecFields({
           Include suspect observations
         </label>
       </div>
+      {!quantity &&
+        !isRate &&
+        draft.method !== 'event_value:v1' &&
+        (!draft.titerBasis || draft.titerBasis === 'concentration') && (
+          <FormulaFields
+            draft={draft.formula ?? formulaDraft()}
+            choices={operands}
+            basis={draft.outputChoice}
+            name={metric?.display_name ?? 'First summary'}
+            units={Object.fromEntries(units.map((u) => [u.symbol, u.id]))}
+            onChange={(formula) => set('formula', formula)}
+          />
+        )}
       {draft.acquisitionPolicy === 'explicit' && (
         <ResponseBindingsEditor
           experimentId={experimentId}

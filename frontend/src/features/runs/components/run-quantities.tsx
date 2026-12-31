@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { QuantityResult } from '@/components/quantity-result';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,13 @@ import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';
-import { QuantityEditor, QuantityRemoval } from './quantity-editor';
+
+const QuantityEditor = lazy(() =>
+  import('./quantity-editor').then((m) => ({ default: m.QuantityEditor }))
+);
+const QuantityRemoval = lazy(() =>
+  import('./quantity-editor').then((m) => ({ default: m.QuantityRemoval }))
+);
 
 export function RunQuantities({
   canEdit,
@@ -32,7 +38,7 @@ export function RunQuantities({
   const [editor, setEditor] = useState<{
     action: 'declare' | 'remove' | 'edit';
     row?: QuantityRead;
-    initialMethod?: 'event_value:v1';
+    initialMethod?: 'event_value:v1' | 'last:v1';
   } | null>(null);
   const command = useReceiptCommand({
     invalidate: [runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint)],
@@ -69,6 +75,13 @@ export function RunQuantities({
             >
               Add quantity
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditor({ action: 'declare', initialMethod: 'last:v1' })}
+            >
+              Add calculation
+            </Button>
             <Button size="sm" onClick={() => setEditor({ action: 'declare' })}>
               Add growth rate
             </Button>
@@ -78,11 +91,12 @@ export function RunQuantities({
       <CardContent className="space-y-3">
         {command.error && <div role="alert">{command.error}</div>}
         {canEdit && editor && (
-          <>
+          <Suspense fallback={<Skeleton className="h-24" />}>
             {editor.action === 'remove' && editor.row ? (
               <QuantityRemoval row={editor.row} save={save} busy={command.busy} />
             ) : (
               <QuantityEditor
+                quantities={quantities.data}
                 initialMethod={editor.initialMethod}
                 runId={runId}
                 dataRevision={dataRevision}
@@ -103,7 +117,7 @@ export function RunQuantities({
             >
               Cancel
             </Button>
-          </>
+          </Suspense>
         )}
         <ul className="divide-y">
           {quantities.data.map((row) => {

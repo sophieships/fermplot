@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { CalculationDetails } from '@/components/calculation-details';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,7 +46,7 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
     <div className="space-y-3">
       <p className="text-lg font-medium">
         {display.text}
-        {display.detail && (
+        {display.detail && display.detail !== 'Calculated' && (
           <span className="text-muted-foreground ml-2 text-sm font-normal">{display.detail}</span>
         )}
       </p>
@@ -63,6 +64,7 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
           <dd className="font-mono tabular-nums">{snapshot.selected_count}</dd>
         </div>
       </dl>
+      <CalculationDetails evidence={snapshot.result.calculated} />
       <RateEvidence
         scalar={snapshot.result}
         rate={snapshot.rate}
