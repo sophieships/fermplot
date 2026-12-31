@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import codecs
 import re
-from collections import Counter
-from collections.abc import Callable, Mapping
+from collections import Counter, deque
+from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import CancelledError
 from dataclasses import dataclass, field
+from itertools import islice
+from threading import Event
 
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.container import (
@@ -140,16 +143,27 @@ def _data_like(cells: list[str]) -> bool:
     return valued > 0 and DATA_SHARE * valued >= len(filled)
 
 
-def _header(lines: list[str], char: str, width: int) -> int:
-    rows = [(index, loose_cells(line, char)) for index, line in enumerate(lines) if line.strip()]
-    data = [len(cells) == width and _data_like(cells) for _, cells in rows]
-    for start in range(len(rows)):
-        run = data[start : start + DATA_RUN]
-        if not run[0] or sum(run) < len(run) - (len(run) == DATA_RUN):
-            continue
-        if start == 0 or len(rows[start - 1][1]) != width:
-            break
-        return rows[start - 1][0]
+def _header(lines: list[str], char: str, width: int, stop: Event | None) -> int:
+    def candidates() -> Iterator[tuple[int, bool, bool]]:
+        for index, line in enumerate(lines):
+            if stop and stop.is_set():
+                raise CancelledError
+            if line.strip():
+                cells = loose_cells(line, char)
+                fits = len(cells) == width
+                yield index, fits, fits and _data_like(cells)
+
+    rows = candidates()
+    run = deque(islice(rows, DATA_RUN))
+    previous = None
+    while run:
+        if run[0][2] and sum(r[2] for r in run) >= len(run) - (len(run) == DATA_RUN):
+            if previous is None or not previous[1]:
+                break
+            return previous[0]
+        previous = run.popleft()
+        if following := next(rows, None):
+            run.append(following)
     raise _not_tabular("No row of column names sits above rows of numbers", "no_header")
 
 
@@ -184,7 +198,9 @@ def _units_row(lines: list[str], char: str, width: int, found: int) -> tuple[int
     return found, None
 
 
-def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
+def read_sheet(
+    data: bytes, header_row: int | None = None, *, draft: bool = False, stop: Event | None = None
+) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
 
     Raises:
@@ -200,7 +216,9 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     delimiter, width = _delimiter(lines)
     char = DELIMITERS[delimiter]
     if header_row is None:
-        header_index, units_index = _units_row(lines, char, width, _header(lines, char, width))
+        header_index, units_index = _units_row(
+            lines, char, width, _header(lines, char, width, stop)
+        )
     else:
         header_index, width = _chosen(lines, char, header_row)
         below = lines[header_index + 1] if header_index + 1 < len(lines) else ""
@@ -211,6 +229,13 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
-    body = tuple((index, cells) for index, cells in rows if cells is not None)
+    # Bound proposal inference by both rows and cells, but validate every line.
+    body = []
+    limit = min(SAMPLE_LINES, 100_000 // width) if draft else len(lines)
+    for index, cells in rows:
+        if stop and stop.is_set():
+            raise CancelledError
+        if cells is not None and len(body) < limit:
+            body.append((index, cells))
     container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
-    return Sheet(container, header_index, header, units, body)
+    return Sheet(container, header_index, header, units, tuple(body))

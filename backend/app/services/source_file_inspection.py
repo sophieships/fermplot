@@ -252,7 +252,7 @@ def inspect_staged_file(
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
         inspected.data = path.read_bytes()
-        table = read_sheet(inspected.data, header_row)
+        table = read_sheet(inspected.data, header_row, draft=True)
         return inspected.drafted(db, table, propose_sheet(table))
     except LayoutRefusal as exc:
         if exc.code in CHOICE_REFUSALS:
@@ -281,7 +281,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
         elif name.endswith(DELIMITED_EXTENSIONS):
             admit_size(row, "delimited")
             inspected.data = data
-            draft = read_sheet(data, None)
+            draft = read_sheet(data, draft=True)
     except (LayoutRefusal, Refusal):
         draft = None
     found = inspected.matched(db, draft)
