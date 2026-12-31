@@ -15677,6 +15677,8 @@
               "day_first",
               "month_first",
               "year_first",
+              "unix_s",
+              "unix_ms",
               "excel_1900",
               "excel_1904"
             ],
@@ -15707,9 +15709,15 @@
             "type": "string"
           },
           "minutes_first": {
-            "default": false,
-            "title": "Minutes First",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes First"
           }
         },
         "required": [
@@ -54915,6 +54923,8 @@
               "day_first",
               "month_first",
               "year_first",
+              "unix_s",
+              "unix_ms",
               "excel_1900",
               "excel_1904"
             ],
