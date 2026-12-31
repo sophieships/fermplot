@@ -221,6 +221,15 @@ def test_productivity_reference_values(case, variant, expected, sample_share):
 
 
 @pytest.mark.reference
+def test_supernatant_productivity_uses_the_liquid_fraction_of_the_harvest():
+    # 10 g/L over 20 h gives 0.5 g/(L·h) in broth and 0.4 at 80% liquid.
+    broth = _evaluate(BATCH, liquid_fraction=0.8)
+    supernatant = _evaluate(BATCH, liquid_fraction=0.8, matrix="supernatant")
+    assert balance_value(broth) == pytest.approx(0.5)
+    assert balance_value(supernatant) == pytest.approx(0.4)
+
+
+@pytest.mark.reference
 def test_final_harvest_between_volume_readings_needs_no_order_assumption():
     case = ([(0, 2), (3, 2), (5, 0.5)], [(4, 5, 1.5, "final_harvest")])
     result = _evaluate(case, closing_hours=4, extra_readings=[(1, 1)])

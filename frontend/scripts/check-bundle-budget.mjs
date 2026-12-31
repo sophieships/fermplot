@@ -6,10 +6,12 @@ const metricsFile = '../scripts/metrics-baseline.json';
 const metric = 'frontend.route_js_budget_bytes';
 const manifest = JSON.parse(readFileSync('dist/.vite/manifest.json', 'utf8'));
 const entryKey = Object.keys(manifest).find((key) => manifest[key].isEntry);
+if (!entryKey) throw new Error('No application entry point in dist/.vite/manifest.json.');
 const gzipBytes = new Map();
 
 function staticFiles(key, files = new Set()) {
   const chunk = manifest[key];
+  if (!chunk) throw new Error(`Missing expected entry "${key}" in dist/.vite/manifest.json.`);
   if (files.has(chunk.file)) return files;
   files.add(chunk.file);
   for (const imported of chunk.imports ?? []) staticFiles(imported, files);

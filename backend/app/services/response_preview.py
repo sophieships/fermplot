@@ -152,7 +152,9 @@ def request_digest(request: ResponsePreviewRequest) -> str:
     return canonical_spec_digest(request.model_dump(mode="json"))
 
 
-def check_preview_plan(db: Session, plan: ActivePlan, epoch: int, spec: ResponseSpec) -> None:
+def check_preview_plan(
+    db: Session, plan: ActivePlan, epoch: int, spec: ResponseSpec
+) -> ResponsePlanAdmission:
     """Apply the same input, partner and output checks as a saved response."""
     admission = ResponsePlanAdmission(db, plan.registration, epoch, strict=True)
     if issue := admission.spec_refusal(spec):
@@ -160,6 +162,7 @@ def check_preview_plan(db: Session, plan: ActivePlan, epoch: int, spec: Response
             {"metric_code": admission.missing_code} if admission.missing_code is not None else {}
         )
         raise Refusal(RefusalKind.CONFLICT, issue[0], headers=NO_STORE, detail_fields=fields)
+    return admission
 
 
 def admit_preview(
