@@ -76,7 +76,6 @@ def sample_withdrawals(
     samples: Sequence[Sample | SampleFacts],
     *,
     has_sampled_volume: bool,
-    require_complete_harvests: bool = True,
 ) -> Withdrawals:
     """Return the balance's withdrawal input from a run's samples.
 
@@ -88,7 +87,7 @@ def sample_withdrawals(
     without_time: list[str] = []
     without_volume: list[str] = []
     final_times: list[float] = []
-    incomplete_harvest = False
+    incomplete_draw = False
     for sample in sorted(samples, key=lambda sample: sample.sample_code):
         time, volume = sample.sample_time_hours, sample.volume_ml
         harvest = sample.withdrawal_kind in HARVEST_KINDS
@@ -99,23 +98,21 @@ def sample_withdrawals(
         if time is not None and volume is not None:
             (harvested if harvest else sampled).append((time, volume / _ML_PER_L))
             continue
-        if harvest:
-            if not require_complete_harvests:
-                continue
-            incomplete_harvest = True
+        if not harvest:
+            incomplete_draw = True
         if time is None:
             without_time.append(sample.sample_code)
         if volume is None:
             without_volume.append(sample.sample_code)
     source = WithdrawalSource.CHANNEL if has_sampled_volume else WithdrawalSource.SAMPLES
-    if without_time or without_volume:
+    if incomplete_draw:
         source = WithdrawalSource.NOT_SUPPLIED
     return Withdrawals(
         source,
         tuple(sorted(sampled)) if source is WithdrawalSource.SAMPLES else None,
         tuple(without_time),
         tuple(without_volume),
-        () if incomplete_harvest else tuple(sorted(harvested)),
+        tuple(sorted(harvested)),
         min(final_times, default=None),
     )
 

@@ -42,7 +42,14 @@ def brief(lab, folder, truth=None):
         if target.calculation:
             request["calculation"] = target.calculation
             if not (truth and truth.private_inputs):
+                for job in lab.sample_jobs:
+                    if job.metric == target.metric and job.window_h[1] == target.time:
+                        request["method"] = job.method
                 request["inputs"] = target.model_dump()["inputs"]
+                for item in request["inputs"]:
+                    if isinstance(item, dict):
+                        source = catalog[item["metric"]]
+                        item.update(code=source.code, label=source.label, unit=source.unit)
         requested.append(request)
     names = [name for name in lab.files if (folder / name).is_file()]
     vessels = {}
@@ -68,6 +75,7 @@ def brief(lab, folder, truth=None):
         job=lab.job,
         files=[str(folder / name) for name in names],
         vessels=vessels,
+        channels={name: metric.label for name, metric in lab.catalog().items() if metric.code},
         analytes={key: catalog[label].label for key, label in CEDEX.items() if label in catalog},
         requested=requested,
     )

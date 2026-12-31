@@ -15,6 +15,7 @@ from app.core.layout_profile.cells import (
     read_time,
     read_value,
 )
+from app.core.layout_profile.column_names import INSTRUMENT
 from app.core.layout_profile.columns import (
     Elapsed,
     ElapsedHms,
@@ -25,6 +26,7 @@ from app.core.layout_profile.columns import (
 from app.core.layout_profile.draft_rows import Filled, PackedColumn
 from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
+from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
 from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME, TIMEISH
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit, without_measured_unit
@@ -289,13 +291,19 @@ def type_time(
         unit_cell: Its units-row cell, when the file has a units row.
         clock: Companion time-of-day column paired with this date.
     """
-    if not cells:
+    if not cells or INSTRUMENT.search(header):
         return None
     shown = tuple(Cell(index + 1, position, text) for index, text in islice(cells, EVIDENCE_CELLS))
     if any(re.match(r"\d{1,4}[./-]\d{1,2}[./-]", t) for _, t in cells):
         dates = _dates(cells, decimal, shown, clock)
         if dates is not None:
             return dates
+        if clock is not None:
+            raise LayoutRefusal(
+                LAYOUT_NOT_TABULAR,
+                "Check the date order and dates beside the clock.",
+                {"column_position": position},
+            )
     matched = sum(_HMS.fullmatch(t) is not None for _, t in cells)
     if matched == len(cells):
         return _hms(header, cells, shown)
@@ -317,6 +325,15 @@ def type_time(
     if header.casefold() == "tag" and not numbers:
         return None
     if numbers == len(cells):
+        if not named and not stamped and position == 0 and header_unit(header) in {"h", "d", "min"}:
+            readings = (read_value(ungroup(t, decimal), decimal) for _, t in cells)
+            first = previous = next(readings)
+            for reading in readings:
+                if reading < previous:
+                    break
+                previous = reading
+            else:
+                named = previous > first
         if named or stamped:
             second = Timestamp(kind="timestamp", format="unix_s")
             millisecond = Timestamp(kind="timestamp", format="unix_ms")
@@ -359,6 +376,12 @@ def time_questions(typings: dict[int, TimeTyping]) -> list[Question]:
         choices = [(p, choice) for p, typing in group.items() for choice in typing.choices]
         options = []
         for option_id in dict.fromkeys(choice.id for _, choice in choices):
+            if (
+                option_id == "unread"
+                and len(typings) == 1
+                and any(c.id == "elapsed_hms" and c.column is not None for _, c in choices)
+            ):
+                continue
             same = [(p, choice) for p, choice in choices if choice.id == option_id]
             sets = {f"columns.{p}": c.column for p, c in same if c.column is not None}
             counts = [c.explains for _, c in same if c.explains is not None]

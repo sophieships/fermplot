@@ -121,6 +121,7 @@ class SourceCellOrigin(Closed):
     kind: Literal["source_cell"]
     data_source_id: UUID
     row_index: int = Field(ge=0)
+    cell: str | None = Field(default=None, exclude_if=lambda value: value is None)
     column_name: str = Field(min_length=1)
 
 

@@ -39,6 +39,7 @@ _CODE_SOURCES = (
     "core/layout_profile/cells.py",
     "core/layout_profile/container.py",
     "core/layout_profile/executor.py",
+    "core/layout_profile/joint_keys.py",
     "core/layout_profile/refusal.py",
     "core/layout_profile/samples.py",
     "core/layout_profile/unread_rows.py",

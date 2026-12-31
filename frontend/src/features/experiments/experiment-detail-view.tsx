@@ -7,16 +7,17 @@ import { Notes } from '@/components/notes/notes';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isExperimentNotFound, useExperiment } from '@/hooks/use-experiment';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { pluralize } from '@/lib/count-label';
+import { dynamic } from '@/lib/dynamic';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { UuidSchema } from '@/lib/validation/common.schema';
-import { ExperimentActivity } from './components/experiment-activity';
 import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentCompletions } from './components/experiment-completions';
 import { ExperimentDesign } from './components/experiment-design';
@@ -34,6 +35,11 @@ import { ExperimentRunsSection } from './components/experiment-runs-section';
 import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { StudyResults } from './components/study-results';
 import { experimentDisplayName, experimentRunsLink } from './lib/experiment-utils';
+
+const ExperimentActivity = dynamic(
+  () => import('./components/experiment-activity').then((module) => module.ExperimentActivity),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
 
 const experimentRoute = getRouteApi('/_dashboard/experiments/$id');
 

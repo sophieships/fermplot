@@ -86,6 +86,7 @@ def _mass_harvest(lab):
         source="weight_over_density",
         metric_id=str(weight),
         broth_mass_tared=True,
+        evaporation={"form": "constant", "g_per_h": 0, "source": "Closed vessel"},
         density={"form": "constant", "g_per_l": 1020, "source": "Pycnometer"},
     )
     _write(lab, "POST", "/solutions", 201, name="Feed", channel_metric_id=str(feed), lines=[])

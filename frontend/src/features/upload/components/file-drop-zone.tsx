@@ -1,6 +1,6 @@
 import { type DragEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { type DropItem, dropped } from '@/features/upload-batch';
+import { type DropItem, dropped, preloadExperimentDrop } from '@/features/upload-batch';
 import { importText } from '@/lib/import-message';
 
 export function isSystemFile(path: string) {
@@ -76,6 +76,7 @@ export function FileDropZone({
     <div
       role="group"
       aria-label="File upload"
+      onDragEnter={multiple && allowed ? preloadExperimentDrop : undefined}
       onDragOver={(event) => drag(event, true)}
       onDragLeave={(event) => drag(event, false)}
       onDrop={(event) => {
@@ -93,6 +94,7 @@ export function FileDropZone({
       <input
         type="file"
         multiple={multiple}
+        onClick={multiple ? preloadExperimentDrop : undefined}
         onChange={(event) => {
           void select(Array.from(event.target.files ?? []));
           event.target.value = '';
@@ -131,6 +133,7 @@ export function FileDropZone({
               aria-label="Browse for folder"
               type="file"
               webkitdirectory=""
+              onClick={preloadExperimentDrop}
               multiple
               disabled={!allowed}
               onChange={(event) => {

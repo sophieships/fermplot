@@ -230,6 +230,14 @@ export type CellDisplay = {
   detail: string | null;
 };
 
+export const SAMPLE_EXCLUSION = 'Analytical samples excluded because draw records are incomplete';
+
+function excludesAnalyticalSamples(result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>) {
+  return (
+    result.method !== 'viable_cell_integrals:v1' && result.withdrawal_source === 'not_supplied'
+  );
+}
+
 export function balanceDisplay(
   result: Omit<DisplayedBalance, 'unit'> & { unit: string },
   roleLabel: (role: string) => string = balanceRoleLabel,
@@ -237,14 +245,12 @@ export function balanceDisplay(
 ): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
-  const sampling =
-    result.method === 'net_formation:v1' && result.withdrawal_source === 'not_supplied'
-      ? 'Analytical samples excluded because draw records are incomplete'
-      : null;
+  const sampling = excludesAnalyticalSamples(result) ? SAMPLE_EXCLUSION : null;
   if (outcome === 'value') {
     const productivity = result.productivity;
     const detail = productivity
       ? [
+          sampling,
           productivity.sample_share === null
             ? 'Sample share unavailable'
             : `Sample share ${formatMeasurement(productivity.sample_share * 100, '%')}`,

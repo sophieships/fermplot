@@ -7,9 +7,8 @@ from itertools import chain
 from typing import Any
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, read_time
-from app.core.layout_profile.columns import TimeEncoding, Timestamp
+from app.core.layout_profile.columns import UNREAD_TEXT_CHARS, UNREAD_TEXTS, TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
-from app.core.layout_profile.grammar import UNREAD_TEXT_CHARS, UNREAD_TEXTS
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
 from app.core.layout_profile.sections import looks_valued
 from app.core.layout_profile.sniff import Sheet
