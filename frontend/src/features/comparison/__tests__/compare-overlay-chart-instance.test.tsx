@@ -71,7 +71,6 @@ it.each([
         {...treatmentZoomProps(showMembers)}
         groupId="zoom"
         units="strict"
-        onExportPanel={vi.fn()}
         onViewAsTable={vi.fn()}
       />
     ),

@@ -199,3 +199,18 @@ export function ResolutionStatusDisplay({
     </div>
   );
 }
+
+export function UploadProgress({ uploadProgress }: { uploadProgress: number }) {
+  return (
+    <div className="mt-6">
+      <p className="text-sm font-medium text-foreground mb-1">Uploading...</p>
+      <div className="w-full bg-muted rounded-full h-4 overflow-hidden">
+        <div
+          className="bg-primary h-4 rounded-full transition-all duration-300 ease-in-out"
+          style={{ width: `${uploadProgress}%` }}
+        ></div>
+      </div>
+      <p className="text-xs text-muted-foreground text-right mt-1">{uploadProgress}%</p>
+    </div>
+  );
+}

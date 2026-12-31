@@ -18,6 +18,7 @@ import {
   withSuffix,
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
+import { comparisonRunNames } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 
@@ -214,7 +215,10 @@ export interface CohortPanelInput {
 }
 
 export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
-  const { comparison, metricCodes, runIds, runStyles, runNames, units, mode } = input;
+  const { comparison, metricCodes, runIds, runStyles, units, mode } = input;
+  const runNames = comparisonRunNames({
+    runs: runIds.map((id) => ({ id, name: input.runNames.get(id) ?? id })),
+  });
   const order = new Map(runIds.map((id, index) => [id, index]));
   const plotted = comparisonPlotSeries(comparison);
   const panels = metricCodes.flatMap((code) => {
@@ -346,7 +350,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
     const members = [...new Set(panel.series.map(({ runId }) => runId))];
     const names = members
       .slice(0, 2)
-      .map((runId) => runNames.get(runId) ?? `Run ${runIds.indexOf(runId) + 1}`);
+      .map((runId) => input.runNames.get(runId) ?? `Run ${runIds.indexOf(runId) + 1}`);
     if (members.length > 2) names.push(`${formatCount(members.length - 2)} more`);
     const prefix = coordinateLabel.endsWith(')')
       ? `${coordinateLabel.slice(0, -1)} · `

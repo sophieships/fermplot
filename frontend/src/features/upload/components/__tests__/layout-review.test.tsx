@@ -111,6 +111,34 @@ it('marks only the series run data would withhold, and still approves', async ()
   expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
 });
 
+it('explains how to repair a missing time column without offering a dead-end choice', async () => {
+  serveInspection(api, {
+    ...semicolon,
+    proposal: {
+      ...semicolon.proposal,
+      questions: [
+        {
+          id: 'time',
+          kind: 'time_column',
+          columns: [],
+          per_column: false,
+          evidence: [],
+          options: [
+            { id: 'none', label: 'No readable time', sets: {}, explains: null, table: null },
+          ],
+        },
+      ],
+    },
+  });
+  openReview();
+
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  expect(approve).toBeDisabled();
+  expect(approve).toHaveAccessibleDescription(/No time column recognized.*Time \(h\)/);
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(previewed(api)).toEqual([]);
+});
+
 it('names the answer no profile reads and previews nothing', async () => {
   openReview();
   expect(await screen.findByRole('radio', { name: /^Month first/ })).toBeDisabled();

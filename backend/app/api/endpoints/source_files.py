@@ -76,6 +76,7 @@ from app.services.source_file_inspection import staged_matches
 from app.services.staged_source_files import (
     STAGED_FILE_LIFETIME,
     count_staged_files,
+    imported_series,
     ingested_duplicate,
     lock_staged_layouts,
     read_staged_files,
@@ -407,6 +408,7 @@ def get_source_file(
     view = _reads(db, workspace_id, [row])[0]
     return SourceFileDetailRead(
         **view.model_dump(),
+        imported_series=imported_series(db, row) if view.duplicate == "ingested" else None,
         ingested_source=ingested_duplicate(db, row) if view.duplicate == "ingested" else None,
     )
 

@@ -4,12 +4,13 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useMemo } from 'react';
 import { EChart } from '@/components/charts/echart';
+import { FigureButton } from '@/components/charts/figure-menu';
 import type {
   ResponseSummary,
   SummaryOptions,
   SummaryRunContext,
 } from '@/lib/api/endpoints/study-results';
-import { useChartTheme } from '@/lib/chart-theme';
+import { lightChartTheme, useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { blockLabel } from '@/lib/results-display';
 import { conditionText, type FactorUnitLabels } from '../lib/factor-unit-label';
@@ -33,6 +34,39 @@ export function ResultsSummaryPlot({
     () => summaryPlotModel(response, runs, options, theme, factorUnits),
     [response, runs, options, theme, factorUnits]
   );
+  const figuresFor = (
+    model: ReturnType<typeof summaryPlotModel>,
+    theme: ReturnType<typeof lightChartTheme>
+  ) =>
+    model.panels.map((panel) => ({
+      title: [
+        response.response.label,
+        response.output_unit?.symbol ?? response.balance_unit,
+        panel.title,
+        blockLabel(panel.block),
+        panel.unitLabel,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      legend: [
+        ...model.levels,
+        { label: 'Level mean', color: theme.foreground, symbol: 'line' },
+        ...model.bounds.map(({ side, declared }) => ({
+          label: [side + ' limit', declared, response.output_unit?.symbol ?? response.balance_unit]
+            .filter(Boolean)
+            .join(' '),
+          color: theme.mutedForeground,
+          symbol: 'line',
+          dash: [5, 3],
+        })),
+      ],
+      option: summaryPlotOption(panel, model, response, options, theme),
+    }));
+  const figures = figuresFor(model, theme);
+  function lightFigures() {
+    const light = lightChartTheme();
+    return figuresFor(summaryPlotModel(response, runs, options, light, factorUnits), light);
+  }
   const count = response.plot?.points.length ?? 0;
   if (!count)
     return <p className="text-muted-foreground text-sm">No eligible run values to plot.</p>;
@@ -85,8 +119,14 @@ export function ResultsSummaryPlot({
           </li>
         ))}
       </ul>
+      {figures.length > 1 && (
+        <FigureButton
+          label="Export grid"
+          read={() => ({ name: response.response.label + '-factors', panels: lightFigures() })}
+        />
+      )}
       <div className="grid min-w-0 gap-3 xl:grid-cols-2">
-        {model.panels.map((panel) => (
+        {model.panels.map((panel, index) => (
           <section
             key={panel.key}
             aria-label={`${panel.title} · ${blockLabel(panel.block)}`}
@@ -95,6 +135,9 @@ export function ResultsSummaryPlot({
             <h5 className="break-words text-sm font-medium">
               {panel.title} · {blockLabel(panel.block)}
             </h5>
+            <FigureButton
+              read={() => ({ name: figures[index].title, panels: [lightFigures()[index]] })}
+            />
             {panel.unitLabel && (
               <p className="text-muted-foreground break-words text-xs">{panel.unitLabel}</p>
             )}
@@ -104,7 +147,7 @@ export function ResultsSummaryPlot({
             >
               <EChart
                 echarts={echarts}
-                option={summaryPlotOption(panel, model, response, options, theme)}
+                option={figures[index].option}
                 notMerge
                 style={{ height: 260, width: '100%' }}
               />
