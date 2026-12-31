@@ -1,0 +1,34 @@
+# Equipment windows
+
+Use the [scale descriptor equations](../scientific-methods.md) for both the
+run endpoint and a saved window. The endpoint keeps its original assumptions.
+For a window, apply the equations at each agitation or gas flow reading on its
+own clock. Sum the ungassed powers of independently acting impellers of equal
+diameter. Flag a minimum impeller Reynolds number of 10,000 or less, or an
+unverified regime. Flow per volume retains the stated gas reference. Gas velocity
+needs the vessel temperature and absolute pressure.
+
+Use the measured density and viscosity, or labeled water defaults when a
+channel is absent. The window can specify viscosity, pressure and fixed working
+volume. For supporting traces, match readings by time or interpolate linearly
+between measured neighbors within four median sampling intervals. An unavailable
+input removes only that derived reading. Count the omitted readings separately
+for each descriptor. Negative speeds or flows and duplicated primary timestamps
+invalidate that series. Withhold a mean if either edge lacks support or a span
+between retained readings exceeds four times the original median interval.
+
+Clip each derived trace at the window edges by linear interpolation, then divide
+its [trapezoidal integral](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.trapezoid.html)
+by the elapsed time. With 576, 4,608 and 4,608 W/m³ at hours 0, 1 and 4 the mean
+is `[(576 + 4608)/2 + 3 × 4608]/4 = 4104 W/m³`. With readings of 576 at hours
+0 and 1, a missing speed at 2, and 4,608 at hours 3 through 6, the result is
+`[576 + (576 + 4608) + 3 × 4608]/6 = 3264 W/m³`. Interpolating speed before
+computing power would change that answer.
+
+The maximum absolute difference between the estimated and complete means is
+bounded by the fraction of elapsed time affected multiplied by the full range
+of possible descriptor values during that time. For an isolated missing point
+halfway across a two-hour span in a six-hour window, the omitted trapezoid
+weight is one sixth. A complete reading between 576 and 4,608 W/m³ can move
+the second example by at most 336 W/m³. No universal bound exists without a
+bound on the missing readings.

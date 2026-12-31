@@ -46654,6 +46654,10 @@
             ],
             "title": "Repair"
           },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
           "unit": {
             "title": "Unit",
             "type": "string"
@@ -46677,7 +46681,8 @@
           "value",
           "reason",
           "repair",
-          "readings"
+          "readings",
+          "skipped"
         ],
         "title": "ScaleMean",
         "type": "object"

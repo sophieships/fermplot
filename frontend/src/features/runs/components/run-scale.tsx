@@ -143,7 +143,7 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                             )}
                           </strong>{' '}
                           <span className="ml-2 text-xs text-muted-foreground">
-                            {m.readings} readings
+                            {m.readings} readings{m.skipped > 0 && ` · ${m.skipped} skipped`}
                           </span>
                         </>
                       ) : (

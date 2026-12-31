@@ -207,14 +207,20 @@ def _kelvin(celsius: float, time_hours: float, acquisition_id: UUID) -> ScaleInp
     )
 
 
+def airflow_basis(native: Unit, source: Unit) -> tuple[Unit, GasReference] | None:
+    basis = source if source.symbol in _GAS_BASIS else native
+    reference = _GAS_BASIS.get(basis.symbol)
+    return (basis, reference) if reference is not None else None
+
+
 def _airflow(point: _Reading | None) -> tuple[ScaleInput, GasReference] | None:
     if point is None:
         return None
     reading, native, source = point
-    basis = source if source.symbol in _GAS_BASIS else native
-    reference = _GAS_BASIS.get(basis.symbol)
-    if reference is None:
+    resolved = airflow_basis(native, source)
+    if resolved is None:
         return None
+    basis, reference = resolved
     at_basis = _convert(reading, native, basis)
     if at_basis is None:
         return None

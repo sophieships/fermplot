@@ -48,6 +48,7 @@ it('suggests the active window, saves edits and links a withheld value to its in
         reason: null,
         repair: null,
         readings: 3,
+        skipped: 1,
       },
       {
         metric: 'power_per_volume',
@@ -57,6 +58,7 @@ it('suggests the active window, saves edits and links a withheld value to its in
         reason: null,
         repair: null,
         readings: 3,
+        skipped: 1,
       },
       {
         metric: 'reynolds_number',
@@ -66,6 +68,7 @@ it('suggests the active window, saves edits and links a withheld value to its in
         reason: null,
         repair: null,
         readings: 3,
+        skipped: 1,
       },
       {
         metric: 'vvm',
@@ -75,6 +78,7 @@ it('suggests the active window, saves edits and links a withheld value to its in
         reason: null,
         repair: null,
         readings: 3,
+        skipped: 1,
       },
       {
         metric: 'superficial_gas_velocity',
@@ -84,6 +88,7 @@ it('suggests the active window, saves edits and links a withheld value to its in
         reason: 'Absolute vessel pressure missing',
         repair: 'window',
         readings: 3,
+        skipped: 1,
       },
     ];
     return {
@@ -118,6 +123,7 @@ it('suggests the active window, saves edits and links a withheld value to its in
       pressure_atm: null,
     },
   });
+  expect(screen.getAllByText(/1 skipped/)[0]).toBeVisible();
   expect(screen.getByText(/Minimum Re 8,000/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Edit window and conditions' }));
   expect(screen.getByLabelText('Absolute pressure (atm)')).toBeVisible();

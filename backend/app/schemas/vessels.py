@@ -164,6 +164,7 @@ class ScaleMean(ResponseModel):
     reason: str | None
     repair: Literal["volume", "vessel", "window", "channels"] | None
     readings: int
+    skipped: int
 
 
 class RunScaleRead(ResponseModel):
