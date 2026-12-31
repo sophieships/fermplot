@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';
 import { formatScaleMean, ScaleColumns, useVisibleScale } from '@/components/scale-columns';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { scaleQuery } from '@/lib/api/endpoints/run-scale';
+import { matchesScaleSnapshot, scaleQuery } from '@/lib/api/endpoints/run-scale';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { NO_VALUE } from '@/lib/format-measurement';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -18,9 +18,7 @@ function ScaleRow({ run, catalog, reload }: Omit<CompareScaleProps, 'runs'> & { 
   const { scopeKey } = useCurrentUser();
   const columns = useVisibleScale();
   const query = useQuery(scaleQuery(scopeKey, run.id, run.data_revision, catalog));
-  const stale =
-    query.data &&
-    (query.data.data_revision !== run.data_revision || query.data.catalog_fingerprint !== catalog);
+  const stale = query.data && !matchesScaleSnapshot(query.data, run.data_revision, catalog);
   const scale = query.isError || stale ? undefined : query.data;
   return (
     <>

@@ -74,6 +74,9 @@ the same time retain their readings.
   follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
   [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
 
+- **Run ranking (`competition:v1`):** rank = 1 + the count of strictly better
+  values in one column ([SciPy rankdata, min](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rankdata.html)).
+
 ### Calculations on declared quantities
 
 Run quantities and experiment responses share the same calculations for named

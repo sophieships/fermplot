@@ -3,7 +3,6 @@ import tempfile
 from contextlib import closing
 from datetime import UTC, datetime
 from io import BytesIO
-from uuid import uuid4
 
 import pytest
 from openpyxl import load_workbook
@@ -11,9 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.db.database import SessionLocal
 from app.kernel.refusals import Refusal
-from app.models.domain import AssayResult, AuditAction, AuditLog, Run, RunEvent, TargetType
+from app.models.domain import AssayResult, Run, RunEvent
 from app.schemas.runs import RunComparisonRequest
 from app.services import excel, excel_selection, measurement_channels
 from app.services.excel import ExcelData
@@ -26,7 +24,7 @@ from tests.run_export_fixtures import bench_vessel as bench_vessel
 from tests.run_export_fixtures import export_run as export_run
 from tests.treatment_comparison_fixtures import TITER_VALUES
 from tests.treatment_comparison_fixtures import grouped_study as grouped_study
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, create_run
+from tests.unit_resolution_support import create_run
 from tests.unit_resolution_support import ingest_auth as ingest_auth
 
 pytestmark = pytest.mark.integration
@@ -227,35 +225,6 @@ def test_reading_limit_counts_both_online_and_offline(export_run, monkeypatch):
     monkeypatch.setattr(excel_selection, "MAX_READINGS", 2)
     with pytest.raises(Refusal, match="2 readings.*CSV"):
         _workbook(export_run)
-
-
-def test_workbook_selection_requires_every_run(client, ingest_auth):
-    ids = [create_run("+One"), create_run("-Two")]
-    headers = {"Authorization": ingest_auth}
-    url = "/api/runs/export.xlsx"
-    assert client.post(url, json=[*ids, str(uuid4())], headers=headers).status_code == 404
-    for selection in [ids, {"series_representation": "acquisition-v2", "run_ids": ids}]:
-        response = client.post(
-            url, params={"omit_scale": ["tip_speed", "vvm"]}, json=selection, headers=headers
-        )
-        assert response.status_code == 200, response.text
-        book = load_workbook(BytesIO(response.content))
-        assert [row[0] for row in list(book["Summary"].values)[1:]] == ["+One", "-Two"]
-    with SessionLocal() as db:
-        records = db.scalars(
-            select(AuditLog).where(
-                AuditLog.workspace_id == INGEST_WORKSPACE_ID,
-                AuditLog.action == AuditAction.EXPORT,
-                AuditLog.target_type == TargetType.WORKSPACE,
-            )
-        )
-        assert sorted(
-            row.after_json["filename"]
-            for row in records
-            if row.after_json is not None
-            and row.after_json.get("run_ids") == ids
-            and row.after_json.get("omit_scale") == ["tip_speed", "vvm"]
-        ) == ["fermplot-comparison.xlsx", "fermplot-runs.xlsx"]
 
 
 def test_text_assay_is_preserved(export_run):

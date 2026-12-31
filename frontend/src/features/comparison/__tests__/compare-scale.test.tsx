@@ -7,6 +7,7 @@ import { renderApp } from '@/__tests__/test-app';
 import type { RunScale } from '@/lib/api/endpoints/run-scale';
 import CompareView from '../compare-view';
 import { CompareScale } from '../components/compare-scale';
+import { MeetingPicker } from '../components/meeting-picker';
 import { comparisonSnapshot } from '../lib/comparison-provenance';
 import {
   comparison,
@@ -158,14 +159,32 @@ it.each([
     reading_count: 0,
     assumptions: [],
     warning: null,
-    means: [],
+    means: [
+      {
+        metric: 'tip_speed',
+        label: 'Tip speed',
+        unit: 'm/s',
+        value: 2,
+        reason: null,
+        repair: null,
+        readings: 4,
+        skipped: 0,
+      },
+    ],
   });
+  api.on('get', '/api/runs/{run_id}/quantities', []);
+  const runs = [runSummary(RUN_A, 'Run A')];
   await renderApp(
-    <CompareScale runs={[runSummary(RUN_A, 'Run A')]} catalog="catalog" reload={reload} />
+    <>
+      <CompareScale runs={runs} catalog="catalog" reload={reload} />
+      <MeetingPicker runs={runs} catalog="catalog" selected={[]} onSelect={vi.fn()} />
+    </>
   );
   await user.click(screen.getByRole('button', { name: 'Equipment scale' }));
   await user.click(await screen.findByRole('button', { name: 'Refresh comparison' }));
   expect(reload).toHaveBeenCalledOnce();
+  expect(await screen.findByRole('button', { name: /Some results unavailable/ })).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: /Tip speed · Window mean/ })).toBeNull();
   expect(screen.queryByText('New vessel')).toBeNull();
   expect(screen.queryByText('1–7')).toBeNull();
 });

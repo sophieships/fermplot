@@ -9046,6 +9046,23 @@
         ],
         "type": "string"
       },
+      "ComparisonWorkbook": {
+        "additionalProperties": false,
+        "properties": {
+          "comparison": {
+            "$ref": "#/components/schemas/RunComparisonRequest-Input"
+          },
+          "meeting": {
+            "$ref": "#/components/schemas/MeetingSheet"
+          }
+        },
+        "required": [
+          "comparison",
+          "meeting"
+        ],
+        "title": "ComparisonWorkbook",
+        "type": "object"
+      },
       "CompleteExperiment": {
         "additionalProperties": false,
         "description": "Record a conclusion, acknowledging any incomplete prepared response evidence.",
@@ -23945,6 +23962,61 @@
           "reason"
         ],
         "title": "MeasurementSelectionRequest",
+        "type": "object"
+      },
+      "MeetingSheet": {
+        "additionalProperties": false,
+        "properties": {
+          "headers": {
+            "items": {
+              "maxLength": 512,
+              "type": "string"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Headers",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 512,
+              "type": "array"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          },
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "headers",
+          "rows",
+          "run_ids"
+        ],
+        "title": "MeetingSheet",
         "type": "object"
       },
       "MembershipAssignRequest": {
@@ -49709,6 +49781,32 @@
         "additionalProperties": false,
         "description": "Aggregates of all eligible numeric readings of one series in the selected window.",
         "properties": {
+          "first_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Hours"
+          },
+          "hours_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first_sample",
+                  "anchor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Basis"
+          },
           "last": {
             "anyOf": [
               {
@@ -49720,6 +49818,17 @@
             ],
             "title": "Last"
           },
+          "last_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Hours"
+          },
           "last_tie_count": {
             "minimum": 1.0,
             "title": "Last Tie Count",
@@ -49729,6 +49838,17 @@
             "title": "Max",
             "type": "number"
           },
+          "max_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hours"
+          },
           "mean": {
             "title": "Mean",
             "type": "number"
@@ -49736,6 +49856,17 @@
           "min": {
             "title": "Min",
             "type": "number"
+          },
+          "min_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Hours"
           }
         },
         "required": [
@@ -96782,6 +96913,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RunComparisonRequest-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ComparisonWorkbook"
                   }
                 ],
                 "title": "Selection"

@@ -10,6 +10,10 @@ export type VesselFields = Schemas['VesselFields'];
 export type VesselReceipt = Schemas['VesselReceipt'];
 export type Assignment = Schemas['RunVesselSet'];
 
+export function matchesScaleSnapshot(scale: RunScale, revision: string, catalog: string) {
+  return scale.data_revision === revision && scale.catalog_fingerprint === catalog;
+}
+
 export function scaleQuery(scope: string, id: string, revision: string, catalog: string) {
   return queryOptions({
     queryKey: [...runKeys.scale(scope, id), revision, catalog],

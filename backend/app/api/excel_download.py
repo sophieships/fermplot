@@ -15,6 +15,7 @@ from app.db.database import scientific_read_session
 from app.kernel.wire import NO_STORE
 from app.models.domain import TargetType
 from app.schemas.auth import Principal
+from app.schemas.meeting_sheet import MeetingSheet
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.runs import RunComparisonRequest
 from app.schemas.vessels import ScaleMetric
@@ -30,6 +31,7 @@ def excel_download(
     actor: Principal,
     selection: list[UUID] | RunComparisonRequest | tuple[UUID, PreparedSelection],
     *,
+    meeting: MeetingSheet | None = None,
     omit_scale: list[ScaleMetric] | None = None,
 ) -> PreparedBundleResponse:
     workspace = active_workspace(actor).id
@@ -52,6 +54,14 @@ def excel_download(
                 if isinstance(selection, list) and len(ids) == 1:
                     target, identity = TargetType.RUN, selection[0]
                     name = f"run-{identity}"
+        if meeting:
+            data.meeting = meeting
+            data.about.append(
+                (
+                    "Meeting table",
+                    "Values from Compare at download. Other sheets use the server snapshot.",
+                )
+            )
         path = data.save()
     try:
         register_prepared_bundle(request, path)

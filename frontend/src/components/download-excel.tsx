@@ -7,6 +7,14 @@ import { downloadFile } from '@/lib/download';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { toast } from '@/lib/toast';
 
+export type MeetingSheetReader = () =>
+  | {
+      run_ids: string[];
+      headers: string[];
+      rows: (string | number | null)[][];
+    }
+  | undefined;
+
 type ExcelSelection =
   | readonly string[]
   | RunComparisonResponse['request']
@@ -15,7 +23,9 @@ type ExcelSelection =
 export function DownloadExcel({
   selection,
   disabled,
+  meeting,
 }: {
+  meeting?: MeetingSheetReader;
   selection: ExcelSelection;
   disabled?: boolean;
 }) {
@@ -24,6 +34,7 @@ export function DownloadExcel({
   async function download() {
     setBusy(true);
     try {
+      const sheet = meeting?.();
       const file =
         typeof selection === 'function'
           ? await selection()
@@ -31,7 +42,7 @@ export function DownloadExcel({
               method: 'POST',
               params: { omit_scale: omitted },
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(selection),
+              body: JSON.stringify(sheet ? { comparison: selection, meeting: sheet } : selection),
               cache: 'no-store',
               timeout: 300_000,
             });
