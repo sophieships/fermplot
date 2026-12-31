@@ -78,6 +78,10 @@ export const runKeys = {
   ) => ['analysis', scopeKey, runId, 'runs', page] as const,
   quantities: (scopeKey: string, runId: string, revision: DataRevision, catalog: string) =>
     ['run-quantities', scopeKey, runId, revision, catalog] as const,
+  quantityReadings: (scope: string, id: string, analysis: string, offset: number) =>
+    ['quantity-readings', scope, id, analysis, offset] as const,
+  quantityPhases: (scope: string, id: string, rev: DataRevision) =>
+    ['quantity-phases', scope, id, rev] as const,
   quantityInputs: (
     scopeKey: string,
     runId: string,

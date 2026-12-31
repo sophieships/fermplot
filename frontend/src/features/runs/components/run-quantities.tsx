@@ -16,6 +16,23 @@ import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';
 import { QuantityEditor, QuantityRemoval } from './quantity-editor';
+import { QuantityReadings } from './quantity-readings';
+import { QuantityRepair } from './quantity-repair';
+
+function GrowthWindowSource({ row }: { row: QuantityRead }) {
+  const suggested = row.selection?.suggested;
+  const actual = row.spec.selection.window;
+  if (!suggested || actual.kind !== 'interval') return null;
+  const accepted =
+    suggested.start_hours === actual.start_hours && suggested.end_hours === actual.end_hours;
+  return (
+    <div className="text-xs text-muted-foreground">
+      {accepted
+        ? 'Suggested window accepted'
+        : `Edited from the suggested window of ${suggested.start_hours} to ${suggested.end_hours} h`}
+    </div>
+  );
+}
 
 export function RunQuantities({
   canEdit,
@@ -149,13 +166,22 @@ export function RunQuantities({
                   <>
                     {!!published.stale_reasons.length && (
                       <div className="text-sm font-medium">
-                        Stale ·{' '}
+                        Previous result · Stale ·{' '}
                         {published.stale_reasons
                           .map((reason) => FRESHNESS_REASON_LABELS[reason])
                           .join(', ')}
                       </div>
                     )}
                     <QuantityResult value={published.value} />
+                    {!published.stale_reasons.includes('spec_changed') && (
+                      <GrowthWindowSource row={row} />
+                    )}
+                    <QuantityReadings
+                      key={published.analysis_run_id}
+                      runId={runId}
+                      published={published}
+                    />
+                    {canEdit && <QuantityRepair runId={runId} value={published.value} />}
                     <time
                       dateTime={published.computed_at}
                       className="text-xs text-muted-foreground"

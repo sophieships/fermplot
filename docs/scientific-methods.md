@@ -8,6 +8,12 @@ services and their `@pytest.mark.reference` tests.
 
 ## Scalar methods
 
+[Run quantities](contracts/run-quantities.md) use the same scalar and balance
+methods as experiment responses. A growth suggestion supplies a candidate window
+on the measured signal. A log-linear rate on concentration excludes dilution and
+sampling corrections. For a volume-corrected estimate, use growth on amounts.
+Both report doubling time as ln(2) divided by the fitted rate when it is positive.
+
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
 from one acquisition per run over a closed time window (`all`, finite interval, phase,
 `event_span`, or event instant). Observations are never implicitly pooled across sources or

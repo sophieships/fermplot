@@ -4,12 +4,16 @@ from uuid import UUID
 
 from pydantic import StringConstraints
 
+from app.core.assay_rows import Censoring
 from app.schemas.audit import ChangeReasonPayload
+from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.catalogue_readiness import RateApproval
 from app.schemas.common import Closed, Digest, Revision
+from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.prepared_study import FreshnessReason, JobStateName
 from app.schemas.rate_interval import RateInterval
 from app.schemas.response_templates import HarvestTiterTemplate
+from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult, RetainedWindow
 from app.schemas.scientific_specs import IntervalWindow, ScientificSpecV1
 from app.schemas.series import AcquisitionRead
@@ -49,7 +53,7 @@ class QuantitySelection(Closed):
 class DeclareQuantity(Closed):
     action: Literal["declare"]
     name: QuantityName
-    spec: ScientificSpecV1
+    spec: ResponseSpec
     review: Digest
     selection: QuantitySelection | None = None
 
@@ -58,7 +62,7 @@ class EditQuantity(ChangeReasonPayload, Closed):
     action: Literal["edit"]
     current_job_id: UUID
     name: QuantityName
-    spec: ScientificSpecV1
+    spec: ResponseSpec
     review: Digest
     selection: QuantitySelection | None = None
 
@@ -88,10 +92,25 @@ class QuantityValue(Closed):
     resolver_exclusions: dict[str, int]
 
 
+class BalanceReading(Closed):
+    metric: str
+    acquisition: AcquisitionRead | None
+    window: RetainedWindow
+    resolver_exclusions: dict[str, int]
+
+
+class BalanceValue(Closed):
+    spec: ScientificSpecV2
+    inputs: dict[str, BalanceReading]
+    result: RetainedBalanceResult
+    interval: RateInterval | None
+    doubling_time_hours: float | None
+
+
 class QuantityPreview(Closed):
     data_revision: Revision
     review: Digest
-    value: QuantityValue
+    value: QuantityValue | BalanceValue
 
 
 class QuantityPublication(Closed):
@@ -100,15 +119,31 @@ class QuantityPublication(Closed):
     manifest_id: UUID
     computed_at: datetime
     stale_reasons: list[FreshnessReason]
-    value: QuantityValue
+    value: QuantityValue | BalanceValue
 
 
 class QuantityRead(Closed):
     id: UUID
     name: str
-    spec: ScientificSpecV1
+    spec: ResponseSpec
     job_id: UUID
     state: JobStateName
     failure: str | None
     selection: QuantitySelection | None
     published: QuantityPublication | None
+
+
+class QuantityReading(Closed):
+    role: str | None
+    time_hours: float | None
+    value: float | None
+    unit: str | None
+    quality: str
+    censoring: Censoring | None
+    exclusion: str | None
+    sample: str | None
+
+
+class QuantityReadings(Closed):
+    total: int
+    readings: list[QuantityReading]

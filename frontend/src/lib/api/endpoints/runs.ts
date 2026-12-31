@@ -276,6 +276,28 @@ export const runsAPI = {
       },
       config
     ),
+  quantityReadings: (
+    runId: string,
+    analysisId: string,
+    offset: number,
+    config: RequestConfig = {}
+  ) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/quantities/readings',
+      {
+        cache: 'no-store',
+        params: { path: { run_id: runId }, query: { analysis_id: analysisId, offset } },
+      },
+      config
+    ),
+  quantityPhases: (runId: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/phases',
+      { cache: 'no-store', params: { path: { run_id: runId } } },
+      config
+    ),
   quantityInputs: (runId: string, suspect: boolean, config: RequestConfig = {}) =>
     openapiRequest(
       'get',

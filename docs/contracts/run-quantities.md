@@ -4,10 +4,10 @@ A workspace scientist declares up to 12 active names per run, unique without reg
 to case. An archived run remains readable. Delegated credentials cannot access these
 operations. All paths below are relative to `/api/runs/{run_id}/quantities`.
 
-- `POST /preview` takes the experiment scalar specification. It runs the bounded
+- `POST /preview` takes an experiment scalar or balance specification. It runs the bounded
   snapshot reader under interactive admission and returns a value or refusal plus a
   review digest. The digest binds the spec, run and data revision, approved plan,
-  catalog epoch, evaluator and resolver. The read creates no analysis.
+  catalog epoch, evaluator, resolver and balance convention. The read creates no analysis.
 - `POST` takes an idempotency key and an action. A declaration (`declare`) needs
   a name, spec and review digest. An edit (`edit`) also needs the current job ID and
   change reason. A recomputation (`recompute`) needs the current job ID. Removal
@@ -52,3 +52,18 @@ workspace ZIP archives include the same array under `quantities` in each
 `run.json` for human exports. Its `published` field is null until publication
 and its `stale_reasons` belong to that published value. Delegated exports omit
 these declarations.
+
+## Balances and saved observations
+
+The run editor uses the experiment input roles for growth on amounts, net formation,
+yield, volumetric productivity and specific rates. The scientist supplies the maximum
+gap between bracketing readings. The shared resolver applies run volume, feed,
+opening amounts and withdrawals. A missing input yields the same refusal as it does
+in an experiment. The run uses the current analysis convention. A change between
+review and publication prevents that job from publishing.
+
+`GET /readings?analysis_id=…&offset=0` reads up to 200 observations from the
+published analysis in this run and workspace. Rows include the input role, canonical
+value and unit, elapsed time, sample, censoring, quality and resolver exclusion.
+The list includes excluded observations so the reader can check the evaluator's
+accounting. Later edits to the run do not change these files.

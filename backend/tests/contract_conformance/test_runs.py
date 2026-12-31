@@ -69,6 +69,7 @@ BODIES = {
 }
 V2 = {"series_representation": "acquisition-v2"}
 QUERIES = {
+    "GET /api/runs/{run_id}/quantities/readings": {"analysis_id": str(uuid4())},
     "GET /api/runs/{run_id}/data": V2,
     "DELETE /api/runs/{run_id}": {"change_reason": "cleanup"},
 }
@@ -250,6 +251,8 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
+    if case.operation.path.endswith("/quantities/readings"):
+        return "analysis_id" in query
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]

@@ -5122,6 +5122,43 @@
         "title": "BalancePreviewRequest",
         "type": "object"
       },
+      "BalanceReading": {
+        "additionalProperties": false,
+        "properties": {
+          "acquisition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "resolver_exclusions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Resolver Exclusions",
+            "type": "object"
+          },
+          "window": {
+            "$ref": "#/components/schemas/RetainedWindow"
+          }
+        },
+        "required": [
+          "metric",
+          "acquisition",
+          "window",
+          "resolver_exclusions"
+        ],
+        "title": "BalanceReading",
+        "type": "object"
+      },
       "BalanceRepeatDisagreement": {
         "additionalProperties": false,
         "description": "A repeat spread that triggered an advisory or withheld the result.",
@@ -5703,6 +5740,54 @@
           "resolver_implementation_digest"
         ],
         "title": "BalanceSnapshotContext",
+        "type": "object"
+      },
+      "BalanceValue": {
+        "additionalProperties": false,
+        "properties": {
+          "doubling_time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doubling Time Hours"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BalanceReading"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/RetainedBalanceResult"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Output"
+          }
+        },
+        "required": [
+          "spec",
+          "inputs",
+          "result",
+          "interval",
+          "doubling_time_hours"
+        ],
+        "title": "BalanceValue",
         "type": "object"
       },
       "BatchFileRead": {
@@ -10781,7 +10866,15 @@
             ]
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Input"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Input"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Input"
+              }
+            ],
+            "title": "Spec"
           }
         },
         "required": [
@@ -11811,7 +11904,15 @@
             ]
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Input"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Input"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Input"
+              }
+            ],
+            "title": "Spec"
           }
         },
         "required": [
@@ -29517,7 +29618,15 @@
             "type": "string"
           },
           "value": {
-            "$ref": "#/components/schemas/QuantityValue"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuantityValue"
+              },
+              {
+                "$ref": "#/components/schemas/BalanceValue"
+              }
+            ],
+            "title": "Value"
           }
         },
         "required": [
@@ -29567,7 +29676,15 @@
             "type": "array"
           },
           "value": {
-            "$ref": "#/components/schemas/QuantityValue"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuantityValue"
+              },
+              {
+                "$ref": "#/components/schemas/BalanceValue"
+              }
+            ],
+            "title": "Value"
           }
         },
         "required": [
@@ -29630,7 +29747,15 @@
             ]
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Output"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Output"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Output"
+              }
+            ],
+            "title": "Spec"
           },
           "state": {
             "enum": [
@@ -29655,6 +29780,130 @@
           "published"
         ],
         "title": "QuantityRead",
+        "type": "object"
+      },
+      "QuantityReading": {
+        "additionalProperties": false,
+        "properties": {
+          "censoring": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Censoring"
+          },
+          "exclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusion"
+          },
+          "quality": {
+            "title": "Quality",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample"
+          },
+          "time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Hours"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "role",
+          "time_hours",
+          "value",
+          "unit",
+          "quality",
+          "censoring",
+          "exclusion",
+          "sample"
+        ],
+        "title": "QuantityReading",
+        "type": "object"
+      },
+      "QuantityReadings": {
+        "additionalProperties": false,
+        "properties": {
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/QuantityReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "readings"
+        ],
+        "title": "QuantityReadings",
         "type": "object"
       },
       "QuantitySelection": {
@@ -96203,7 +96452,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ScientificSpecV1-Input"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScientificSpecV1-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScientificSpecV2-Input"
+                  }
+                ],
+                "title": "Spec"
               }
             }
           },
@@ -96327,6 +96584,188 @@
           }
         },
         "summary": "Preview Run Quantity",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/quantities/readings": {
+      "get": {
+        "operationId": "run_quantity_readings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 25000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuantityReadings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_run_quantity",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_run_quantity",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Quantity Readings",
         "tags": [
           "runs"
         ]

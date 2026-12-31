@@ -213,12 +213,12 @@ def result_choices(
 
 def balance_result_choices(
     db: Session,
-    version: ExperimentResponseSpecVersion,
+    version: ExperimentResponseSpecVersion | None,
     context: BalanceSnapshotContext,
     result: BalanceResult,
 ) -> list[ChoiceRecord]:
     """Freeze authored balance choices and the per-input acquisition evidence."""
-    choices = version_choices(version)
+    choices = version_choices(version) if version is not None else []
     eligibility: dict[str, JsonValue] = {
         role: {
             "eligible_count": item.eligible_acquisition_count,

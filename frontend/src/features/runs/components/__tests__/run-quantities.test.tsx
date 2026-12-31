@@ -35,12 +35,13 @@ const series: QuantitySeries = {
   event_tolerance_hours: 1,
 };
 
-it('reviews a typed window with the plotted acquisition and quality before saving', async () => {
+async function openQuantities(inputs: QuantitySeries[]) {
   const api = stubApiFetch();
   api.on('get', '/api/runs/{run_id}/quantities', []);
+  api.on('get', '/api/runs/{run_id}/phases', { run_id: runId, phases: [], total: 0 });
   api.on('get', '/api/runs/{run_id}/quantities/inputs', {
     data_revision: '3',
-    series: [series],
+    series: inputs,
     harvest_titer: {
       quantity: 'harvest_titer',
       label: 'Harvest titer',
@@ -59,7 +60,11 @@ it('reviews a typed window with the plotted acquisition and quality before savin
   await renderApp(
     <RunQuantities runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} canEdit />
   );
-  const user = userEvent.setup();
+  return { api, user: userEvent.setup() };
+}
+
+it('reviews a typed window with the plotted acquisition and quality before saving', async () => {
+  const { api, user } = await openQuantities([series]);
   await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
   expect(await screen.findByRole('img', { name: /window from 1 to 5 hours/ })).toBeVisible();
   const start = screen.getByLabelText('Start (h)');
@@ -82,4 +87,28 @@ it('reviews a typed window with the plotted acquisition and quality before savin
     })
   );
   expect(api.requestsTo('post', '/api/runs/{run_id}/quantities')).toHaveLength(0);
+});
+
+it('proposes distinct product and substrate series and requires a reviewed gap', async () => {
+  const { api, user } = await openQuantities([
+    series,
+    { ...series, metric_id: 'product', name: 'Product', species: 'product' },
+    { ...series, metric_id: 'glucose', name: 'Glucose', species: 'glucose' },
+  ]);
+  await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Quantity' }), 'yield:v1');
+  expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+  await user.type(screen.getByLabelText('Maximum gap (h)'), '4');
+  await user.click(screen.getByRole('button', { name: 'Preview' }));
+  await waitFor(() =>
+    expect(api.lastRequest('post', '/api/runs/{run_id}/quantities/preview').body).toMatchObject({
+      schema_version: 2,
+      inputs: {
+        formed_concentration: { metric_id: 'product' },
+        consumed_concentration: { metric_id: 'glucose' },
+      },
+      selection: { quality: ['good'], window: { kind: 'all' } },
+      calculation: { method: 'yield:v1', parameters: { max_bracket_gap_hours: 4 } },
+    })
+  );
 });

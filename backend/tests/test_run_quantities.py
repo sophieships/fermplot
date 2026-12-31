@@ -37,6 +37,11 @@ def test_same_retained_result_on_run_and_experiment(retained_study, monkeypatch)
     ][0]
     assert result["published"]["value"]["result"]["value"] == cell["scalar"]["value"] == 2
     assert result["published"]["stale_reasons"] == []
+    page = study.client.get(
+        path + "/readings", params={"analysis_id": result["published"]["analysis_run_id"]}
+    )
+    assert page.status_code == 200, page.text
+    assert [item["value"] for item in page.json()["readings"]] == [1, 3, 8, None]
     bundle = study.client.get(f"/api/runs/{study.run_id}/export?include=metadata")
     assert bundle.status_code == 200, bundle.text
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
@@ -59,3 +64,34 @@ def test_removed_declaration_fences_a_claim(retained_study, monkeypatch):
     refusal = run_claimed(claim, database_url=study.database_url, storage_root=study.root)
     assert refusal is not None and refusal.code == "spec_version_stale"
     assert study.client.get(path).json() == []
+
+
+def test_edit_requires_its_own_review_and_keeps_the_previous_result(retained_study, monkeypatch):
+    study = retained_study
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
+    path = _declare(study)
+    claim = claim_response(study.engine, QUANTITY_KIND)
+    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    (before,) = study.client.get(path).json()
+    edit = {
+        "action": "edit",
+        "name": "Maximum",
+        "current_job_id": before["job_id"],
+        "spec": _spec(study.catalogue, "max:v1"),
+        "review": study.client.post(path + "/preview", json=before["spec"]).json()["review"],
+        "change_reason": "cleanup",
+    }
+    refused = study.client.post(path, json=edit, headers={"Idempotency-Key": str(uuid4())})
+    assert refused.status_code == 409, refused.text
+    edit["review"] = study.client.post(path + "/preview", json=edit["spec"]).json()["review"]
+    saved = study.client.post(path, json=edit, headers={"Idempotency-Key": str(uuid4())})
+    assert saved.status_code == 200, saved.text
+    (pending,) = study.client.get(path).json()
+    assert pending["id"] == before["id"]
+    assert pending["published"]["value"]["result"]["value"] == 2
+    assert pending["published"]["stale_reasons"] == ["spec_changed", "method_changed"]
+    claim = claim_response(study.engine, QUANTITY_KIND)
+    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    (after,) = study.client.get(path).json()
+    assert after["published"]["value"]["result"]["value"] == 3
+    assert after["published"]["stale_reasons"] == []
