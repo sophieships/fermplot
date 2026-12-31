@@ -13,7 +13,6 @@ from app.models.domain import (
     IngestionJob,
     MeasurementChannel,
     Run,
-    RunTemplate,
     Species,
 )
 from app.services.superseded_snapshots import write_channel_snapshot_file
@@ -34,6 +33,7 @@ from tests.contract_conformance._run_calibrations_cases import (
     optical_density_metric,
     seed_calibration,
 )
+from tests.contract_conformance._runs_cases import missing_setup_target
 from tests.scientific_closure_fixtures import composition_gas
 
 pytestmark = pytest.mark.integration
@@ -301,11 +301,7 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         named = {link.get(key) for link in links for key in ("run_id", "source_run_id")} - {None}
         return case.path_parameters["run_id"] not in named or not named <= runs
     if case.method == "POST" and case.operation.path in ("/api/runs", "/api/run-templates"):
-        source = case.body["source"]
-        model = Run if source["kind"] == "run" else RunTemplate
-        with Session(study.engine) as db:
-            row = db.get(model, source["id"])
-            return row is None or row.workspace_id != DEVELOPMENT_SANDBOX_ID
+        return missing_setup_target(case.body, study)
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]

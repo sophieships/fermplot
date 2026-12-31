@@ -24,6 +24,8 @@ interface Props {
   names: string[];
   many: boolean;
   organism: string | null;
+  fixed?: readonly string[];
+  vesselNote?: string;
   onChange: (rows: SetupRow[]) => void;
 }
 
@@ -33,6 +35,8 @@ export function SetupGrid({
   names,
   many,
   organism,
+  fixed,
+  vesselNote,
   onChange,
   pasteError,
   onPasteError,
@@ -49,7 +53,9 @@ export function SetupGrid({
     onPasteError(null);
     onChange(next);
   }
-  const visible = columns.filter(([key]) => key !== 'strain' || organism);
+  const visible = columns.filter(
+    ([key]) => !fixed?.includes(key) && (key !== 'strain' || organism)
+  );
   function cell(index: number, column: number) {
     const [key, label] = visible[column];
     const value = rows[index][key];
@@ -114,6 +120,7 @@ export function SetupGrid({
         {visible.map(([key, label], i) => (
           <div key={key} className="grid content-start gap-1.5">
             <Label htmlFor={`setup-0-${key}`}>{label}</Label>
+            {key === 'agitation_rpm' && vesselNote && <span className="text-xs">{vesselNote}</span>}
             {cell(0, i)}
           </div>
         ))}
@@ -183,5 +190,26 @@ export function SetupGrid({
         </span>
       </div>
     </div>
+  );
+}
+
+export function SamplingTimes({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="grid gap-1.5">
+      Sampling times
+      <textarea
+        className={cn(textareaClass, 'min-h-12')}
+        rows={2}
+        value={value}
+        maxLength={2000}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
   );
 }
