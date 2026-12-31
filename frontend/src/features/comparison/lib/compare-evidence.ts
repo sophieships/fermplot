@@ -43,11 +43,15 @@ function compareRunLabel(selection: CompareSelection, runId: string): string {
   return selection.runNames.get(runId) ?? `Run ${selection.runIds.indexOf(runId) + 1}`;
 }
 
-export function compareEvidenceTitle(metricNames: readonly string[], runCount: number): string {
-  const runs = countLabel(runCount, 'run');
+export function compareEvidenceTitle(
+  metricNames: readonly string[],
+  count: number,
+  member: 'run' | 'treatment' = 'run'
+): string {
+  const cohort = countLabel(count, member);
   const [first, ...rest] = metricNames;
-  if (first === undefined) return runs;
-  return `${rest.length > 0 ? `${first} +${rest.length}` : first} · ${runs}`;
+  if (first === undefined) return cohort;
+  return `${rest.length > 0 ? `${first} +${rest.length}` : first} · ${cohort}`;
 }
 
 export function compareEvidenceLimitReason(runCount: number): string | undefined {
@@ -56,12 +60,24 @@ export function compareEvidenceLimitReason(runCount: number): string | undefined
     : undefined;
 }
 
+export function compareEvidenceSummary(selection: CompareSelection): EvidenceSummary {
+  const label = selection.comparison.event_alignment?.label;
+  return {
+    runs: selection.runIds.map((runId) => compareRunLabel(selection, runId)),
+    metrics: [...selection.metricNames],
+    alignment: label ? `Align to ${label}` : compareAlignmentOption(selection.alignment).label,
+    window: selection.xDomain ? alignmentWindowLabel(selection.alignment, selection.xDomain) : null,
+  };
+}
+
 /**
  * A Compare cohort as a saved timeseries definition, carrying the acquisitions, metric
  * identities, frame and quality the chart on screen was drawn from. Anything Compare is
  * doing that a definition cannot record is refused by name, never dropped.
  */
-export function compareEvidenceDraft(selection: CompareSelection): EvidenceHandoff | null {
+export function compareEvidenceDraft(
+  selection: CompareSelection
+): (EvidenceHandoff & { draft: TimeseriesDraft; summary: EvidenceSummary }) | null {
   const { comparison } = selection;
   if (
     compareEvidenceLimitReason(selection.runIds.length) ||
@@ -184,13 +200,5 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
       },
     }),
   };
-  const summary: EvidenceSummary = {
-    runs: selection.runIds.map((runId) => compareRunLabel(selection, runId)),
-    metrics: [...selection.metricNames],
-    alignment: anchor?.label
-      ? `Align to ${anchor.label}`
-      : compareAlignmentOption(selection.alignment).label,
-    window: selection.xDomain ? alignmentWindowLabel(selection.alignment, selection.xDomain) : null,
-  };
-  return { draft, summary, refusals };
+  return { draft, summary: compareEvidenceSummary(selection), refusals };
 }

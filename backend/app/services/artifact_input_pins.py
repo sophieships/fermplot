@@ -2,12 +2,13 @@
 
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any, NamedTuple, Self
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.artifact_vocabulary import DataStateReason
 from app.models.analysis_plans import (
     ExperimentAnalysisPlanFactorCoding,
     ExperimentAnalysisPlanRevision,
@@ -22,6 +23,7 @@ from app.models.domain import (
 )
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.artifacts import ArtifactDependencyRead
+from app.services.comparison_collectors import COMPARISON_CALCULATION_VERSION
 from app.services.effects.retained import effects_model_version
 
 type Cell = tuple[UUID, UUID]
@@ -156,6 +158,25 @@ def catalogue_scope_pins(
         yield (metric_id, tuple((seeds or {}).get(metric_id, ()))), digest
 
 
+class ComparisonPins(NamedTuple):
+    """What a treatment comparison read beyond its edges.
+
+    ``unit_adoptions`` maps each metric with a channel that reported no unit to the canonical
+    unit the active plan adopted for it, or to None when the plan withheld those readings.
+    """
+
+    calculation_version: int
+    unit_adoptions: dict[str, str | None]
+
+    def changes(self, adopted: dict[str, str]) -> set[DataStateReason]:
+        reasons: set[DataStateReason] = set()
+        if self.calculation_version != COMPARISON_CALCULATION_VERSION:
+            reasons.add("method_changed")
+        if any(adopted.get(metric) != unit for metric, unit in self.unit_adoptions.items()):
+            reasons.add("plan_changed")
+        return reasons
+
+
 def read_manifest_pins(
     db: Session, workspace_id: UUID, edges: Edges
 ) -> tuple[
@@ -163,12 +184,13 @@ def read_manifest_pins(
     dict[UUID, ConditionKeys],
     dict[UUID, CatalogueUnits],
     dict[UUID, EffectsCohort],
+    dict[UUID, ComparisonPins],
 ]:
-    """Read empty cells, plotted conditions, units and Effects cohorts in one batch."""
+    """Read empty cells, conditions, units, Effects cohorts and Compare pins in one batch."""
     ids = {edge.manifest_id for edge in edges if edge.manifest_id is not None}
     captures = {edge.manifest_id for edge in edges if edge.edge_kind == "effects_capture"}
     if not ids:
-        return {}, {}, {}, {}
+        return {}, {}, {}, {}, {}
     manifest = ArtifactInputManifest
     rows = db.execute(
         select(
@@ -179,11 +201,13 @@ def read_manifest_pins(
             manifest.selection["catalogue_units"],
             manifest.selection["resolved_run_ids"],
             manifest.selection["archived_run_ids"],
+            manifest.selection["calculation_version"],
+            manifest.selection["unit_adoptions"],
         ).where(manifest.id.in_(ids), manifest.workspace_id == workspace_id)
     )
     uncomputed, conditions, units = {}, {}, {}
-    cohorts = {}
-    for manifest_id, kind, cells, keys, unit_ids, runs, archived in rows:
+    cohorts, comparisons = {}, {}
+    for manifest_id, kind, cells, keys, unit_ids, runs, archived, version, adoptions in rows:
         if manifest_id in captures:
             cohorts[manifest_id] = EffectsCohort.captured(runs, archived)
         if cells:
@@ -196,7 +220,9 @@ def read_manifest_pins(
             conditions[manifest_id] = keys
         if unit_ids:
             units[manifest_id] = unit_ids
-    return uncomputed, conditions, units, cohorts
+        if kind == ArtifactManifestKind.TREATMENT_COMPARISON:
+            comparisons[manifest_id] = ComparisonPins(version, adoptions)
+    return uncomputed, conditions, units, cohorts, comparisons
 
 
 def effects_revisions(

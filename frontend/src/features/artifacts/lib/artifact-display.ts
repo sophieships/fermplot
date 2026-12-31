@@ -5,6 +5,7 @@ import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
 
 export const KIND_LABELS: Record<ArtifactKindName, string> = {
   'timeseries:v1': 'Time series',
+  'treatment_comparison:v1': 'Treatment comparison',
   'response_table:v1': 'Response table',
   'kpi:v1': 'KPI',
   'effects:v1': 'Effects',

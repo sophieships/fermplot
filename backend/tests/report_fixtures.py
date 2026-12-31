@@ -74,6 +74,11 @@ def evidence_for(items: list[dict]) -> dict:
         elif payload["kind"] == "kpi:v1":
             for contributor in payload["contributors"]:
                 runs.setdefault(contributor["run_id"], "0")
+        elif payload["kind"] == "treatment_comparison:v1":
+            epoch, fingerprint = payload["catalogue_epoch"], payload["catalog_rows_fingerprint"]
+            experiments[payload["experiment"]["id"]] = payload["experiment"]["context_revision"]
+            for pin in payload["input_revisions"]:
+                runs[pin["run_id"]] = pin["data_revision"]
     return {
         "runs": [{"run_id": run, "data_revision": rev} for run, rev in sorted(runs.items())],
         "catalogue_epoch": epoch,
@@ -93,10 +98,15 @@ def counts_for(items: list[dict], warnings: list[dict]) -> dict:
         for entry in items
         if entry["payload"]["kind"] == "timeseries:v1"
     ]
+    comparisons = [
+        entry["payload"] for entry in items if entry["payload"]["kind"] == "treatment_comparison:v1"
+    ]
     return {
         "items": len(items),
-        "chart_panels": sum(chart_panels(payload) for payload in series),
-        "retained_points": sum(payload.retained_point_count for payload in series),
+        "chart_panels": sum(chart_panels(payload) for payload in series)
+        + sum(len(payload["display"]["panel_ids"]) for payload in comparisons),
+        "retained_points": sum(payload.retained_point_count for payload in series)
+        + sum(payload["retained_point_count"] for payload in comparisons),
         "payload_bytes": sum(
             len(canonical_bytes(entry["payload"], ARTIFACT_V1)) for entry in items
         ),

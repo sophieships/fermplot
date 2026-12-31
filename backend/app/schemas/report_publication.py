@@ -31,9 +31,12 @@ from app.schemas.common import Closed, Digest, Revision
 from app.schemas.prepared_study import SampleRole
 from app.schemas.publication_layout import PublicationLayout
 from app.schemas.scientific_queries import QueryRevision
+from app.schemas.treatment_comparison_artifacts import TreatmentComparisonPayload
 
 PUBLICATION_RENDERER_PROFILE = "publication-v1"
 SOURCE_PIN_LIMIT = 1024
+RUN_PIN_LIMIT = 512
+CONTEXT_PIN_LIMIT = 12
 PAYLOAD_BYTES_MAX = 16 * 1024 * 1024
 CAPTION_MAX = 500
 ITEM_KEY_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
@@ -116,6 +119,8 @@ class PublicationItem(Closed):
             not self.payload.has_result or self.payload.eligible_count == 0
         ):
             raise ValueError("A KPI with no eligible result cannot be published")
+        if isinstance(self.payload, TreatmentComparisonPayload) and not self.payload.has_drawn_line:
+            raise ValueError("A treatment comparison must draw at least one value")
         return self
 
 
@@ -153,10 +158,10 @@ class SourcePin(Closed):
 class PublicationEvidence(Closed):
     """The catalogue at publication and the resolved evidence dependencies of the edition."""
 
-    runs: list[QueryRevision] = Field(max_length=512)
+    runs: list[QueryRevision] = Field(max_length=RUN_PIN_LIMIT)
     catalogue_epoch: Revision
     catalog_fingerprint: Digest
-    experiments: list[ContextPin] = Field(max_length=12)
+    experiments: list[ContextPin] = Field(max_length=CONTEXT_PIN_LIMIT)
     conditions: list[ConditionPin] = Field(max_length=512)
     specs: list[SpecPin] = Field(max_length=12)
     sources: list[SourcePin] = Field(max_length=SOURCE_PIN_LIMIT)
@@ -201,9 +206,26 @@ class Acknowledgement(Closed):
     acknowledged_at: datetime
 
 
-def chart_panels(payload: SeriesPayload) -> int:
-    """Count the panels the renderer draws: one per distinct variable and unit."""
-    return len({(series.variable_name, series.unit) for series in payload.series})
+def chart_panels(payload: ArtifactPayload) -> int:
+    """Count the panels the renderer draws.
+
+    A time series has one per distinct variable and unit. A treatment comparison has those
+    its display names.
+    """
+    if isinstance(payload, SeriesPayload):
+        return len({(series.variable_name, series.unit) for series in payload.series})
+    if isinstance(payload, TreatmentComparisonPayload):
+        return len(payload.display.panel_ids)
+    return 0
+
+
+def retained_points(payload: ArtifactPayload) -> int:
+    """Count the plotted positions a payload carries, drawn or not."""
+    if isinstance(payload, SeriesPayload):
+        return sum(len(series.times) for series in payload.series)
+    if isinstance(payload, TreatmentComparisonPayload):
+        return sum(len(line.mean) for line in payload.treatment_series)
+    return 0
 
 
 class PublicationManifest(Closed):
@@ -248,16 +270,27 @@ class PublicationManifest(Closed):
         for item in self.items:
             payload = item.payload
             consumed: list[tuple[UUID, str]] = []
-            if isinstance(payload, SeriesPayload):
+            if isinstance(payload, SeriesPayload | TreatmentComparisonPayload):
+                rows_fingerprint = (
+                    payload.catalog_fingerprint
+                    if isinstance(payload, SeriesPayload)
+                    else payload.catalog_rows_fingerprint
+                )
                 if (
                     payload.catalogue_epoch == evidence.catalogue_epoch
-                    and payload.catalog_fingerprint != evidence.catalog_fingerprint
+                    and rows_fingerprint != evidence.catalog_fingerprint
                 ):
                     raise ValueError(f"Item {item.item_key} read a different catalog")
                 if int(payload.catalogue_epoch) > int(evidence.catalogue_epoch):
                     raise ValueError(
                         f"Item {item.item_key} was captured at a later catalogue epoch"
                     )
+                if isinstance(payload, TreatmentComparisonPayload) and not any(
+                    pin.experiment_id == payload.experiment.id
+                    and pin.context_revision == payload.experiment.context_revision
+                    for pin in evidence.experiments
+                ):
+                    raise ValueError(f"Item {item.item_key} read an unpinned study context")
                 consumed = [(pin.run_id, pin.data_revision) for pin in payload.input_revisions]
             elif isinstance(payload, ResponseTablePayload):
                 matrix = payload.matrix
@@ -289,17 +322,15 @@ class PublicationManifest(Closed):
     @model_validator(mode="after")
     def _counts_are_the_items(self) -> "PublicationManifest":
         """The accepted totals must be what the frozen items add up to."""
-        series = [item.payload for item in self.items if isinstance(item.payload, SeriesPayload)]
-        retained_points = 0
-        for payload in series:
-            actual = sum(len(entry.times) for entry in payload.series)
-            if payload.retained_point_count != actual:
+        for item in self.items:
+            if isinstance(
+                item.payload, SeriesPayload
+            ) and item.payload.retained_point_count != retained_points(item.payload):
                 raise ValueError("Payload retained point count must equal its series coordinates")
-            retained_points += actual
         derived = PublicationCounts(
             items=len(self.items),
-            chart_panels=sum(chart_panels(payload) for payload in series),
-            retained_points=retained_points,
+            chart_panels=sum(chart_panels(item.payload) for item in self.items),
+            retained_points=sum(retained_points(item.payload) for item in self.items),
             payload_bytes=sum(
                 len(canonical_bytes(item.payload.model_dump(mode="json"), ARTIFACT_V1))
                 for item in self.items

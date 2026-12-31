@@ -24,6 +24,7 @@ def test_artifact_kinds_report_the_schemas_the_frontend_shares(client, api_clien
         "kpi:v1",
         "markdown:v1",
         "effects:v1",
+        "treatment_comparison:v1",
     }
     for entry in kinds.values():
         assert entry["renderer_profile"] == "interactive-v1"

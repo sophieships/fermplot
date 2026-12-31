@@ -9,6 +9,7 @@ import type {
   ResolvedCitation,
 } from '@/lib/validation/artifacts.schema';
 import type { SeriesFrame } from '@/lib/validation/series.schema';
+import type { TreatmentComparisonPayload } from '@/lib/validation/treatment-comparison.schema';
 
 /**
  * Everything the renderer is allowed to know. It receives a validated payload and this,
@@ -147,4 +148,6 @@ export interface ArtifactRendering {
   kpi: RenderKpi | null;
   narrative: RenderNarrative | null;
   effects?: ResponseEffects;
+  /** Drawn by Compare's own charts and summary table; `tables` holds the inputs behind them. */
+  treatmentComparison?: TreatmentComparisonPayload;
 }

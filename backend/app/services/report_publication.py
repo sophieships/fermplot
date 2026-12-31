@@ -55,9 +55,11 @@ from app.schemas.auth import Principal
 from app.schemas.effects_artifacts import EffectsPayload
 from app.schemas.publication_layout import PublicationLayout
 from app.schemas.report_publication import (
+    CONTEXT_PIN_LIMIT,
     PAYLOAD_BYTES_MAX,
     PUBLICATION_RENDERER_PROFILE,
     REQUIRED_ACKNOWLEDGEMENTS,
+    RUN_PIN_LIMIT,
     SOURCE_PIN_LIMIT,
     Acknowledgement,
     ConditionPin,
@@ -73,6 +75,7 @@ from app.schemas.report_publication import (
     SpecPin,
     chart_panels,
     manifest_digest,
+    retained_points,
 )
 from app.schemas.reports import (
     PublicationCitationPin,
@@ -85,6 +88,7 @@ from app.schemas.reports import (
     SourceState,
 )
 from app.schemas.scientific_queries import QueryRevision
+from app.schemas.treatment_comparison_artifacts import TreatmentComparisonPayload
 from app.services.artifact_input_pins import catalogue_scope_pins
 from app.services.artifacts import (
     compare_input_vector,
@@ -220,12 +224,6 @@ def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) ->
     return resolved
 
 
-def _retained_points(item: PinnedItem) -> int:
-    if isinstance(item.payload, SeriesPayload):
-        return sum(len(series.times) for series in item.payload.series)
-    return 0
-
-
 def _coverage(item: PinnedItem) -> ManifestCoverage | None:
     if not isinstance(item.payload, ResponseTablePayload):
         return None
@@ -241,18 +239,21 @@ def _assert_conspicuous_outcomes(item: PinnedItem) -> None:
 
     Raises:
         HTTPException: 409 ``publication_item_empty`` for a series item with no
-            retained point or a KPI with no eligible result.
+            retained point, a KPI with no eligible result or a treatment comparison
+            that draws no value.
     """
     payload = item.payload
-    if isinstance(payload, SeriesPayload) and payload.retained_point_count != _retained_points(
-        item
+    if isinstance(payload, SeriesPayload) and payload.retained_point_count != retained_points(
+        payload
     ):
         raise PublicationRefused(409, "publication_item_unsupported", item_key=item.pin.item_key)
     empty = (
-        isinstance(payload, SeriesPayload) and (_retained_points(item) == 0 or not payload.series)
-    ) or (
-        isinstance(payload, KpiPayload)
-        and (not payload.has_result or payload.eligible_count == 0 or not payload.contributors)
+        (isinstance(payload, SeriesPayload) and retained_points(payload) == 0)
+        or (
+            isinstance(payload, KpiPayload)
+            and (not payload.has_result or payload.eligible_count == 0 or not payload.contributors)
+        )
+        or (isinstance(payload, TreatmentComparisonPayload) and not payload.has_drawn_line)
     )
     if empty:
         raise PublicationRefused(409, "publication_item_empty", item_key=item.pin.item_key)
@@ -388,6 +389,8 @@ def _evidence(
     Raises:
         HTTPException: 409 ``publication_source_unverified`` when a pinned source has
             no recorded digest; the edition would otherwise cite evidence it cannot name.
+            413 ``publication_too_large`` when the items together pin too many runs,
+            experiments or sources.
     """
     runs: dict[UUID, int] = {}
     experiments: dict[UUID, int] = {}
@@ -436,8 +439,13 @@ def _evidence(
             )
         ):
             sources[data_source_id] = sha256
-    if len(sources) > SOURCE_PIN_LIMIT:
-        raise PublicationRefused(413, "publication_too_large", budget="sources", used=len(sources))
+    for budget, pins, limit in (
+        ("runs", runs, RUN_PIN_LIMIT),
+        ("experiments", experiments, CONTEXT_PIN_LIMIT),
+        ("sources", sources, SOURCE_PIN_LIMIT),
+    ):
+        if len(pins) > limit:
+            raise PublicationRefused(413, "publication_too_large", budget=budget, used=len(pins))
     source_pins = []
     unverified = []
     for source in sorted(sources, key=str):
@@ -590,13 +598,12 @@ def publish(
     for item in items:
         _assert_conspicuous_outcomes(item)
     citations = {item.pin.item_key: _citations(item, by_key) for item in items}
-    series = [item.payload for item in items if isinstance(item.payload, SeriesPayload)]
-    panels = sum(chart_panels(payload) for payload in series)
-    retained_points = sum(_retained_points(item) for item in items)
+    panels = sum(chart_panels(item.payload) for item in items)
+    plotted_points = sum(retained_points(item.payload) for item in items)
     payload_bytes = sum(item.materialization.payload_bytes for item in items)
     for budget, used, limit in (
         ("chart_panels", panels, REPORT_CHART_PANEL_LIMIT),
-        ("retained_points", retained_points, REPORT_RETAINED_POINT_LIMIT),
+        ("retained_points", plotted_points, REPORT_RETAINED_POINT_LIMIT),
         ("payload_bytes", payload_bytes, PAYLOAD_BYTES_MAX),
     ):
         if used > limit:
@@ -638,7 +645,7 @@ def publish(
         counts=PublicationCounts(
             items=len(items),
             chart_panels=panels,
-            retained_points=retained_points,
+            retained_points=plotted_points,
             payload_bytes=payload_bytes,
             warnings=sum(len(entry.warnings) for entry in manifest_items),
         ),
@@ -664,7 +671,7 @@ def publish(
         title=board.title,
         item_count=len(items),
         chart_panel_count=panels,
-        retained_point_count=retained_points,
+        retained_point_count=plotted_points,
         catalogue_epoch=current.catalogue_epoch,
         manifest=document,
         manifest_bytes=len(canonical_bytes(document, ARTIFACT_V1)),
@@ -696,7 +703,7 @@ def publish(
             presentation_hash=entry.presentation_hash,
             input_vector_hash=entry.input_vector_hash,
             payload_bytes=by_key[entry.item_key].materialization.payload_bytes,
-            retained_point_count=_retained_points(by_key[entry.item_key]),
+            retained_point_count=retained_points(entry.payload),
             caption=entry.caption,
             layout=entry.layout.model_dump(mode="json"),
         )

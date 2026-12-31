@@ -19,6 +19,8 @@ from app.schemas.artifacts import (
     read_artifact_spec,
 )
 from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
+from app.schemas.treatment_comparison_artifacts import TreatmentComparisonPayload
+from app.schemas.treatment_comparison_specs import TreatmentComparisonSpec
 from app.services.artifact_markdown import inline_nodes
 
 # The one place a kind's name, its two schemas and its preparation mode are declared.
@@ -28,6 +30,13 @@ KIND_REGISTRY = (
     ("kpi:v1", KpiSpec, KpiPayload, "Key performance indicator", True),
     ("markdown:v1", MarkdownSpec, MarkdownPayload, "Narrative", False),
     (ArtifactKind.EFFECTS.value, EffectsSpec, EffectsPayload, "Effects", False),
+    (
+        ArtifactKind.TREATMENT_COMPARISON.value,
+        TreatmentComparisonSpec,
+        TreatmentComparisonPayload,
+        "Treatment comparison",
+        False,
+    ),
 )
 
 
@@ -57,6 +66,14 @@ def definition_scope(spec: dict[str, object]) -> ArtifactScope:
         return ArtifactScope(
             run_count=len(definition.query.run_ids),
             metric_count=(len(metrics) or None) if metrics is not None else None,
+            response_count=None,
+            citation_count=None,
+        )
+    if isinstance(definition, TreatmentComparisonSpec):
+        request = definition.request
+        return ArtifactScope(
+            run_count=len(request.run_ids),
+            metric_count=len(request.metrics) if request.metrics is not None else None,
             response_count=None,
             citation_count=None,
         )

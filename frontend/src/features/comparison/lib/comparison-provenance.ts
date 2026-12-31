@@ -15,7 +15,10 @@ export const ComparisonSnapshotSchema = z.object({
 });
 
 export type ComparisonSnapshot = z.infer<typeof ComparisonSnapshotSchema>;
-export type LiveComparisonSnapshot = ReturnType<typeof comparisonSnapshot>;
+type LiveComparisonSnapshot = ReturnType<typeof comparisonSnapshot>;
+/** What an export says it came from. A saved treatment comparison holds no series to represent. */
+export type ComparisonProvenance = Omit<LiveComparisonSnapshot, 'series_representation'> &
+  Partial<LiveComparisonSnapshot>;
 
 export function comparisonSnapshot(comparison: RunComparisonResponse) {
   return {

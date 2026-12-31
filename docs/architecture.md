@@ -203,6 +203,14 @@ materialization, and source-profile matching) runs in the worker process from th
   preparation), `evaluator` (methods and projection), `run_facts` (declarations and
   reactor-record assembly), and `kernel` (pure unsteady-state balance, closure, and gas
   math), enforced by import-linter contracts.
+- **Saved treatment comparisons:** `treatment_comparison:v1` runs the live comparison service
+  (`app.services.run_comparison`) and saves its result only when the fingerprint, run
+  revisions, catalog and requested times equal those the reader reviewed. Create, new
+  version, refresh and a worker attempt all make this check, so an outdated review is
+  reopened in Compare, never silently recomputed. The manifest also keeps the active plan's
+  decision for each metric with a channel that reported no unit. A plan that decides one of
+  them otherwise makes the comparison stale (`plan_changed`), and publication locks the plan
+  while it checks.
 - **Methods and citations:** [`docs/scientific-methods.md`](scientific-methods.md) and
   [`docs/statistical-methods.md`](statistical-methods.md).
 

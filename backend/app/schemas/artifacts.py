@@ -61,6 +61,8 @@ from app.schemas.series import (
     SeriesRepresentation,
     SourceEvidence,
 )
+from app.schemas.treatment_comparison_artifacts import TreatmentComparisonPayload
+from app.schemas.treatment_comparison_specs import TreatmentComparisonSpec
 
 RENDERER_PROFILE = "interactive-v1"
 PAYLOAD_SCHEMA_BUILD = "artifact-payload-1"
@@ -197,7 +199,12 @@ class MarkdownSpec(Closed, ResponseModel):
 
 
 ArtifactSpec = Annotated[
-    TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec | EffectsSpec,
+    TimeseriesSpec
+    | ResponseTableSpec
+    | KpiSpec
+    | MarkdownSpec
+    | EffectsSpec
+    | TreatmentComparisonSpec,
     Field(discriminator="kind"),
 ]
 _SPECS = TypeAdapter(ArtifactSpec)
@@ -319,7 +326,12 @@ class MarkdownPayload(Closed):
 
 
 ArtifactPayload = Annotated[
-    SeriesPayload | ResponseTablePayload | KpiPayload | MarkdownPayload | EffectsPayload,
+    SeriesPayload
+    | ResponseTablePayload
+    | KpiPayload
+    | MarkdownPayload
+    | EffectsPayload
+    | TreatmentComparisonPayload,
     Field(discriminator="kind"),
 ]
 

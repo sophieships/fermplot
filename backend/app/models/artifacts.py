@@ -43,6 +43,7 @@ class ArtifactKind(StrEnum):
     KPI = "kpi:v1"
     MARKDOWN = "markdown:v1"
     EFFECTS = "effects:v1"
+    TREATMENT_COMPARISON = "treatment_comparison:v1"
 
 
 class ArtifactManifestKind(StrEnum):
@@ -51,6 +52,7 @@ class ArtifactManifestKind(StrEnum):
     SERIES_SELECTION = "series_selection:v1"
     PREPARED_STUDY = "prepared_study:v1"
     CITATIONS = "citations:v1"
+    TREATMENT_COMPARISON = "treatment_comparison:v1"
 
 
 class ArtifactEdgeKind(StrEnum):

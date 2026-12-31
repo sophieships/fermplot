@@ -163,7 +163,8 @@ def _published(study, items, **kwargs):
     return answer
 
 
-def _publish_chart(study, chart, captured):
+def _chart_board(study, chart, captured):
+    """Put a chart on a new board, pinned to this result, and return the board id."""
     board = study.client.post(
         "/api/boards",
         headers={"Idempotency-Key": str(uuid4())},
@@ -180,7 +181,10 @@ def _publish_chart(study, chart, captured):
         },
     )
     assert board.status_code == 201, board.text
-    published = _published(
-        study, [_pin("chart", chart, captured)], board=board.json()["result"]["id"]
-    )
+    return board.json()["result"]["id"]
+
+
+def _publish_chart(study, chart, captured):
+    board_id = _chart_board(study, chart, captured)
+    published = _published(study, [_pin("chart", chart, captured)], board=board_id)
     return published.json()["result"]["id"]

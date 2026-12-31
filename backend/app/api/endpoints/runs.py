@@ -375,7 +375,9 @@ def compare_runs(
     db: Session = Depends(get_scientific_db, scope="function"),
 ) -> RunComparisonResponse:
     """Compare sparse channel and assay observations across runs."""
-    return build_run_comparison(db, actor, comparison)
+    return build_run_comparison(
+        db, actor, comparison, missing_code="comparison_runs_not_found"
+    ).response
 
 
 @router.get(

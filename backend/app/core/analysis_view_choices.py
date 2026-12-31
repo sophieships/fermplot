@@ -37,6 +37,7 @@ _VIEW: frozenset[ChoiceLevel] = frozenset({"view"})
 _SERIES: frozenset[ChoiceEffect] = frozenset({"board_figure", "display"})
 _BOARD: frozenset[ChoiceEffect] = frozenset({"board_figure"})
 _LEGACY = "RunComparisonRequest"
+_SAVED = "TreatmentComparisonRequest"
 _TYPED = "SeriesQuery"
 _KPI = "KpiSpec"
 
@@ -236,7 +237,7 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
         "Series metrics",
         _VIEW,
         _SERIES,
-        schema_paths=(f"{_TYPED}.metric_ids", f"{_LEGACY}.metrics"),
+        schema_paths=(f"{_TYPED}.metric_ids", f"{_LEGACY}.metrics", f"{_SAVED}.metrics"),
     ),
     "series_overlays": ChoiceEntry(
         "declaration",
@@ -250,7 +251,11 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
         "Series phase filter",
         _VIEW,
         frozenset({"summary", "board_figure", "display"}),
-        schema_paths=(f"{_TYPED}.phase_filter", f"{_LEGACY}.phase_filter"),
+        schema_paths=(
+            f"{_TYPED}.phase_filter",
+            f"{_LEGACY}.phase_filter",
+            f"{_SAVED}.phase_filter",
+        ),
     ),
     "series_point_budget": ChoiceEntry.default(
         "Series point budget",
@@ -260,7 +265,11 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
         1,
         "Views use min-max reduction for series over the budget, which defaults to 1,000 points.",
         "tests/test_scientific_queries.py::test_series_query_and_legacy_comparison_agree_on_one_fixture",
-        schema_paths=(f"{_TYPED}.point_budget", f"{_LEGACY}.max_points_per_series"),
+        schema_paths=(
+            f"{_TYPED}.point_budget",
+            f"{_LEGACY}.max_points_per_series",
+            f"{_SAVED}.max_points_per_series",
+        ),
     ),
     "series_qualities": ChoiceEntry.default(
         "Compare and series input qualities",
@@ -271,14 +280,14 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
         "Compare and series views include good and suspect readings by default. "
         "Responses default to good readings only.",
         "tests/test_scientific_queries.py::test_series_query_and_legacy_comparison_agree_on_one_fixture",
-        schema_paths=(f"{_LEGACY}.quality", f"{_TYPED}.quality"),
+        schema_paths=(f"{_LEGACY}.quality", f"{_SAVED}.quality", f"{_TYPED}.quality"),
     ),
     "series_run_selection": ChoiceEntry(
         "declaration",
         "Series runs",
         _VIEW,
         frozenset({"summary", "board_figure", "display"}),
-        schema_paths=(f"{_TYPED}.run_ids", f"{_LEGACY}.run_ids"),
+        schema_paths=(f"{_TYPED}.run_ids", f"{_LEGACY}.run_ids", f"{_SAVED}.run_ids"),
     ),
     "series_time_range": ChoiceEntry(
         "declaration",

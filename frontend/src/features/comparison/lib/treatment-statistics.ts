@@ -27,6 +27,23 @@ export type TreatmentStatistics = NonNullable<
 >[number]['last'];
 export type TreatmentQuantiles = RunComparisonResponse['t_quantiles'];
 
+/** The fields the treatment charts and table read, which a saved comparison also holds. */
+export type TreatmentComparison = Pick<
+  RunComparisonResponse,
+  | 'alignment'
+  | 'assay_series'
+  | 'at_time_results'
+  | 'event_alignment'
+  | 'metrics'
+  | 'missing_series'
+  | 'series'
+  | 't_quantiles'
+  | 'treatment_grids'
+  | 'treatment_series'
+  | 'treatment_summaries'
+  | 'treatments'
+> & { runs: readonly { id: string; name: string }[] };
+
 export interface TreatmentPanelData {
   grid: TreatmentGrid;
   lines: readonly TreatmentLine[];

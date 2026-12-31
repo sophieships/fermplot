@@ -34,6 +34,7 @@ export const SUPPORTED_FIXTURES = [
   'kpi-v1-before-all-blocks',
   'kpi-v1-before-run-labels',
   'markdown-v1',
+  'treatment-comparison-v1',
 ] as const;
 
 export const REFUSED_FIXTURES = [

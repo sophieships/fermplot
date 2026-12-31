@@ -60,7 +60,7 @@ export const ObservationOriginSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('manual_entry'), entry_id: UuidSchema }),
 ]);
 
-const AcquisitionReadSchema = z.object({
+export const AcquisitionReadSchema = z.object({
   id: UuidSchema,
   run_id: UuidSchema,
   source_kind: z.enum(['timeseries', 'assay']),

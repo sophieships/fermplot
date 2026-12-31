@@ -32,6 +32,7 @@ SUPPORTED = {
         "0dac4f6a6101e242fa39ce64e57f63aa340c2a1c624648bb572c7e525839c371"
     ),
     "markdown-v1": "3ae3ffd7063ad8cc9863b6df41fffe5be3468f7c5d314c1344be955a748797bf",
+    "treatment-comparison-v1": "8ec3618eecf42b1d2807d64a2ddc36f592f3c45b0ce2a9cba423612bce5d0c57",
 }
 UNSUPPORTED = (
     "timeseries-unequal-lengths",

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
 from math import inf
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import UUID
 
 import numpy as np
@@ -69,7 +69,9 @@ class _Readings:
         return candidates
 
 
-type TimeSeriesIdentity = tuple[str, int | None, UUID | None, str | None, str | None]
+type TimeSeriesIdentity = tuple[
+    Literal["timeseries", "assay"], int | None, UUID | None, str | None, str | None
+]
 
 
 @dataclass
@@ -131,6 +133,13 @@ type _ComparisonSeriesKey = (
 )
 
 
+class TimeCell(NamedTuple):
+    """A resolved cell and, when it has a value, the identity that lets it be pooled."""
+
+    result: RunComparisonTimeResult
+    identity: TimeSeriesIdentity | None
+
+
 class ComparisonAtTimes:
     """Collect eligible observations by native series and resolve the requested cells."""
 
@@ -164,11 +173,6 @@ class ComparisonAtTimes:
         """Return the series the plot can use, or every registered series when it can use none."""
         registered = list(self._series.get((run_id, metric_code), {}).values())
         return [item for item in registered if item.usable] or registered
-
-    def identity(self, result: RunComparisonTimeResult) -> TimeSeriesIdentity:
-        """Return the compatibility identity of a cell with a value."""
-        [series] = self._candidates(result.run_id, result.metric_code)
-        return series.identity
 
     def read_channels(
         self,
@@ -274,7 +278,7 @@ class ComparisonAtTimes:
                         placement.view_hours, row.canonical_value_numeric
                     )
 
-    def results(self, run_ids: list[str]) -> list[RunComparisonTimeResult]:
+    def results(self, run_ids: list[str]) -> list[TimeCell]:
         """Return one cell per run and request; a cell without a value names the reason."""
         for key in self._series:
             series = self._candidates(*key)
@@ -297,7 +301,8 @@ class ComparisonAtTimes:
                     )
                 if self._anchored_runs is not None and run_id not in self._anchored_runs:
                     result.reason = "missing_anchor"
-                cells.append(result)
+                identity = series[0].identity if result.value is not None else None
+                cells.append(TimeCell(result, identity))
         return cells
 
 

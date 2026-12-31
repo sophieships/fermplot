@@ -17,6 +17,11 @@ import {
   matrixNotices,
   matrixTable,
 } from './table-rendering';
+import {
+  treatmentComparisonFacts,
+  treatmentComparisonNotices,
+  treatmentComparisonTables,
+} from './treatment-comparison-rendering';
 
 export type RenderResult =
   | { supported: true; rendering: ArtifactRendering }
@@ -95,6 +100,19 @@ export function renderArtifact(
       kpi: null,
       narrative: null,
       effects: payload.response as ResponseEffects,
+    };
+  }
+  if (payload.kind === 'treatment_comparison:v1') {
+    return {
+      kind: payload.kind,
+      title,
+      charts: [],
+      tables: treatmentComparisonTables(payload, options),
+      facts: treatmentComparisonFacts(payload),
+      notices: treatmentComparisonNotices(payload),
+      kpi: null,
+      narrative: null,
+      treatmentComparison: payload,
     };
   }
   return {

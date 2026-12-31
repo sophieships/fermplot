@@ -82,6 +82,11 @@ function isEmpty(payload: ArtifactPayload): boolean {
     return payload.series.length === 0 || payload.retained_point_count === 0;
   if (payload.kind === 'kpi:v1')
     return !kpiHasResult(payload) || payload.eligible_count === 0 || !payload.contributors.length;
+  if (payload.kind === 'treatment_comparison:v1')
+    return !payload.treatment_series.some(
+      ({ panel_id, mean }) =>
+        payload.display.panel_ids.includes(panel_id) && mean.some((value) => value !== null)
+    );
   return false;
 }
 
@@ -93,10 +98,17 @@ export function sizeProblem(materials: readonly ArtifactMaterializationRead[]): 
   for (const materialization of materials) {
     bytes += materialization.payload_bytes;
     const payload = ArtifactPayloadSchema.safeParse(materialization.payload);
-    if (!payload.success || payload.data.kind !== 'timeseries:v1') continue;
-    panels += new Set(payload.data.series.map((series) => `${series.variable_name} ${series.unit}`))
-      .size;
-    points += payload.data.retained_point_count;
+    if (!payload.success) continue;
+    if (payload.data.kind === 'treatment_comparison:v1') {
+      panels += payload.data.display.panel_ids.length;
+      points += payload.data.retained_point_count;
+    }
+    if (payload.data.kind === 'timeseries:v1') {
+      panels += new Set(
+        payload.data.series.map((series) => `${series.variable_name} ${series.unit}`)
+      ).size;
+      points += payload.data.retained_point_count;
+    }
   }
   if (panels > CHART_PANEL_MAX)
     return `These items draw ${panels} charts; a published report holds ${CHART_PANEL_MAX}. Remove an item before publishing.`;

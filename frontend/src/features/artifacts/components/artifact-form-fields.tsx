@@ -8,7 +8,7 @@ import { textareaClass } from '@/lib/textarea-class';
 import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { type Quality, QualitySchema } from '@/lib/validation/common.schema';
 import {
-  type ArtifactDraft,
+  type AuthoredDraft,
   type CitableEvidence,
   type CitedEvidence,
   citeEvidence,
@@ -88,7 +88,7 @@ export function TimeseriesFields({
   onChange,
 }: {
   draft: TimeseriesDraft;
-  onChange: (draft: ArtifactDraft) => void;
+  onChange: (draft: AuthoredDraft) => void;
 }) {
   const set = (patch: Partial<TimeseriesDraft>) => onChange({ ...draft, ...patch });
   return (
@@ -261,7 +261,7 @@ export function ResponseTableFields({
   onChange,
 }: {
   draft: ResponseTableDraft;
-  onChange: (draft: ArtifactDraft) => void;
+  onChange: (draft: AuthoredDraft) => void;
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -303,7 +303,7 @@ export function KpiFields({
   onChange,
 }: {
   draft: KpiDraft;
-  onChange: (draft: ArtifactDraft) => void;
+  onChange: (draft: AuthoredDraft) => void;
 }) {
   const set = (patch: Partial<KpiDraft>) => onChange({ ...draft, ...patch });
   const responses = useExperimentResponses(draft.experimentId);
@@ -495,7 +495,7 @@ export function MarkdownFields({
   onChange,
 }: {
   draft: MarkdownDraft;
-  onChange: (draft: ArtifactDraft) => void;
+  onChange: (draft: AuthoredDraft) => void;
 }) {
   const setBlocks = (blocks: NarrativeDraftBlock[]) => onChange({ ...draft, blocks });
   const citable = useCitableArtifacts(true);

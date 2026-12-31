@@ -97,6 +97,7 @@ export default function CompareView() {
   const [addRunsOpen, setAddRunsOpen] = useState<boolean | null>(null);
   const [gasMetric, setGasMetric] = useState('none');
   const [showMembers, setShowMembers] = useState(false);
+  const overlayChoice = useState<readonly string[] | null>(null);
   const [tableCode, setTableCode] = useState<string | null>();
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
 
@@ -288,11 +289,17 @@ export default function CompareView() {
           panels={panels}
           alignment={alignment}
           runNames={runNames}
-          metricNames={plottedMetrics.map((metric) => metric.name)}
           xDomain={xDomain}
           showInvalidated={showInvalidated}
           units={units}
           eventBands={eventBands}
+          loading={loading}
+          metrics={plottedMetrics}
+          columns={summaryColumns}
+          spread={spread}
+          viewMode={viewMode}
+          showMembers={showMembers}
+          overlayCodes={overlayChoice[0]}
         />
       }
     />
@@ -490,6 +497,7 @@ export default function CompareView() {
             eventBands={eventBands}
             slotColor={slotColor}
             highlightRunId={highlight.runId}
+            choice={overlayChoice}
           />
         ) : (
           <CohortPanelGrid

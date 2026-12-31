@@ -13,8 +13,9 @@ interface TreatmentStripProps {
   viewMode: ComparisonViewMode;
   slotColor: (slot: number) => string;
   highlight: RunHighlight;
-  onRemove: (runIds: readonly string[]) => void;
-  onAddRuns: () => void;
+  /** Both are absent on a saved comparison, whose runs cannot change. */
+  onRemove?: (runIds: readonly string[]) => void;
+  onAddRuns?: () => void;
 }
 
 export function TreatmentStrip({
@@ -28,7 +29,7 @@ export function TreatmentStrip({
   onAddRuns,
 }: TreatmentStripProps) {
   const countId = useId();
-  const full = runCount >= MAX_TREATMENT_RUNS;
+  const full = onAddRuns !== undefined && runCount >= MAX_TREATMENT_RUNS;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="treatment-strip">
       <span className="mr-1 text-xs text-muted-foreground">{treatmentBandLabels[spread]}</span>
@@ -44,10 +45,16 @@ export function TreatmentStrip({
           onHover={(on) => highlight.hover(on ? treatment.id : null)}
           onFocus={(on) => highlight.focus(on ? treatment.id : null)}
           onTogglePin={() => highlight.togglePin(treatment.id)}
-          onRemove={() => onRemove(treatment.runIds)}
+          onRemove={onRemove && (() => onRemove(treatment.runIds))}
         />
       ))}
-      <AddRunsButton onClick={onAddRuns} disabled={full} describedBy={full ? countId : undefined} />
+      {onAddRuns && (
+        <AddRunsButton
+          onClick={onAddRuns}
+          disabled={full}
+          describedBy={full ? countId : undefined}
+        />
+      )}
       {full && (
         <span id={countId} className="text-xs text-muted-foreground">
           Maximum {MAX_TREATMENT_RUNS} runs

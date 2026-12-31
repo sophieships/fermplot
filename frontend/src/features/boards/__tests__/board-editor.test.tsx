@@ -17,6 +17,7 @@ import {
   narrativeItem,
   narrativeMaterialization,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { frozenTreatments } from '@/__tests__/fixtures/treatment-comparison';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
@@ -36,6 +37,7 @@ import {
   unavailable,
 } from './board-api-stub';
 
+vi.mock('echarts-for-react/lib/core', () => ({ default: () => <div data-testid="echarts" /> }));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
@@ -83,6 +85,19 @@ describe('board editor states', () => {
         name: 'Artifact run 2',
       })
     ).toBeInTheDocument();
+  });
+
+  it('shows a saved treatment comparison from its saved evidence', async () => {
+    api.serveEvidence(
+      chartMaterialization({ payload: frozenTreatments() }),
+      narrativeMaterialization()
+    );
+    await open();
+
+    const table = await screen.findByRole('region', { name: 'Treatment summary' });
+    expect(within(table).getByRole('row', { name: /^High feed 2/ })).toHaveTextContent('5.25 g/L');
+    await waitFor(() => expect(screen.getAllByTestId('echarts')).toHaveLength(2));
+    expect(api.requestsTo('post', '/api/runs/compare')).toHaveLength(0);
   });
 
   it('holds a skeleton while the board is in flight', async () => {

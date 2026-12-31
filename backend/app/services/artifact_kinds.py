@@ -46,6 +46,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.scientific_queries import CompareCapture
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
+from app.schemas.treatment_comparison_specs import TreatmentComparisonSpec
 from app.services.artifact_effects import (
     LoadedEffectsArtifact,
     load_effects_artifact,
@@ -68,6 +69,7 @@ from app.services.artifact_response_evidence import (
     response_edges,
 )
 from app.services.artifact_timeseries import prepare_timeseries
+from app.services.artifact_treatment_comparison import prepare_treatment_comparison
 from app.services.cohort import resolve_cohort
 from app.services.scientific_queries import CohortCache, build_prepared_study_and_cohort
 from app.services.study_summary import summarize_study
@@ -92,6 +94,8 @@ def _presentation(spec: ArtifactSpec) -> dict[str, object]:
             "direction": spec.query.direction,
             **spec.query.model_dump(mode="json", include=set(MATRIX_CONTROL_FIELDS)),
         }
+    if isinstance(spec, TreatmentComparisonSpec):
+        return {"title": spec.title, **spec.display.model_dump(mode="json")}
     if isinstance(spec, KpiSpec):
         return {
             "title": spec.title,
@@ -294,7 +298,7 @@ def _prepare_kpi(
 def prepare_artifact(
     db: Session,
     actor: Principal,
-    spec: TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec,
+    spec: TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec | TreatmentComparisonSpec,
     *,
     expected_capture: CompareCapture | None = None,
     cohorts: CohortCache | None = None,
@@ -329,6 +333,7 @@ def prepare_artifact(
     Raises:
         HTTPException: Selection or payload exceeded a ceiling, target was hidden, or
             kind preconditions failed.
+        CompareCaptureChanged: A comparison is no longer the one its capture names.
         ExperimentRefused: The prepared study refused the selection.
     """
     match spec:
@@ -340,6 +345,8 @@ def prepare_artifact(
             evidence = _prepare_kpi(db, actor, spec, cohorts)
         case MarkdownSpec():
             evidence = prepare_markdown(db, actor, spec)
+        case TreatmentComparisonSpec():
+            evidence = prepare_treatment_comparison(db, actor, spec)
         case EffectsSpec():
             return load_effects_artifact(db, actor, spec)
     return _assemble_artifact(spec, evidence)
@@ -380,5 +387,6 @@ def _assemble_artifact(spec: ArtifactSpec, evidence: ArtifactEvidence) -> Prepar
         captured_at=utc_now(),
         cells=tuple(extra.get("cells", ())),
         effects=extra.get("effects"),
+        reviewed_catalog=extra.get("reviewed_catalog"),
         **manifest,
     )

@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react';
 import type { ExportMetricPanelInput } from '@/components/charts/export-run-chart';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
@@ -14,17 +13,17 @@ import {
 } from '../lib/compare-export';
 import type { CompareColumn } from '../lib/compare-summary';
 
-import type { LiveComparisonSnapshot } from '../lib/comparison-provenance';
+import type { ComparisonProvenance } from '../lib/comparison-provenance';
 import { treatmentPanelLayers } from '../lib/treatment-chart';
-import type { TreatmentSpread } from '../lib/treatment-statistics';
+import type { TreatmentComparison, TreatmentSpread } from '../lib/treatment-statistics';
 import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
 
 export interface CompareExportsInput {
   panels: readonly CohortPanel[];
   alignment: CompareAlignment;
   cohortName: string;
-  provenance?: LiveComparisonSnapshot;
-  comparison?: RunComparisonResponse | null;
+  provenance?: ComparisonProvenance;
+  comparison?: TreatmentComparison | null;
   columns: readonly CompareColumn[];
   metrics: readonly TreatmentSummaryMetric[];
   spread: TreatmentSpread;
@@ -107,14 +106,14 @@ export function useCompareExports({
     if (panels.length === 0) return;
     try {
       setExportError(null);
-      if (comparison?.request.group_by === 'treatment') {
+      if (panels[0].treatment) {
         downloadTreatmentCsv(treatmentSeriesCsv(panels, spread, provenance), cohortName);
       } else downloadCohortBundleCsv(panels, alignment, cohortName, provenance);
     } catch (err) {
       logError(err, { operation: 'exportCohortBundle' });
       setExportError('The CSV could not be written. Try again.');
     }
-  }, [panels, alignment, cohortName, provenance, comparison, spread]);
+  }, [panels, alignment, cohortName, provenance, spread]);
 
   const exportLongCsv = useCallback(() => {
     if (panels.length === 0) return;

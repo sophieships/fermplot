@@ -46,6 +46,7 @@ _AT_TIME_FACTS: tuple[FactName, ...] = (
     "observation_times",
 )
 _LEGACY = "RunComparisonRequest"
+_SAVED = "TreatmentComparisonRequest"
 _TYPED = "SeriesQuery"
 
 
@@ -156,6 +157,8 @@ EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
         schema_paths=(
             f"{_LEGACY}.alignment",
             f"{_LEGACY}.event_anchor_kind",
+            f"{_SAVED}.alignment",
+            f"{_SAVED}.event_anchor_kind",
             f"{_TYPED}.alignment",
             f"{_TYPED}.event_anchor",
             f"{_TYPED}.event_anchor_kind",
@@ -170,7 +173,7 @@ EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
         "Event alignment uses the first occurrence by default and names it when the kind repeats.",
         "tests/test_run_comparison_frames.py::test_repeated_feed_selects_and_names_occurrences",
         facts=("event_times",),
-        schema_paths=(f"{_LEGACY}.occurrence", f"{_TYPED}.occurrence"),
+        schema_paths=(f"{_LEGACY}.occurrence", f"{_SAVED}.occurrence", f"{_TYPED}.occurrence"),
     ),
     "growth_anchor_inoculation": ChoiceEntry.default(
         "Growth comparison anchor",
@@ -187,7 +190,12 @@ EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
         "Compare time column metric and hour",
         _VIEW,
         _COMPARE,
-        schema_paths=(f"{_LEGACY}.at_times.metric_code", f"{_LEGACY}.at_times.requested_hours"),
+        schema_paths=(
+            f"{_LEGACY}.at_times.metric_code",
+            f"{_LEGACY}.at_times.requested_hours",
+            f"{_SAVED}.at_times.metric_code",
+            f"{_SAVED}.at_times.requested_hours",
+        ),
     ),
     "compare_at_time_assay_tolerance": ChoiceEntry.default(
         "Compare nearest assay tolerance",
@@ -217,13 +225,13 @@ EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
         1,
         "Compare warns by default. Strict mode refuses a comparison with a compatibility warning.",
         "tests/test_retained_measurements.py::test_mixed_unit_populations_are_reduced_and_returned_separately",
-        schema_paths=(f"{_LEGACY}.compatibility_mode",),
+        schema_paths=(f"{_LEGACY}.compatibility_mode", f"{_SAVED}.compatibility_mode"),
     ),
     "compare_requested_unit": ChoiceEntry(
         "declaration",
         "Compare unit to check for",
         _VIEW,
         _COMPARE,
-        schema_paths=(f"{_LEGACY}.requested_unit",),
+        schema_paths=(f"{_LEGACY}.requested_unit", f"{_SAVED}.requested_unit"),
     ),
 }

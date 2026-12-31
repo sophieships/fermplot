@@ -7,8 +7,9 @@ from app.schemas.run_comparison_treatments import (
     TreatmentTimeExclusion,
     TreatmentTimeResult,
 )
+from app.schemas.runs import RunComparisonTimeRequest
 from app.schemas.series import SeriesSummary
-from app.services.comparison_at_time import ComparisonAtTimes
+from app.services.comparison_at_time import TimeCell
 from app.services.treatment_statistics import treatment_values
 
 
@@ -29,26 +30,24 @@ def treatment_summary(
 
 
 def treatment_time_results(
-    treatments: list[TreatmentRead], at_times: ComparisonAtTimes, run_ids: list[str]
+    treatments: list[TreatmentRead], columns: list[RunComparisonTimeRequest], cells: list[TimeCell]
 ) -> list[TreatmentTimeResult]:
     """Pool the existing nearest-observation cells on a common scientific basis."""
     by_run = {
-        (cell.metric_code, cell.requested_hours, cell.run_id): cell
-        for cell in at_times.results(run_ids)
+        (cell.result.metric_code, cell.result.requested_hours, cell.result.run_id): cell
+        for cell in cells
     }
     results = []
-    for column in at_times.columns:
+    for column in columns:
         for treatment in treatments:
-            cells = [
+            members = [
                 by_run[column.metric_code, column.requested_hours, str(run_id)]
                 for run_id in treatment.run_ids
             ]
-            compatible = (
-                len({at_times.identity(cell) for cell in cells if cell.value is not None}) <= 1
-            )
+            compatible = len({cell.identity for cell in members if cell.identity is not None}) <= 1
             values, excluded = [], []
             unit = None
-            for cell in cells:
+            for cell, _ in members:
                 if cell.reason is not None:
                     excluded.append(TreatmentTimeExclusion(run_id=cell.run_id, reason=cell.reason))
                 elif compatible:

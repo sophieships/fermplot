@@ -1,6 +1,11 @@
 import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
-import { type ArtifactDraft, emptyDraft, type ResponseTableDraft } from './artifact-drafts';
+import {
+  type ArtifactDraft,
+  type AuthoredDraft,
+  emptyDraft,
+  type ResponseTableDraft,
+} from './artifact-drafts';
 
 /** What a view is about to save, in the words the view itself uses. */
 export interface EvidenceSummary {
@@ -8,15 +13,25 @@ export interface EvidenceSummary {
   metrics: string[];
   alignment: string;
   window: string | null;
+  /** Each treatment with its run count, when treatments are what is saved. */
+  treatments?: string[];
+  settings?: { label: string; value: string }[];
 }
 
-export interface EvidenceHandoff {
-  draft: ArtifactDraft;
-  /** Null when the source view has no summary and the definition is edited as fields. */
-  summary: EvidenceSummary | null;
+export type EvidenceHandoff = {
   /** Policies the source view is using that a saved definition cannot express. */
   refusals: string[];
-}
+} & (
+  | { draft: ArtifactDraft; summary: EvidenceSummary }
+  /** The source view has no summary, so the definition is edited as fields. */
+  | { draft: AuthoredDraft; summary: null }
+);
+
+/** One of several ways to save the same view, or why this view cannot be saved that way. */
+export type EvidenceOption = { label: string } & (
+  | { handoff: EvidenceHandoff; unavailable?: undefined }
+  | { handoff?: undefined; unavailable: string }
+);
 
 export interface ResultsSelection {
   experimentId: string;

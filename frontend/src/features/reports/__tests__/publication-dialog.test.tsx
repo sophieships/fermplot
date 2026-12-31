@@ -12,6 +12,12 @@ import {
   kpiMaterialization,
   narrativeMaterialization,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import {
+  frozenTreatments,
+  reviewedTreatments,
+  TITER_PANEL,
+  titerByMethod,
+} from '@/__tests__/fixtures/treatment-comparison';
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderApp } from '@/__tests__/test-app';
 import { PublicationDialog } from '@/features/boards/components/publication-dialog';
@@ -325,6 +331,19 @@ describe('publication dialog', () => {
     expect(publishButton()).toBeDisabled();
   });
 
+  it('blocks a treatment comparison whose charts have no mean to draw', async () => {
+    const live = reviewedTreatments();
+    for (const line of live.treatment_series!)
+      if (line.panel_id === TITER_PANEL) line.mean.fill(null);
+    const chart = chartMaterialization({
+      payload: frozenTreatments(live, { panel_ids: [TITER_PANEL] }),
+    });
+    api.serveEvidence(chart, narrativeMaterialization());
+    await openReview();
+    expect(screen.getByText('This item has no data to show.')).toBeVisible();
+    expect(publishButton()).toBeDisabled();
+  });
+
   it('blocks an item with no data to show', async () => {
     const chart = chartMaterialization();
     chart.payload = { ...chart.payload, series: [], retained_point_count: 0 };
@@ -352,6 +371,27 @@ describe('publication dialog', () => {
       expect(said).toBeVisible();
     expect(publishButton()).toBeDisabled();
   });
+
+  it.each([
+    [13, 100, /^These items draw 26 charts; a published report holds 24\./],
+    [2, 200_000, /^These items hold 400,000 points; a published report holds/],
+  ])(
+    'counts the %i charts and %i points of each saved treatment comparison',
+    async (charts, points, said) => {
+      const live = titerByMethod(charts);
+      const payload = {
+        ...frozenTreatments(live, {
+          panel_ids: live.treatment_grids!.map(({ panel_id }) => panel_id),
+        }),
+        retained_point_count: points,
+      };
+      api.serveBoard(boardDetail([chartItem(), kpiItem()]));
+      api.serveEvidence(chartMaterialization({ payload }), { ...kpiMaterialization(), payload });
+      await openReview();
+      for (const text of screen.getAllByText(said)) expect(text).toBeVisible();
+      expect(publishButton()).toBeDisabled();
+    }
+  );
 
   it('summarises the source files of an item outside the collapsed sections', async () => {
     const chart = chartMaterialization();

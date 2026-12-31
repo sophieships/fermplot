@@ -1,8 +1,8 @@
 import type { z } from 'zod';
 import {
-  type ArtifactKindName,
   type ArtifactSpec,
   ArtifactSpecSchema,
+  type AuthoredKindName,
   type CompareCapture,
   type KpiStatistic,
   type NarrativeBlock,
@@ -15,6 +15,7 @@ import {
   SERIES_DEFAULT_POINT_BUDGET,
 } from '@/lib/validation/scientific-queries.schema';
 import { type EventOccurrence, SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+import type { TreatmentComparisonDefinition } from '@/lib/validation/treatment-comparison.schema';
 
 /** `id` is the editor's own key. It never reaches the wire; it keeps a moved block's
  *  controls the same DOM nodes, so the keyboard stays on the block that moved.
@@ -84,6 +85,13 @@ export interface EffectsDraft {
   responseId: string;
 }
 
+/** Only the title is edited; the rest is what Compare had on screen when it was saved. */
+export interface TreatmentComparisonDraft {
+  kind: 'treatment_comparison:v1';
+  title: string;
+  definition: TreatmentComparisonDefinition;
+}
+
 /** Evidence a citation may name by title. */
 export interface CitableEvidence {
   materializationId: string;
@@ -105,12 +113,15 @@ export interface MarkdownDraft {
   citations: CitedEvidence[];
 }
 
-export type ArtifactDraft =
+/** A draft whose definition is edited as fields. */
+export type AuthoredDraft =
   | TimeseriesDraft
   | ResponseTableDraft
   | KpiDraft
   | MarkdownDraft
   | EffectsDraft;
+
+export type ArtifactDraft = AuthoredDraft | TreatmentComparisonDraft;
 
 const emptyTable: TableDraftFields = {
   experimentId: '',
@@ -123,7 +134,7 @@ const emptyTable: TableDraftFields = {
   direction: 'asc',
 };
 
-export function emptyDraft(kind: ArtifactKindName): ArtifactDraft {
+export function emptyDraft(kind: AuthoredKindName): AuthoredDraft {
   if (kind === 'timeseries:v1') {
     return {
       kind,
@@ -562,6 +573,9 @@ export function draftBody(draft: ArtifactDraft): unknown {
       response_id: draft.responseId,
     };
   }
+  if (draft.kind === 'treatment_comparison:v1') {
+    return { kind: draft.kind, title: draft.title.trim(), ...draft.definition };
+  }
   if (draft.kind === 'kpi:v1') {
     return {
       kind: draft.kind,
@@ -674,6 +688,10 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       sampleRole: spec.sample_role ?? '',
       byTreatment: spec.by_treatment ?? false,
     };
+  }
+  if (spec.kind === 'treatment_comparison:v1') {
+    const { request, display, capture } = spec;
+    return { kind: spec.kind, title: spec.title, definition: { request, display, capture } };
   }
   const citations: CitedEvidence[] = [];
   const blocks = spec.blocks.map((block): NarrativeDraftBlock => {

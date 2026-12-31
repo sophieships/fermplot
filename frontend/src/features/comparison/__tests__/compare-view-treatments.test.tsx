@@ -66,6 +66,25 @@ describe('Compare treatment mean lines', () => {
     );
   });
 
+  it('adds and removes a summary column', async () => {
+    const { search } = serveTreatments(api, [3, 1]);
+    await renderView(<CompareView />, search);
+    const summary = within(await screen.findByRole('region', { name: 'Treatment summary' }));
+    await userEvent.click(summary.getByRole('button', { name: 'Add column' }));
+    const picker = within(screen.getByRole('dialog'));
+    await userEvent.click(picker.getByRole('button', { name: /Product Concentration/ }));
+    await userEvent.click(picker.getByRole('button', { name: /^max$/i }));
+    expect(
+      await summary.findByRole('columnheader', { name: /^Max Product Concentration/ })
+    ).toBeVisible();
+    await userEvent.click(
+      summary.getByRole('button', { name: /^Remove Max Product Concentration/ })
+    );
+    await waitFor(() =>
+      expect(summary.queryByRole('columnheader', { name: /^Max/ })).not.toBeInTheDocument()
+    );
+  });
+
   it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
     const user = fakeTimerUser();
     const { grouped, respond, search } = treatmentCohort([4, 4, 4, 4, 4, 2, 2, 2, 2]);
@@ -118,26 +137,11 @@ describe('Compare treatment mean lines', () => {
     const perRun = screen.getByRole('radio', { name: 'Per run' });
     expect(perRun).toBeDisabled();
     expect(perRun).toHaveAccessibleDescription('Per run and Clock time accept up to 12 runs.');
-    const save = screen.getByRole('button', { name: 'Save as artifact' });
-    expect(save).toBeDisabled();
-    expect(save).toHaveAccessibleDescription('Saved selections accept up to 12 runs.');
     await user.click(screen.getByRole('combobox', { name: 'Time alignment' }));
     expect(screen.getByRole('option', { name: 'Clock time' })).toHaveAttribute(
       'aria-disabled',
       'true'
     );
-  });
-
-  it('saves a small treatment cohort as per-run evidence', async () => {
-    const { grouped, search } = serveTreatments(api, [3]);
-    grouped.series = grouped.runs.map(({ id }) => series(id));
-    await renderView(<CompareView />, search, 'technician');
-    await screen.findByTestId('treatment-strip');
-    expect(compared(api)).toContainEqual(
-      expect.objectContaining({ group_by: 'treatment', include_members: true })
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Save as artifact' }));
-    expect(await screen.findByText(/Treatment grouping is not saved/)).toBeVisible();
   });
 
   it.each(['grid', 'overlay'])(

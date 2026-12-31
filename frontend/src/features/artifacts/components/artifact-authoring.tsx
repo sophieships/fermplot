@@ -13,11 +13,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
+import { AuthoredKindNameSchema } from '@/lib/validation/artifacts.schema';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
 import { KIND_LABELS } from '../lib/artifact-display';
-import { type ArtifactDraft, buildArtifactSpec, emptyDraft } from '../lib/artifact-drafts';
+import { type AuthoredDraft, buildArtifactSpec, emptyDraft } from '../lib/artifact-drafts';
 import { ArtifactEvidence } from './artifact-evidence';
 import {
   EffectsFields,
@@ -32,8 +32,8 @@ export function ArtifactFormBody({
   draft,
   onChange,
 }: {
-  draft: ArtifactDraft;
-  onChange: (draft: ArtifactDraft) => void;
+  draft: AuthoredDraft;
+  onChange: (draft: AuthoredDraft) => void;
 }) {
   if (draft.kind === 'timeseries:v1') return <TimeseriesFields draft={draft} onChange={onChange} />;
   if (draft.kind === 'response_table:v1')
@@ -53,12 +53,12 @@ export function ArtifactEditor({
   onSaved,
   onCancel,
 }: {
-  initial: ArtifactDraft;
+  initial: AuthoredDraft;
   refusals?: readonly string[];
   onSaved: (saved: SavedArtifact) => void;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<ArtifactDraft>(initial);
+  const [draft, setDraft] = useState<AuthoredDraft>(initial);
   const [errors, setErrors] = useState<string[]>([]);
   const built = useMemo(() => buildArtifactSpec(draft), [draft]);
   const current = built.valid ? built.spec : null;
@@ -95,7 +95,7 @@ export function ArtifactEditor({
               setDraft(emptyDraft(kind));
               setErrors([]);
             }}
-            options={(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => ({
+            options={AuthoredKindNameSchema.options.map((kind) => ({
               value: kind,
               label: KIND_LABELS[kind],
             }))}

@@ -6,7 +6,7 @@ export const REPORT_REFUSALS: Record<string, string> = {
   publication_inputs_changed:
     'The data changed after you opened this dialog. Nothing was published. Reload the board and review every item again.',
   publication_item_empty:
-    'A timeseries item has no retained points, or a KPI has no eligible result. Nothing was published. Prepare evidence with a result before publishing.',
+    'A timeseries item has no retained points, a KPI has no eligible result, or a treatment comparison has no mean to draw. Nothing was published. Prepare evidence with a result before publishing.',
   publication_items_incoherent:
     'Items consume different revisions of a shared run, experiment, response specification or catalog. Nothing was published. Refresh the affected evidence and review it together.',
   publication_source_unverified:
@@ -25,7 +25,7 @@ export const REPORT_REFUSALS: Record<string, string> = {
   publication_citation_unresolved:
     'A narrative cites evidence that does not match the item on this board. Rebind and review the narrative before publishing.',
   publication_too_large:
-    'A report can include up to 24 chart panels, 96,000 retained points, 1,024 distinct source files and 16 MiB of data. Reduce the selection before publishing.',
+    'A report can include up to 24 chart panels, 96,000 retained points, 512 runs, 12 experiments, 1,024 distinct source files and 16 MiB of data. Reduce the selection before publishing.',
   board_archived: 'This board is archived and cannot be published.',
   precondition_failed:
     'This board changed since it was reviewed. Nothing was published. Reload the board and review it again.',

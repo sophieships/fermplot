@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-previe
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
 import { type ArtifactDraft, buildArtifactSpec } from '../lib/artifact-drafts';
 import type { EvidenceSummary } from '../lib/save-evidence';
-import { EvidenceNotices } from './artifact-evidence';
+import { ArtifactEvidence, EvidenceNotices } from './artifact-evidence';
 
 const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
   loading: () => <Skeleton className="h-44 w-full" />,
@@ -47,6 +47,9 @@ function NameList({ label, names }: { label: string; names: readonly string[] })
   );
 }
 
+/** Why the form must stay: a save is running, or one may have been applied. */
+export type PendingSave = 'running' | 'unsettled' | null;
+
 /**
  * Save a view as an artifact: the title is the only input. The definition comes from the
  * view and is shown by name, so what is saved cannot differ from what is on screen.
@@ -55,21 +58,50 @@ export function SaveViewForm({
   initial,
   summary,
   refusals,
+  saveLabel,
   onSaved,
+  onPending,
   onCancel,
 }: {
   initial: ArtifactDraft;
   summary: EvidenceSummary;
   refusals: readonly string[];
+  saveLabel: string;
   onSaved: (saved: SavedArtifact) => void;
+  onPending: (pending: PendingSave) => void;
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState(initial.title);
-  const [errors, setErrors] = useState<string[]>([]);
   const built = useMemo(() => buildArtifactSpec({ ...initial, title }), [initial, title]);
-  const current = built.valid ? built.spec : null;
-  const { preview, error: previewError, busy: previewing, run } = useArtifactPreview(current);
+  // The server recomputes a treatment comparison, so its result is reviewed before Save opens.
+  // Its preview keeps the first title: retitling changes no result.
+  const reviewFirst = initial.kind === 'treatment_comparison:v1';
+  const reviewed = useMemo(
+    () => (reviewFirst ? buildArtifactSpec(initial) : null),
+    [initial, reviewFirst]
+  );
+  const [errors, setErrors] = useState<string[]>(
+    reviewed && !reviewed.valid ? reviewed.errors : []
+  );
+  const previewed = reviewed ?? built;
+  const {
+    preview,
+    error: previewError,
+    busy: previewing,
+    run,
+  } = useArtifactPreview(previewed.valid ? previewed.spec : null);
   const command = useArtifactSave();
+
+  useEffect(() => {
+    if (reviewed?.valid) void run(reviewed.spec);
+  }, [reviewed, run]);
+
+  const unsettled = command.committed || command.uncertain ? 'unsettled' : null;
+  const pending = command.busy ? 'running' : unsettled;
+  useEffect(() => {
+    onPending(pending);
+    return () => onPending(null);
+  }, [pending, onPending]);
 
   const titled = title.trim().length > 0;
   // An edited title would be sent as a second save instead of a retry of the first.
@@ -81,7 +113,7 @@ export function SaveViewForm({
   };
 
   const runPreview = async () => {
-    const spec = build();
+    const spec = reviewed?.valid ? reviewed.spec : build();
     if (spec) await run(spec);
   };
 
@@ -105,6 +137,7 @@ export function SaveViewForm({
         </label>
 
         <dl aria-label="What will be saved" className="space-y-3 text-sm">
+          {summary.treatments && <NameList label="Treatments" names={summary.treatments} />}
           <NameList label="Runs" names={summary.runs} />
           <NameList label="Metrics" names={summary.metrics} />
           <div>
@@ -117,6 +150,12 @@ export function SaveViewForm({
               <dd>{summary.window}</dd>
             </div>
           ) : null}
+          {summary.settings?.map(({ label, value }) => (
+            <div key={label}>
+              <dt className="text-muted-foreground text-xs">{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
         </dl>
 
         {refusals.length > 0 ? (
@@ -146,7 +185,9 @@ export function SaveViewForm({
         aria-label="Preview"
         className="bg-muted/30 h-[28rem] min-w-0 overflow-y-auto rounded-md border p-3"
       >
-        {preview?.rendering ? (
+        {preview?.rendering?.treatmentComparison ? (
+          <ArtifactEvidence rendering={preview.rendering} render={PREVIEW_RENDER} reading />
+        ) : preview?.rendering ? (
           <div className="space-y-4">
             <EvidenceNotices notices={preview.rendering.notices} />
             {preview.rendering.charts.map((chart) => (
@@ -172,7 +213,7 @@ export function SaveViewForm({
               type="button"
               variant="outline"
               onClick={() => void runPreview()}
-              disabled={previewing || !titled}
+              disabled={previewing || (!reviewFirst && !titled)}
             >
               {previewing ? 'Preparing preview…' : 'Preview'}
             </Button>
@@ -181,15 +222,17 @@ export function SaveViewForm({
       </section>
 
       <div className="flex justify-end gap-2 lg:col-span-2">
-        <Button type="button" variant="ghost" onClick={onCancel}>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={command.busy}>
           Cancel
         </Button>
         <Button
           type="button"
           onClick={() => void save()}
-          disabled={command.busy || command.committed || !titled}
+          disabled={
+            command.busy || command.committed || !titled || (reviewFirst && !preview?.rendering)
+          }
         >
-          {command.busy ? 'Saving…' : 'Save'}
+          {command.busy ? 'Saving…' : saveLabel}
         </Button>
       </div>
     </div>

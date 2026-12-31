@@ -12,6 +12,7 @@ import {
   SeriesPayloadSchema,
 } from '../artifacts.schema';
 import { SeriesQuerySchema, TableQuerySchema } from '../scientific-queries.schema';
+import { TreatmentComparisonPayloadSchema } from '../treatment-comparison.schema';
 
 describe('shared payload fixtures', () => {
   it('classifies every fixture the backend publishes', () => {
@@ -205,4 +206,21 @@ it('accepts typed table controls without inserting them into historical queries'
       statistic: 'mean',
     }).success
   ).toBe(false);
+});
+
+it.each([
+  ['the reviewed times', [{ metric_code: 'glucose', requested_hours: 10 }], true],
+  ['no reviewed time', undefined, false],
+  ['another reviewed time', [{ metric_code: 'glucose', requested_hours: 12 }], false],
+])('checks the requested times of a treatment comparison against %s', (_, at_times, valid) => {
+  const { request, display, fingerprint, catalog_fingerprint, input_revisions } =
+    TreatmentComparisonPayloadSchema.parse(artifactFixture('treatment-comparison-v1'));
+  const parsed = ArtifactSpecSchema.safeParse({
+    kind: 'treatment_comparison:v1',
+    title: 'Feed study',
+    request: { ...request, at_times: [{ metric_code: 'glucose', requested_hours: 10 }] },
+    display: { ...display, summary_columns: [] },
+    capture: { fingerprint, catalog_fingerprint, input_revisions, at_times },
+  });
+  expect(parsed.success).toBe(valid);
 });

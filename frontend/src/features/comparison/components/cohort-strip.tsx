@@ -143,7 +143,7 @@ export function CohortChip({
   onHover: (on: boolean) => void;
   onFocus: (on: boolean) => void;
   onTogglePin: () => void;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   const anchorDescriptionId = useId();
   return (
@@ -197,15 +197,17 @@ export function CohortChip({
           <span className="sr-only">did not load</span>
         </span>
       )}
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label={`Remove ${run.name} from the cohort`}
-        // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
-        className="inline-flex size-[18px] items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <IconX aria-hidden="true" className="size-3" />
-      </button>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${run.name} from the cohort`}
+          // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
+          className="inline-flex size-[18px] items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <IconX aria-hidden="true" className="size-3" />
+        </button>
+      )}
     </span>
   );
 }

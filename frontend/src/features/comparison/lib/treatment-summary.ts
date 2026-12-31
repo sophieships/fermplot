@@ -1,4 +1,3 @@
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { frameAxisName, withSuffix } from '@/lib/series-identity';
 import {
@@ -10,7 +9,7 @@ import { formatUnitSymbol } from '@/lib/units';
 import { anchorEventName } from './compare-alignment';
 import type { CohortPanel } from './compare-cohort';
 import { type CompareColumn, columnHeaderText, columnKey } from './compare-summary';
-import type { TreatmentStatistics } from './treatment-statistics';
+import type { TreatmentComparison, TreatmentStatistics } from './treatment-statistics';
 
 export type TreatmentSummaryMetric = Pick<PlottableMetric, 'code' | 'name' | 'unit'>;
 
@@ -30,7 +29,7 @@ export interface TreatmentSummaryColumn {
 
 /** The plotted panels of a metric, or every panel the server returned when none is plotted. */
 function metricPanels(
-  comparison: RunComparisonResponse,
+  comparison: TreatmentComparison,
   panels: readonly CohortPanel[],
   metricCode: string,
   label: string
@@ -71,7 +70,7 @@ function metricPanels(
 }
 
 export function treatmentSummaryColumns(
-  comparison: RunComparisonResponse,
+  comparison: TreatmentComparison,
   panels: readonly CohortPanel[],
   columns: readonly CompareColumn[],
   metrics: readonly TreatmentSummaryMetric[]
@@ -146,7 +145,7 @@ export interface TreatmentExclusionGroup {
 
 /** Exclusions behind the plotted panels and the at-time columns, each under its own result. */
 export function treatmentExclusionGroups(
-  comparison: RunComparisonResponse,
+  comparison: TreatmentComparison,
   panels: readonly CohortPanel[],
   columns: readonly TreatmentSummaryColumn[],
   metrics: readonly TreatmentSummaryMetric[]

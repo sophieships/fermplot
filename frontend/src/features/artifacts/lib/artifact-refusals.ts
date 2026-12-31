@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import { distinctFileSizes } from '@/lib/format-number';
+import { distinctFileSizes, formatCount } from '@/lib/format-number';
 import { humanizeCode } from '@/lib/status';
+import { TREATMENT_COMPARISON_LIMIT_MESSAGE } from '@/lib/validation/runs.schema';
 
 /**
  * Every artifact route renders its refusals as a typed problem response, including the
@@ -34,6 +35,17 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   artifact_narrative_too_large: 'This narrative is larger than a saved definition may be.',
   artifact_payload_too_large:
     'The prepared evidence is larger than one artifact may hold. Narrow the selection.',
+  artifact_too_many_inputs:
+    'This selection reads more inputs than one artifact may record. Narrow the selection.',
+  artifact_comparison_panel_unavailable:
+    'A chart in this comparison no longer has data. Reload the comparison and save it again.',
+  comparison_treatment_cap: `${TREATMENT_COMPARISON_LIMIT_MESSAGE} Remove runs and try again.`,
+  comparison_treatment_experiments:
+    'A treatment comparison holds the runs of one experiment and reference runs. Remove the other runs and try again.',
+  comparison_treatment_readings:
+    'These runs hold more readings than one treatment comparison can use. Choose fewer metrics or runs.',
+  comparison_incompatible:
+    'These runs report a metric in units or methods that cannot be compared. Nothing was prepared.',
   prepared_cohort_incomplete:
     'The selected experiment cohort is incomplete, so no matrix page could be prepared from it.',
   invalid_artifact_request: 'This definition is not one the server accepts.',
@@ -66,6 +78,8 @@ const RefusalDetailSchema = z.object({
     .optional(),
   payload_bytes: z.number().optional(),
   max_payload_bytes: z.number().optional(),
+  used: z.number().optional(),
+  limit: z.number().optional(),
 });
 
 function ceilings(refusals: { limit: string; requested: number; allowed: number }[]): string {
@@ -84,13 +98,16 @@ export function refusalMessage(failure: unknown, fallback: string): string | nul
   if (!isAPIError(failure)) return null;
   const detail = problemDetail(failure.body, RefusalDetailSchema);
   if (detail === null) return failure.status < 500 ? fallback : null;
-  const { code, refusals, payload_bytes, max_payload_bytes } = detail;
+  const { code, refusals, payload_bytes, max_payload_bytes, used, limit } = detail;
   if (code === 'scientific_query_refused' && refusals && refusals.length > 0) {
     return ceilings(refusals);
   }
   if (code === 'artifact_payload_too_large' && payload_bytes && max_payload_bytes) {
     const [size, allowed] = distinctFileSizes(payload_bytes, max_payload_bytes);
     return `The prepared evidence is ${size}. The limit is ${allowed}. Narrow the selection and try again.`;
+  }
+  if (code === 'artifact_too_many_inputs' && used && limit) {
+    return `This selection reads ${formatCount(used)} inputs. The limit is ${formatCount(limit)}. Narrow the selection and try again.`;
   }
   const named = REFUSAL_MESSAGES[code];
   if (named) return named;

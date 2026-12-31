@@ -58,6 +58,7 @@ import {
 import { overlayRunLineWidth } from '@/lib/run-styles';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
+import { MAX_OVERLAY_METRICS } from '@/lib/validation/runs.schema';
 import {
   type CohortPlot,
   cohortPanelAlignedToEvent,
@@ -91,8 +92,6 @@ const OVERLAY_Y_TICKS = 4;
 
 export const OVERLAY_CHART_HEIGHT_PX =
   OVERLAY_TOP_PX + OVERLAY_PLOT_HEIGHT_PX + OVERLAY_X_AXIS_BAND_PX;
-
-export const MAX_OVERLAY_METRICS = 2;
 
 /** The time of the drawn sample nearest `hours` inside the visible window. */
 export function nearestOverlayHours(

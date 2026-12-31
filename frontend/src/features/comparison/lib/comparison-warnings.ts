@@ -104,9 +104,13 @@ function groupSummary(
   return `${count} warnings`;
 }
 
+type WarnedComparison = Pick<RunComparisonResponse, 'warnings'> & {
+  request: Pick<RunComparisonResponse['request'], 'max_points_per_series'>;
+};
+
 /** One group per code, in first-appearance order so the backend's priority survives. */
 export function groupComparisonWarnings(
-  comparison: RunComparisonResponse,
+  comparison: WarnedComparison,
   runNames?: ReadonlyMap<string, string>
 ): ComparisonWarningGroup[] {
   const byCode = new Map<RunComparisonWarningCode, RunComparisonWarning[]>();
@@ -134,7 +138,7 @@ export function groupComparisonWarnings(
 
 /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
 export function comparisonDiagnostics(
-  comparison: RunComparisonResponse,
+  comparison: WarnedComparison,
   runNames: ReadonlyMap<string, string>,
   exclusions: readonly ComparisonExclusionGroup[]
 ): ComparisonWarningGroup[] {
