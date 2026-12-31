@@ -35,7 +35,7 @@ def quantity_inputs(
         )
     require_current_plan_catalogue(db, active.registration, read_catalog_epoch(db))
     approvals = {m.metric_id: m for m in registered_plan(active.registration).metrics}
-    available = numeric_series(db, actor, run_id, run.origin_ts_utc)
+    available = numeric_series(db, actor, run_id, run.origin_ts_utc, approvals)
     metrics = db.scalars(
         select(MeasurementType)
         .where(MeasurementType.id.in_(available), MeasurementType.is_active)
@@ -61,7 +61,7 @@ def quantity_inputs(
                 continue
             points = sorted(
                 (p.time_hours, p.value)
-                for p in item.suggestion_points()
+                for p in item.suggestion_points(approval)
                 if p.quality in qualities
                 and p.value is not None
                 and isfinite(p.value)
