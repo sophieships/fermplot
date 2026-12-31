@@ -25,7 +25,7 @@ from app.schemas.source_file_split import (
     SplitSeriesRead,
 )
 from app.schemas.upload_destination import UploadDestination
-from app.services.ingestion_artifacts import excel_time_rows
+from app.services.ingestion_artifacts import excel_time_rows, omitted_readings
 from app.services.ingestion_failure_messages import safe_failure_message
 
 UNCLASSIFIED_FAILURE = "ingestion_failed"
@@ -106,6 +106,7 @@ def split_outcome(db: Session, workspace_id: UUID, split_id: UUID) -> SourceFile
                     )
                 ),
                 failure=failure,
+                omitted_readings=omitted_readings(job),
             )
         )
     pairs = [pair for job in latest.values() if (pair := excel_time_rows(job))]

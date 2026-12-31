@@ -396,6 +396,13 @@
             ],
             "title": "Hidden Rows"
           },
+          "missing_channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Channels",
+            "type": "array"
+          },
           "omissions": {
             "items": {
               "$ref": "#/components/schemas/ImportOmission"
@@ -5779,6 +5786,12 @@
               }
             ],
             "title": "New Run Name"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -19627,6 +19640,13 @@
             "title": "Code",
             "type": "string"
           },
+          "common": {
+            "items": {
+              "$ref": "#/components/schemas/OmissionCount"
+            },
+            "title": "Common",
+            "type": "array"
+          },
           "count": {
             "title": "Count",
             "type": "integer"
@@ -20258,6 +20278,12 @@
           "filename": {
             "title": "Filename",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "resolution_status": {
             "$ref": "#/components/schemas/ResolutionStatus"
@@ -24480,6 +24506,30 @@
           "location"
         ],
         "title": "NulCharacterRefusal",
+        "type": "object"
+      },
+      "OmissionCount": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "text",
+          "count"
+        ],
+        "title": "OmissionCount",
         "type": "object"
       },
       "OmittedReading": {
@@ -38647,6 +38697,7 @@
               "missing_absolute_timestamps",
               "metadata_incomplete",
               "missing_relative_time",
+              "import_gap",
               "non_numeric_skipped",
               "no_curated_measurements"
             ],
@@ -39388,7 +39439,8 @@
             "enum": [
               "duplicate_timestamp",
               "unit_unresolved",
-              "unit_mismatch"
+              "unit_mismatch",
+              "import_gap"
             ],
             "title": "Code",
             "type": "string"
@@ -46756,6 +46808,12 @@
             "title": "Layout Profile",
             "type": "object"
           },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
+          },
           "timezone": {
             "anyOf": [
               {
@@ -49818,6 +49876,12 @@
             "title": "Corrections",
             "type": "object"
           },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
+          },
           "sheet": {
             "anyOf": [
               {
@@ -50234,6 +50298,12 @@
             "format": "uuid",
             "title": "Job Id",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -90097,6 +90167,18 @@
               "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "omission_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Omission Offset",
               "type": "integer"
             }
           },

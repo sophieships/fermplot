@@ -462,6 +462,11 @@ export default function FileUpload({
         >
           {jobDetail.result && (
             <div className="mt-2 space-y-1">
+              {jobDetail.result.omitted_readings ? (
+                <p className="text-warning">
+                  {jobDetail.result.omitted_readings} readings left out
+                </p>
+              ) : null}
               <div className="flex justify-between">
                 <span className="text-current/80">Rows Processed:</span>
                 <span className="font-mono">{jobDetail.result.rows_processed}</span>

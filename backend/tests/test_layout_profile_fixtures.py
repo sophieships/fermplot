@@ -280,4 +280,7 @@ def test_a_decimal_comma_file_read_with_a_decimal_point_keeps_only_unambiguous_v
 
     assert [record["value_numeric"] for record in result["raw_records"]] == [50, 49]
     (group,) = result["metadata"]["accounting"]["omissions"]
-    assert [item["text"] for item in group["items"]] == ["37,0", "37,5"]
+    assert [(item["cell"], item["text"]) for item in group["items"]] == [
+        ("R2C2", "37,0"),
+        ("R3C2", "37,5"),
+    ]

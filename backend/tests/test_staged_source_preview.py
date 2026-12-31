@@ -204,13 +204,23 @@ def test_partial_preview_is_published_with_the_run_and_export(previewing, client
     _ingest()
     counts, _ = _stored(client, previewing, run_id)
     assert counts == {"temperature": 40, "ph": 39}
+    params = {"series_representation": "acquisition-v2"}
+    data = client.get(f"/api/runs/{run_id}/data", headers=previewing, params=params).json()
+    assert ("import_gap", 1) in [(w["code"], w["count"]) for w in data["warnings"]]
+    compare = client.post(
+        "/api/runs/compare", headers=previewing, json={**params, "run_ids": [run_id]}
+    )
+    assert compare.status_code == 200, compare.text
+    assert [entry["variable_name"] for entry in compare.json()["series"]] == ["temperature"]
+    gap = next(w for w in compare.json()["warnings"] if w["code"] == "import_gap")
+    assert (gap["detail"]["run_id"], gap["detail"]["variable_name"]) == (run_id, "ph")
     sources = client.get(f"/api/runs/{run_id}/data-sources", headers=previewing).json()
     assert sources["data_sources"][0]["omissions"] == [group]
-    bundle = client.get(f"/api/runs/{run_id}/export?include=sources", headers=previewing)
+    bundle = client.get(f"/api/runs/{run_id}/export?include=timeseries", headers=previewing)
     assert bundle.status_code == 200, bundle.text
     with ZipFile(BytesIO(bundle.content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
-    assert manifest["components"]["sources"]["members"][0]["omissions"] == [group]
+    assert manifest["import_omissions"][0]["omissions"] == [group]
 
 
 @pytest.mark.reference
@@ -445,3 +455,32 @@ def test_an_expired_staged_file_is_not_found_to_inspect_or_preview(
     not_found = {"detail": {"code": "not_found"}}
     assert (inspection.status_code, inspection.json()) == (404, not_found)
     assert (preview.status_code, preview.json()) == (404, not_found)
+
+
+def test_empty_channel_keeps_a_summary_and_pages_the_same_evidence_after_import(previewing, client):
+    data = one_sheet([VESSEL, *[[hour, 37, "---"] for hour in range(55)]])
+    staged = _staged(client, previewing, "blank.xlsx", data)
+    preview = _previewed(client, previewing, staged, VESSEL_PROFILE, "UTC")
+    assert preview["accounting"]["missing_channels"] == ["pH"]
+    (group,) = preview["accounting"]["omissions"]
+    assert group["common"] == [{"channel": "pH", "text": "---", "count": 55}]
+    assert len(group["items"]) == 50
+    page = client.post(
+        f"/api/source-files/{staged}/preview",
+        headers=previewing,
+        json={
+            "layout_profile": VESSEL_PROFILE.model_dump(mode="json"),
+            "timezone": "UTC",
+            "omission_offset": 50,
+        },
+    )
+    assert page.status_code == 200, page.text
+    last = page.json()["accounting"]["omissions"][0]
+    assert [r["row"] for r in last["items"]] == [52, 53, 54, 55, 56]
+    run_id = create_run("empty channel")
+    _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run_id)
+    _ingest()
+    sources = client.get(
+        f"/api/runs/{run_id}/data-sources?omission_offset=50", headers=previewing
+    ).json()
+    assert sources["data_sources"][0]["omissions"] == [last]

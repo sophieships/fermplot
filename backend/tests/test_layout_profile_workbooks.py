@@ -228,7 +228,7 @@ CELL_CASES = [
         _profile_case([["Time (h)", "pH"], [0, Cell(None, formula="A2*2")]]),
         "layout_formula_uncached",
         "'Vessel 1'!B2",
-        "",
+        "=A2*2",
     ),
     (
         _profile_case([["Time (h)", "pH"], [0, Cell("#DIV/0!", formula="1/0", error=True)]]),

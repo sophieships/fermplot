@@ -152,6 +152,13 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
           </ul>
         </section>
       )}
+      {batch.files.map((file) =>
+        file.omitted_readings ? (
+          <p key={file.position} className="text-warning text-sm">
+            {file.filename} · {file.omitted_readings} readings left out
+          </p>
+        ) : null
+      )}
       <ExcelTimes key={batchId} files={batch.files} />
     </div>
   );

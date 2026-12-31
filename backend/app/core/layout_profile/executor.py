@@ -7,7 +7,7 @@ from datetime import datetime
 from itertools import islice
 from typing import Any
 
-from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
+from app.core.elapsed import elapsed_origin
 from app.core.layout_profile.cells import (
     CellRejected,
     When,
@@ -19,9 +19,10 @@ from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
-from app.core.layout_profile.records import raw_record
+from app.core.layout_profile.records import place_records, raw_record
 from app.core.layout_profile.refusal import (
-    LAYOUT_DISPLAY_SCALED,
+    LAYOUT_CELL_ERROR,
+    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
@@ -39,7 +40,6 @@ from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
     TIME_MISSING,
-    TIME_NOT_NUMERIC,
 )
 from app.core.record_producers import OriginKind, ParseResult, RawRecord
 from app.core.strict_timestamp import TIMESTAMP_FORMAT_INVALID, ParsedTimestamp
@@ -74,7 +74,7 @@ class _Execution:
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
         self.records: list[RawRecord] = []
-        self.implicit_percent: dict[str, bool] = {}
+        self.percents = table.percents if isinstance(table, SheetTable) else set()
         self.clocks: dict[object, tuple[int, str, float]] = {}
         self.first_at_instant: dict[tuple[str, datetime], int] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
@@ -82,6 +82,9 @@ class _Execution:
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
         self.omissions = Omissions()
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
+
+    def read_count(self) -> int:
+        return len(self.records)
 
     def _value_column(self, position: int) -> ValueColumn:
         column = self.profile.columns[position]
@@ -141,9 +144,9 @@ class _Execution:
             elif self.unread.holds(index, cells):
                 self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
-                before, lost = len(self.records), self.omissions.count
+                before, lost = self.read_count(), self.omissions.count
                 self._read_row(index, cells)
-                if len(self.records) > before:
+                if self.read_count() > before:
                     self.omissions.kept_rows += 1
                 elif self.omissions.count > lost:
                     self.omissions.lost_rows += 1
@@ -209,12 +212,27 @@ class _Execution:
             )
         return True
 
+    def _fault(self, index: int, position: int, text: str, field: str) -> LayoutRefusal:
+        if text.startswith("="):
+            return self._refuse(
+                LAYOUT_FORMULA_UNCACHED,
+                "is a formula with no cached value",
+                index,
+                position,
+                text,
+                field,
+            )
+        return self._refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
+
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | LayoutRefusal | None] = {}
         for position in self.times:
             cell = cells[position]
             text = cell_text(cell)
+            if self.table.flagged(index, position):
+                times[position] = self._fault(index, position, text, self._time_field(position))
+                continue
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
                 continue
@@ -223,6 +241,7 @@ class _Execution:
                     self._time_column(position).time,
                     cell,
                     decimal=self.profile.number.decimal,
+                    grouping=self.profile.number.grouping,
                     zone=self.timezone,
                     row_number=index + 1,
                     column_name=self.find[position],
@@ -303,6 +322,8 @@ class _Execution:
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
+        if self.table.flagged(index, position):
+            when = self._fault(index, position, text, "value")
         if isinstance(when, LayoutRefusal):
             self.omissions.add(
                 when, name, text, position, self.table.where(index, position), time_text
@@ -315,20 +336,13 @@ class _Execution:
             value = None
         else:
             try:
-                value, measured_unit = measurement(cell, self.profile.number.decimal, unit)
-                if unit is None:
-                    percent = measured_unit == "%"
-                    if self.implicit_percent.setdefault(name, percent) != percent:
-                        raise self._refuse(
-                            LAYOUT_DISPLAY_SCALED,
-                            "mixes percentages and unlabeled numbers. "
-                            "Label the column with its unit",
-                            index,
-                            position,
-                            text,
-                            "value",
-                        )
-                unit = measured_unit
+                value, unit = measurement(
+                    cell,
+                    self.profile.number.decimal,
+                    unit,
+                    grouping=self.profile.number.grouping,
+                    percent_column=position in self.percents,
+                )
             except CellRejected as exc:
                 error = self._refuse(exc.code, exc.rule, index, position, text, "value")
                 self.omissions.add(
@@ -373,20 +387,6 @@ class _Execution:
             )
         )
 
-    def _projected(self, record: RawRecord, origin: datetime) -> datetime:
-        try:
-            return project_instant(record["time_hours"], origin)
-        except OverflowError as exc:
-            position = record["time_column_position"]
-            raise self._refuse(
-                TIME_NOT_NUMERIC,
-                "is too many hours after the run's origin to name a date",
-                record["row_index"],
-                position,
-                record["time_raw"],
-                self._time_field(position),
-            ) from exc
-
     def result(self, origin_ts_utc: datetime | None, origin_kind: OriginKind | None) -> ParseResult:
         """Place every record on the run's elapsed axis and report the file's accounting."""
         declared = origin_kind == "declared"
@@ -395,16 +395,9 @@ class _Execution:
         relative = not any(
             isinstance(self._time_column(position).time, Timestamp) for position in self.times
         )
-        per_channel: dict[str, int] = {}
-        for record in self.records:
-            per_channel[record["column_name"]] = per_channel.get(record["column_name"], 0) + 1
-            ts_utc = record["ts_utc"]
-            if ts_utc is not None:
-                record["time_hours"] = 0.0 if origin is None else elapsed_hours(ts_utc, origin)
-            elif relative and declared and origin_ts_utc is not None:
-                record["ts_utc"] = self._projected(record, origin_ts_utc)
-                record["time_source"] = "projected"
-                record["raw_metadata"] = {"time_source": "projected"}
+        per_channel = place_records(
+            self.records, self.table, self.find, origin, relative and declared
+        )
         header_index = self.table.header_index
         preamble = (
             {"row": row + 1, "column": column, "text": echo(text)}

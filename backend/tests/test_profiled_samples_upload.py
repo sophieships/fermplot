@@ -411,3 +411,22 @@ def test_a_samples_workbook_becomes_samples_with_typed_times_values_and_storage(
             "S2": {"glucose": (3.5, "g/L"), "viability_percent": (96.0, "%")},
         },
     )
+
+
+def test_nondetects_reach_the_run_source_without_a_numeric_result(ingest_env, client):
+    run_id = create_run("undetected")
+    layout = document(
+        ["Sample", "Timestamp", "Glucose (g/L)", "Lactate (g/L)"],
+        [SAMPLE_CODE, timestamp(), analyte("glucose"), analyte("lactate_conc")],
+        target="samples",
+    )
+    payload = b"Sample,Timestamp,Glucose (g/L),Lactate (g/L)\nS1,2026-01-01T00:00:00Z,n.d.,2\nS2,2026-01-01T01:00:00Z,1,3\n"
+    detail = _ingest(client, ingest_env, run_id, "draws.csv", layout, timezone="UTC", data=payload)
+    assert detail["result"]["omitted_readings"] == 1
+    sources = client.get(
+        f"/api/runs/{run_id}/data-sources", headers={"Authorization": ingest_env}
+    ).json()
+    (group,) = sources["data_sources"][0]["omissions"]
+    assert (group["code"], group["items"][0]["text"]) == ("not_detected", "n.d.")
+    _, values = _read_back(client, ingest_env, run_id)
+    assert values["S1"] == {"lactate_conc": (2, "g/L")}

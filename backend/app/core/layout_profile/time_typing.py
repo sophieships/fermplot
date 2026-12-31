@@ -16,7 +16,7 @@ from app.core.layout_profile.columns import (
     TimestampFormat,
 )
 from app.core.layout_profile.numbers import ungroup
-from app.core.layout_profile.proposal import Cell, QuestionKind
+from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
 from app.core.layout_profile.sniff import TIMEISH
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
 
@@ -211,3 +211,26 @@ def type_time(
     if timeish == len(cells) or (timeish and named):
         return _encodings(cells, decimal, shown)
     return None
+
+
+_TIME_KINDS: tuple[QuestionKind, ...] = ("time_encoding", "date_order", "elapsed_unit")
+
+
+def time_questions(typings: dict[int, TimeTyping]) -> list[Question]:
+    questions = []
+    for kind in _TIME_KINDS:
+        group = {p: typing for p, typing in typings.items() if typing.ask == kind}
+        if not group:
+            continue
+        choices = [(p, choice) for p, typing in group.items() for choice in typing.choices]
+        options = []
+        for option_id in dict.fromkeys(choice.id for _, choice in choices):
+            same = [(p, choice) for p, choice in choices if choice.id == option_id]
+            sets = {f"columns.{p}": c.column for p, c in same if c.column is not None}
+            counts = [c.explains for _, c in same if c.explains is not None]
+            explains = sum(counts) if counts else None
+            options.append(Option(option_id, same[0][1].label, sets, explains))
+        evidence = tuple(cell for typing in group.values() for cell in typing.evidence)
+        questions.append(Question("", kind, tuple(group), tuple(options), evidence, True))
+
+    return questions

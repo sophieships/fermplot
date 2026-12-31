@@ -17,6 +17,7 @@ from app.core.layout_profile.time_typing import (
     UNREAD_OTHER,
     TimeTyping,
     is_number,
+    time_questions,
     time_role,
     type_time,
 )
@@ -35,7 +36,6 @@ _FRAMES = (
     ("elapsed", "Each elapsed time column, for the columns after it", False),
     ("timestamp", "Each timestamp column, for the columns after it", True),
 )
-_TIME_KINDS: tuple[QuestionKind, ...] = ("time_encoding", "date_order", "elapsed_unit")
 _IDENTIFIER = {"role": "identifier"}
 _TAG = {"role": "tag"}
 _UNREAD_TEXT = {"role": "unread", "reason": "text"}
@@ -109,6 +109,7 @@ class _Draft:
 
     def _decimal(self) -> str:
         comma_count = point_count = 0
+        ambiguous: dict[str, Cell] = {}
         commas: list[Cell] = []
         points: list[Cell] = []
         for position, cells in enumerate(self.filled):
@@ -122,7 +123,9 @@ class _Draft:
                 if not (comma or point):
                     continue
                 if comma and point:
-                    evidence = commas if "," in text else points
+                    mark = "," if "," in text else "."
+                    ambiguous.setdefault(mark, Cell(index + 1, position, text))
+                    evidence = commas if mark == "," else points
                 elif comma:
                     comma_count += 1
                     evidence = commas
@@ -133,6 +136,7 @@ class _Draft:
                     evidence.append(Cell(index + 1, position, text))
         decimal = "," if comma_count > point_count else "."
         self.shown = tuple(commas + points)
+        self.ambiguous = ambiguous
         self.mixed = bool(comma_count and point_count)
         if self.mixed:
             return decimal
@@ -141,10 +145,29 @@ class _Draft:
             other = "." if commas else ","
             options = [
                 Option(decimal, f"Decimal {decimal!r}", {"number.decimal": decimal}),
-                Option("grouping", "Digit grouping", {"number.decimal": other}),
+                Option(
+                    "grouping", "Digit grouping", {"number.decimal": other, "number.grouping": True}
+                ),
             ]
             self._ask("decimal", (), options, self.shown)
         else:
+            mark = "," if decimal == "." else "."
+            if mark in ambiguous:
+                self._ask(
+                    "decimal",
+                    (),
+                    [
+                        Option(
+                            "omit",
+                            f"Leave out ambiguous {mark!r} values",
+                            {"number.grouping": False},
+                        ),
+                        Option(
+                            "grouping", f"Use {mark!r} for thousands", {"number.grouping": True}
+                        ),
+                    ],
+                    (ambiguous[mark],),
+                )
             self.fields["number.decimal"] = decimal
             self.evidence["number.decimal"] = self.shown
         return decimal
@@ -163,23 +186,16 @@ class _Draft:
             self.decimal, f"Decimal {self.decimal!r}", {"number.decimal": self.decimal}
         )
         options = [drafted, Option(other, f"Decimal {other!r}", sets)]
-        self._ask("decimal", (), options, self.shown)
-
-    def _time_questions(self, typings: dict[int, TimeTyping]) -> None:
-        for kind in _TIME_KINDS:
-            group = {p: typing for p, typing in typings.items() if typing.ask == kind}
-            if not group:
-                continue
-            choices = [(p, choice) for p, typing in group.items() for choice in typing.choices]
-            options = []
-            for option_id in dict.fromkeys(choice.id for _, choice in choices):
-                same = [(p, choice) for p, choice in choices if choice.id == option_id]
-                sets = {f"columns.{p}": c.column for p, c in same if c.column is not None}
-                counts = [c.explains for _, c in same if c.explains is not None]
-                explains = sum(counts) if counts else None
-                options.append(Option(option_id, same[0][1].label, sets, explains))
-            evidence = tuple(cell for typing in group.values() for cell in typing.evidence)
-            self._ask(kind, tuple(group), options, evidence, per_column=True)
+        for mark in self.ambiguous:
+            separator = "." if mark == "," else ","
+            options.append(
+                Option(
+                    f"group_{mark}",
+                    f"Decimal {separator!r}, thousands {mark!r}",
+                    {"number.decimal": separator, "number.grouping": True},
+                )
+            )
+        self._ask("decimal", (), options, tuple(self.ambiguous.values()) + self.shown)
 
     def _clock_option(
         self, option_id: str, label: str, chosen: list[int], values: list[int], clocks: list[int]
@@ -337,7 +353,7 @@ class _Draft:
             if typing.time is not None:
                 self._set(p, time_role(typing.time))
                 self.evidence[f"columns.{p}"] = typing.evidence
-        self._time_questions(typings)
+        self.questions.extend(time_questions(typings))
         clocks = {p: typing.clock for p, typing in typings.items() if typing.clock is not None}
         stamped = {p for p, clock in clocks.items() if isinstance(clock, Timestamp)}
         tag, values = self._shape(numbers, texts, empty, sorted(clocks))

@@ -433,3 +433,18 @@ def test_a_storage_label_cell_is_its_text_whatever_its_type(cell, label):
 
 def test_a_storage_label_number_matching_a_missing_marker_stays_missing():
     assert _conditions(2.5, 0, LABEL, missing=("0",)) == (2.5, None)
+
+
+def test_nondetects_stay_in_the_sample_report_without_becoming_zero():
+    data = b"Sample,Time (h),Glucose (g/L),Lactate (g/L)\nS1,0,n.d.,1\nS2,1,<LOD,2\nS3,2,0.1,3\n"
+    layout = _samples(
+        ["Sample", "Time (h)", "Glucose (g/L)", "Lactate (g/L)"],
+        [SAMPLE_CODE, HOURS, analyte("glucose"), analyte("lactate_conc")],
+    )
+    assay = read_samples(data, layout, timezone=None)
+    assert [row.value for row in assay.rows] == [1, 2, 0.1, 3]
+    (group,) = assay.omissions
+    assert [(item["cell"], item["text"]) for item in group["items"]] == [
+        ("R2C3", "n.d."),
+        ("R3C3", "<LOD"),
+    ]

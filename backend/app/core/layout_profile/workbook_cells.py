@@ -17,7 +17,7 @@ from app.core.layout_profile.cells import (
     read_value,
 )
 from app.core.layout_profile.columns import Elapsed, ElapsedDate, ElapsedHms, TimeEncoding
-from app.core.layout_profile.numbers import NONDETECTS, measurement_token, ungroup
+from app.core.layout_profile.numbers import NONDETECTS, measurement_token, single_group, ungroup
 from app.core.layout_profile.refusal import LAYOUT_CELL_TYPE_MISMATCH, LAYOUT_DISPLAY_SCALED
 from app.core.parse_refusal_codes import NON_FINITE_VALUE
 from app.core.strict_timestamp import TimestampParseError, place_timestamp
@@ -135,7 +135,13 @@ def _number(value: TypedValue) -> float | None:
     return float(value)
 
 
-def cell_value(cell: Cell, decimal: str) -> float:
+def _reviewed(text: str, decimal: str, grouping: bool) -> str:
+    if not grouping and single_group(text, decimal):
+        raise CellRejected("number_group_ambiguous", "Could be a decimal or a thousands separator")
+    return ungroup(text, decimal)
+
+
+def cell_value(cell: Cell, decimal: str, *, grouping: bool = False) -> float:
     """Return a non-missing value cell's number: a typed number as stored, text as written.
 
     Raises:
@@ -143,7 +149,7 @@ def cell_value(cell: Cell, decimal: str) -> float:
             or the codes of :func:`read_value`.
     """
     if isinstance(cell, str):
-        return read_value(ungroup(cell, decimal), decimal)
+        return read_value(_reviewed(cell, decimal, grouping), decimal)
     number = _number(cell.value)
     if number is None:
         raise _mismatch(cell.value, "a number")
@@ -154,31 +160,42 @@ def cell_value(cell: Cell, decimal: str) -> float:
     return number
 
 
-def cell_result(cell: Cell, decimal: str) -> tuple[float, Censoring | None]:
+def cell_result(
+    cell: Cell, decimal: str, *, grouping: bool = False
+) -> tuple[float, Censoring | None]:
     """Return a non-missing analyte cell's number and censoring; only text states a bound.
 
     Raises:
         CellRejected: The codes of :func:`cell_value`.
     """
     if isinstance(cell, str):
-        return read_result(ungroup(cell, decimal), decimal)
+        return read_result(_reviewed(cell, decimal, grouping), decimal)
     return cell_value(cell, decimal), None
 
 
-def measurement(cell: Cell, decimal: str, unit: str | None) -> tuple[float, str | None]:
+def measurement(
+    cell: Cell,
+    decimal: str,
+    unit: str | None,
+    *,
+    grouping: bool = False,
+    percent_column: bool = False,
+) -> tuple[float, str | None]:
     """Read a measured value in its displayed unit, withholding limits from arithmetic."""
     if isinstance(cell, str) and cell.strip().casefold() in NONDETECTS:
         raise CellRejected("not_detected", "Not detected")
     percent = (
         cell.rstrip().endswith("%") if isinstance(cell, str) else cell.percent_format is not None
     )
+    if percent_column and not percent:
+        raise CellRejected(LAYOUT_DISPLAY_SCALED, "Plain number in a column with Excel percentages")
     if percent:
         if unit not in (None, "%", "percent", "pct"):
             raise CellRejected(LAYOUT_DISPLAY_SCALED, "Percent conflicts with the column unit")
         unit = "%"
         if isinstance(cell, str):
             cell = measurement_token(cell)
-    value, bound = cell_result(cell, decimal)
+    value, bound = cell_result(cell, decimal, grouping=grouping)
     if bound == "left":
         raise CellRejected("below_detection", "Below the reporting limit")
     if bound == "right":
@@ -207,6 +224,7 @@ def cell_time(
     cell: Cell,
     *,
     decimal: str,
+    grouping: bool = False,
     zone: str | None,
     row_number: int,
     column_name: str,
@@ -225,7 +243,7 @@ def cell_time(
     if isinstance(cell, str):
         return read_time(
             encoding,
-            cell,
+            _reviewed(cell, decimal, grouping) if isinstance(encoding, Elapsed) else cell,
             decimal=decimal,
             zone=zone,
             row_number=row_number,

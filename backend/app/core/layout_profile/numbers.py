@@ -15,6 +15,16 @@ _GROUPED = {
 NONDETECTS = frozenset({"nd", "n.d.", "n.d", "not detected", "b.d.l.", "bdl", "<lod", "<loq"})
 
 
+def single_group(text: str, decimal: str) -> bool:
+    token = measurement_token(text).lstrip("<>≤≥").strip()
+    separator = "," if decimal == "." else "."
+    return (
+        decimal not in token
+        and token.count(separator) == 1
+        and _GROUPED[decimal].fullmatch(token) is not None
+    )
+
+
 def ungroup(text: str, decimal: str) -> str:
     """Remove only full, consistent groups of three digits before the decimal point."""
     token = text.strip()
