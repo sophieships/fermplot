@@ -1,9 +1,10 @@
-"""Inspecting a staged source file, and previewing it under a layout profile, with no write."""
+"""Inspecting a staged source file, and previewing it under a layout profile, in the worker."""
 
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api import upload_options
@@ -18,10 +19,10 @@ from app.core.layout_profile import (
     admit_name,
     require_splittable,
 )
-from app.core.rate_limit import QUERY_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import NotVisible
-from app.models.domain import StagedSourceFile
+from app.models.domain import SourcePreviewJob, StagedSourceFile
 from app.schemas.auth import Principal
 from app.schemas.source_files import (
     PREVIEW_BODY_BYTES,
@@ -30,18 +31,19 @@ from app.schemas.source_files import (
     SourceFilePreviewRequest,
     SourceFileSeriesRead,
     SourceFileSeriesRequest,
+    SourcePreviewPending,
     SpecifiedSchemaRequest,
     SpecifiedSchemaReview,
 )
+from app.services import source_preview_jobs as jobs
 from app.services import upload_storage
 from app.services.channel_rules import RULE_INVALID, pin_rules
-from app.services.source_file_inspection import inspect_staged_file, series_listing
+from app.services.command_transactions import execute_bounded_command
+from app.services.source_file_inspection import series_listing
 from app.services.source_file_preview import (
     PREVIEW_BOUND_EXCEEDED,
     admit_preview,
-    preview_staged_file,
 )
-from app.services.specified_schema import review_schema
 from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_file_preview_too_large"
@@ -73,12 +75,80 @@ def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[Staged
     return row, upload_storage.resolve_upload_storage_dir() / row.file_path
 
 
+_JOB_RESPONSES = {
+    **_NOT_FOUND,
+    202: {"model": SourcePreviewPending, "description": "Read the job again for the result"},
+    **refusal_responses(409, "Review cancelled", coded_refusal("source_preview_cancelled")),
+    **refusal_responses(
+        503,
+        "Review failed",
+        coded_refusal("source_preview_failed"),
+        coded_refusal("scientific_read_unavailable"),
+    ),
+}
+
+
+def _response(read: SourcePreviewPending | SourcePreviewJob) -> Response:
+    if isinstance(read, SourcePreviewPending):
+        return Response(read.model_dump_json(), status_code=202, media_type="application/json")
+    return Response(read.result, media_type="application/json")
+
+
+def _submit(
+    request: Request, db: Session, actor: Principal, row: StagedSourceFile, body: dict[str, Any]
+) -> Response:
+    wait = 0.0 if request.headers.get("Prefer") == "respond-async" else 2.0
+    db.close()
+    return _response(jobs.submit(db, actor, row, body, wait=wait))
+
+
+@router.get(
+    "/source-files/{source_file_id}/jobs/{job_id}",
+    response_model=SourceFileInspection | SourceFilePreview | SpecifiedSchemaReview,
+    operation_id="read_source_preview_job",
+    responses={
+        **_JOB_RESPONSES,
+        **validation_responses(_INVALID),
+        **refusal_responses(413, "Over the upload limit", PAST_BOUND),
+    },
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(DATA_LIMIT)
+def read_source_preview_job(
+    request: Request,
+    source_file_id: UUID,
+    job_id: UUID,
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+) -> Response:
+    return _response(jobs.outcome(db, active_workspace(actor).id, source_file_id, job_id))
+
+
+@router.delete(
+    "/source-files/{source_file_id}/jobs/{job_id}",
+    status_code=204,
+    operation_id="cancel_source_preview_job",
+    responses={**_NOT_FOUND, **validation_responses(_INVALID)},
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(QUERY_LIMIT)
+def cancel_source_preview_job(
+    request: Request,
+    source_file_id: UUID,
+    job_id: UUID,
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+) -> Response:
+    execute_bounded_command(db, lambda _: jobs.cancel(db, actor, source_file_id, job_id))
+    return Response(status_code=204)
+
+
 @router.get(
     "/source-files/{source_file_id}/inspection",
     response_model=SourceFileInspection,
     operation_id="inspect_source_file",
     responses={
-        **_NOT_FOUND,
+        **_JOB_RESPONSES,
         **refusal_responses(413, "The file is over the preview's byte bound", PAST_BOUND),
         **validation_responses(
             _INVALID,
@@ -98,7 +168,7 @@ def inspect_source_file(
     header_row: int | None = Query(None, ge=1),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-) -> SourceFileInspection:
+) -> Response:
     """Read a staged file's table, its draft layout profile, its matches and metric suggestions.
 
     A workbook lists its sheets, their tables and the sheets that share a layout.
@@ -108,13 +178,8 @@ def inspect_source_file(
     next revision. Nothing is chosen: an upload names the revision, and when two match
     exactly a person picks one.
     """
-    row, path = _staged(db, actor, source_file_id)
-    try:
-        return inspect_staged_file(db, row, path, sheet, header_row)
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
-    except LayoutRefusal as exc:
-        raise upload_options.coded_refusal(exc) from exc
+    row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
+    return _submit(request, db, actor, row, {"sheet": sheet, "header_row": header_row})
 
 
 @router.post(
@@ -122,7 +187,7 @@ def inspect_source_file(
     response_model=SourceFilePreview,
     operation_id="preview_source_file",
     responses={
-        **_NOT_FOUND,
+        **_JOB_RESPONSES,
         **refusal_responses(
             413,
             "The request body, or the file, is over a preview bound",
@@ -145,28 +210,16 @@ def preview_source_file(
     body: SourceFilePreviewRequest,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-) -> SourceFilePreview:
-    """Read a staged file in full under a layout profile and channel rules, writing nothing.
-
-    The response shows each series as ingestion would bind it, by its rule or by the
-    resolver, or the refusal ingestion would record, and the digest of what it shows. A
-    metric rule sent without its fingerprints is pinned to the catalogue as it stands. A
-    file ingestion would refuse is still a 200; a file over a preview bound is a 413, and
-    can still be promoted.
-    """
-    row, path = _staged(db, actor, source_file_id)
+) -> Response:
+    """Return a worker preview and digest or a pending job for a longer read."""
+    row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
     profile = upload_options.parse_layout_document(body.layout_profile)
     try:
         admit_preview(row, profile)
     except LayoutRefusal as exc:
         raise upload_options.coded_refusal(exc) from exc
     rules = pin_rules(db, body.channels)
-    # Parsing needs only the loaded row. Catalog binding opens its own snapshot.
-    db.close()
-    try:
-        return preview_staged_file(db, row, path, profile, body.timezone, rules)
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
+    return _submit(request, db, actor, row, jobs.preview_request(profile, body.timezone, rules))
 
 
 @router.post(
@@ -219,7 +272,7 @@ def list_source_file_series(
     response_model=SpecifiedSchemaReview,
     operation_id="review_specified_schema",
     responses={
-        **_NOT_FOUND,
+        **_JOB_RESPONSES,
         **refusal_responses(
             413, "A review bound was exceeded", coded_refusal(TOO_LARGE_CODE), PAST_BOUND
         ),
@@ -234,10 +287,7 @@ def review_specified_schema(
     body: SpecifiedSchemaRequest,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-) -> SpecifiedSchemaReview:
+) -> Response:
     """Check named columns, then preview only a completely matched file."""
-    row, path = _staged(db, actor, source_file_id)
-    try:
-        return review_schema(db, row, path, body)
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
+    row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
+    return _submit(request, db, actor, row, body.model_dump(mode="json"))

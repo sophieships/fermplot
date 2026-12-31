@@ -621,3 +621,22 @@ def git_repo(tmp_path, monkeypatch):
     git("add", ".")
     git("commit", "-q", "-m", "base")
     return git
+
+
+@pytest.fixture
+def source_preview_worker():
+    from threading import Event, Thread
+
+    from app.db.database import engine
+    from app.workers.job_loop import KindLoop
+    from app.workers.source_preview import SOURCE_PREVIEW_KIND
+
+    stop = Event()
+    loop = KindLoop(engine, SOURCE_PREVIEW_KIND, exit_process=lambda code: pytest.fail(str(code)))
+    thread = Thread(target=loop.run_until_stopped, args=(stop,), kwargs={"poll_seconds": 0.04})
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()

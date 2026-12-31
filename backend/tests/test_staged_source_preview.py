@@ -306,7 +306,7 @@ def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, clie
     assert (at_bound.status_code, at_bound.json()["refusal"]) == (200, None)
 
 
-def test_inspecting_and_previewing_write_no_row(previewing, client):
+def test_inspecting_and_previewing_write_only_queue_state(previewing, client):
     filename, content, profile, timezone = CASES["csv"]
     staged_id = _staged(client, previewing, filename, content)
     refused = _staged(client, previewing, *REFUSED[:2])
@@ -317,6 +317,9 @@ def test_inspecting_and_previewing_write_no_row(previewing, client):
     _previewed(client, previewing, refused, *REFUSED[2:4])
 
     assert inspection.status_code == 200, inspection.text
+    before["scientific_workspace_control"] += 1
+    before["jobs"] += 3
+    before["source_preview_jobs"] += 3
     assert _row_counts() == before
 
 

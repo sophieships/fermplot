@@ -1,7 +1,6 @@
 """Source profile lookup and the commands that revise and decide profiles."""
 
 import json
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -202,7 +201,6 @@ def check_approval(
     profile_id: UUID,
     revision_id: UUID,
     approval: SourceProfileApproval,
-    storage_root: Path,
 ) -> int:
     """Validate the approval preview before the command and return its catalog epoch.
 
@@ -222,7 +220,7 @@ def check_approval(
     preview_epoch = read_catalog_epoch(db)
     rules = revision_rules(revision)
     refuse_stale(db, rules)
-    _check_approval_preview(db, revision, approval, storage_root, rules)
+    _check_approval_preview(db, revision, approval, actor, rules)
     return preview_epoch
 
 
@@ -230,7 +228,7 @@ def _check_approval_preview(
     db: Session,
     revision: SourceProfileRevision,
     approval: SourceProfileApproval,
-    storage_root: Path,
+    actor: Principal,
     rules: Rules,
 ) -> None:
     row = visible_staged_file(db, revision.workspace_id, approval.source_file_id)
@@ -241,7 +239,7 @@ def _check_approval_preview(
             example_sha256=revision.example_sha256,
         )
     example = read_example(
-        db, row, storage_root, revision_layout(revision), revision.example_timezone, rules
+        db, row, actor, revision_layout(revision), revision.example_timezone, rules
     )
     if example.preview_digest is not None and example.preview_digest != approval.preview_digest:
         raise Refusal(RefusalKind.CONFLICT, "preview_digest_mismatch")
@@ -435,7 +433,6 @@ def decide_revision(
     profile_id: UUID,
     revision_id: UUID,
     approval: SourceProfileApproval | None,
-    storage_root: Path,
     *,
     preview_epoch: int | None = None,
 ) -> CommandResult:
@@ -463,7 +460,7 @@ def decide_revision(
         rules = revision_rules(revision)
         refuse_stale(db, rules)
         if approval_epoch != preview_epoch:
-            _check_approval_preview(db, revision, approval, storage_root, rules)
+            _check_approval_preview(db, revision, approval, context.actor, rules)
         queue_approved_tables(db, context, revision.id)
     approved_digest = approval.preview_digest if approval is not None else None
     _record_decision(profile, revision, context.audit, approved_digest)

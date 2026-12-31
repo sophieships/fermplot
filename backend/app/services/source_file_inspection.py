@@ -30,7 +30,6 @@ from app.core.layout_profile import (
     read_sheet,
     survey_workbook,
 )
-from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
     ChannelCandidatesRead,
@@ -47,7 +46,6 @@ from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
 from app.services.source_file_preview import (
-    PREVIEW_BYTES,
     admit_size,
     metric_ref,
     refusal_read,
@@ -263,26 +261,26 @@ def inspect_staged_file(
 def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> FileMatches:
     """Return what :func:`inspect_staged_file` finds a file to stage matches, and its tables.
 
-    ``row`` names the file and its workspace and is never written. At most the preview
-    bound's bytes are read from ``stream``, so a file past it, or of a name no profile
-    reads, has no fingerprint and no table.
+    Staging runs inside the upload transaction. Keep its eager matching bounded
+    independently of the complete inspection a worker performs.
     """
-    data = stream.read(max(PREVIEW_BYTES.values()) + 1)
+    name = row.original_name.lower()
+    limit = (3 if name.endswith(WORKBOOK_EXTENSIONS) else 5) * 1024 * 1024
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        return FileMatches(None, [], False)
     row.size_bytes = len(data)
     inspected = _Inspected(row)
-    name = row.original_name.lower()
     draft: Sheet | None = None
     try:
         if name.endswith(WORKBOOK_EXTENSIONS):
-            admit_size(row, "workbook")
             survey = survey_workbook(data, None)
             inspected.data, inspected.survey = data, survey
             draft = propose_workbook(data, survey, None, None).table
         elif name.endswith(DELIMITED_EXTENSIONS):
-            admit_size(row, "delimited")
             inspected.data = data
             draft = read_sheet(data, None)
-    except (LayoutRefusal, Refusal):
+    except LayoutRefusal:
         draft = None
     found = inspected.matched(db, draft)
     if inspected.data is None or inspected.survey is None:

@@ -14,9 +14,12 @@ from app.models.domain import (
     ExperimentDesignUnit,
     IngestionUploadDestination,
     Run,
+    SourcePreviewJob,
     StagedSourceFile,
 )
 from app.services.retained_storage import reserve_retained_upload
+from app.workers.job_loop import KindLoop
+from app.workers.source_preview import SOURCE_PREVIEW_KIND
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership, commit_user, session_authorization
 from tests.layout_profile_fixtures import HOURS, document, value
@@ -135,9 +138,20 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
         params={"reader": "cedex_bio_ht"},
         headers=stranger,
     )
-    own_preview = client.post(
-        f"/api/source-files/{staged_id}/preview", json={"layout_profile": layout}, headers=owner
+    queued = client.post(
+        f"/api/source-files/{staged_id}/preview",
+        json={"layout_profile": layout},
+        headers={**owner, "Prefer": "respond-async"},
     )
+    assert queued.status_code == 202, queued.text
+    job_id = queued.json()["job_id"]
+    path = f"/api/source-files/{staged_id}/jobs/{job_id}"
+    for response in (client.get(path, headers=stranger), client.delete(path, headers=stranger)):
+        assert (response.status_code, response.json()) == NOT_FOUND
+    assert KindLoop(engine, SOURCE_PREVIEW_KIND).run_once()
+    hidden = client.get(path, headers=stranger)
+    assert (hidden.status_code, hidden.json()) == NOT_FOUND
+    own_preview = client.get(path, headers=owner)
 
     assert (inspected.status_code, inspected.json()) == NOT_FOUND
     assert (channels.status_code, channels.json()) == NOT_FOUND
@@ -147,6 +161,22 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
     assert own_preview.status_code == 200, own_preview.text
     assert client.get(channels_path, headers=owner).status_code == 200
     assert [series["record_count"] for series in own_preview.json()["series"]] == [2]
+
+    removed = client.delete(f"/api/source-files/{staged_id}", headers=keyed(owner))
+    assert removed.is_success
+    with Session(engine) as db:
+        assert db.get(SourcePreviewJob, UUID(job_id)) is None
+
+
+def test_cancelled_inspection_cannot_be_claimed(two_workspaces, client):
+    owner, _, _, _ = two_workspaces
+    staged_id = _stage(client, owner).json()["result"]["id"]
+    base = f"/api/source-files/{staged_id}"
+    queued = client.get(f"{base}/inspection", headers={**owner, "Prefer": "respond-async"})
+    job = f"{base}/jobs/{queued.json()['job_id']}"
+    assert client.delete(job, headers=owner).status_code == 204
+    assert not KindLoop(engine, SOURCE_PREVIEW_KIND).run_once()
+    assert client.get(job, headers=owner).json() == {"detail": {"code": "source_preview_cancelled"}}
 
 
 def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_split(

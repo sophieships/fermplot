@@ -47,10 +47,24 @@ Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`)
 curated values, and quality, filtered by `quality`, `measurement_type_id`, and inclusive
 `start_hours`/`end_hours`.
 
+## Review a staged file
+
+The unified worker inspects and previews staged files up to 50 MiB. The same parser
+limits apply as at ingestion, including 2,000,000 readings and the workbook expansion
+and cell limits. A preview counts every reading and retains the displayed samples and
+channel endpoints.
+
+Inspection, preview and specified-schema requests return the result directly when the
+worker finishes quickly. For a longer read, or with `Prefer: respond-async`, a `202`
+response supplies `job_id` and `state`. Read `GET /api/source-files/{source_file_id}/jobs/{job_id}`
+until it returns the original result or a refusal. A `DELETE` at the same path requests
+cancellation. These routes require technician access in the active workspace. Promotion,
+deletion and the expiry sweep remove the request and result with the file.
+
 ## Specified schema for scripted exports
 
 Use **Specified schema** for UTF-8 comma-separated CSV or XLSX exports from Python, Excel,
-or Google Sheets (review caps: 5 MiB CSV, 3 MiB XLSX, 300,000 readings). Put headers in
+or Google Sheets. Put headers in
 row 1 (column order may vary across exports):
 
 ```csv

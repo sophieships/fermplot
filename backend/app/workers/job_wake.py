@@ -13,18 +13,13 @@ from collections.abc import Iterable
 
 import psycopg
 from psycopg import sql
-from sqlalchemy import func, make_url, select
-from sqlalchemy.orm import Session
+from sqlalchemy import make_url
+
+from app.services.jobs import JOB_WAKE_CHANNEL
 
 logger = logging.getLogger(__name__)
-CHANNEL = "fermplot_job_wake"
 APPLICATION_NAME = "fermplot-job-wake"
 _CONNECT_TIMEOUT_SECONDS = 5
-
-
-def wake_on_commit(db: Session, kind: str) -> None:
-    """Wake the loops of ``kind`` once the transaction of ``db`` commits."""
-    db.execute(select(func.pg_notify(CHANNEL, kind)))
 
 
 class JobWake:
@@ -80,7 +75,7 @@ class JobWake:
             connect_timeout=_CONNECT_TIMEOUT_SECONDS,
             application_name=APPLICATION_NAME,
         ) as connection:
-            connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(CHANNEL)))
+            connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(JOB_WAKE_CHANNEL)))
             self._ring_all()
             while not stopping.is_set():
                 for notice in connection.notifies(timeout=self._idle):

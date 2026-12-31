@@ -4,6 +4,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from itertools import groupby, islice
 from pathlib import Path
+from threading import Event
 from typing import Any, BinaryIO
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile import (
     LAYOUT_BOUND_EXCEEDED,
     LAYOUT_UNIT_CONFLICT,
+    MAX_RECORDS,
     LayoutProfile,
     LayoutRefusal,
     admit_name,
@@ -68,12 +70,12 @@ from app.services.scientific_catalog import (
 from app.services.scientific_eligibility import UnitFingerprints, channel_ineligibility_reason
 from app.services.species_conversion import load_species_rows
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
+from app.services.upload_storage import MAX_FILE_SIZE
 
 PREVIEW_KIND = "layout_preview"
 PREVIEW_BOUND_EXCEEDED = "preview_bound_exceeded"
-MIB = 1024 * 1024
-PREVIEW_BYTES = {"delimited": 5 * MIB, "workbook": 3 * MIB}
-PREVIEW_RECORDS = 300_000
+PREVIEW_BYTES = {"delimited": MAX_FILE_SIZE, "workbook": MAX_FILE_SIZE}
+PREVIEW_RECORDS = MAX_RECORDS
 _RECORDED = frozenset({"step", "code", "message"})
 
 
@@ -441,6 +443,8 @@ def read_staged_file(
     profile: LayoutProfile,
     timezone: str | None,
     rules: Rules,
+    *,
+    stop: Event | None = None,
 ) -> Previewed:
     """Parse a staged file in full under ``profile`` and bind channels without writing.
 
@@ -455,7 +459,7 @@ def read_staged_file(
     admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
     result: ParseResult
-    batch = PreviewRecords(profile)
+    batch = PreviewRecords(profile, stop)
     if profile.target == "samples":
         try:
             result = preview_samples(

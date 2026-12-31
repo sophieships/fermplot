@@ -2,12 +2,12 @@
 
 import re
 from pathlib import Path
-from uuid import UUID
 
 from pydantic import ValidationError
 from rapidfuzz.distance import DamerauLevenshtein
 from sqlalchemy.orm import Session
 
+from app.auth import active_workspace
 from app.core.layout_profile import (
     DelimitedContainer,
     Elapsed,
@@ -21,8 +21,9 @@ from app.core.layout_profile import (
     schema_header,
 )
 from app.core.profiled_table import StoredTable
-from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import StagedSourceFile
+from app.schemas.auth import Principal
 from app.schemas.channel_rules import CHANNEL_NAME_CHARS, CHANNEL_RULES_MAX, MetricRule
 from app.schemas.source_files import (
     SpecifiedSchemaColumn,
@@ -30,12 +31,12 @@ from app.schemas.source_files import (
     SpecifiedSchemaReview,
     SpecifiedSchemaUpload,
 )
-from app.services import upload_storage
 from app.services.channel_rules import pin_rules
 from app.services.csv_reader import BOM
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.schema_columns import match_columns
 from app.services.source_file_preview import admit_size, preview_staged_file
+from app.services.source_preview_jobs import verified_result
 from app.services.staged_source_files import StagedBytes, visible_staged_file
 
 SCHEMA_EXTENSIONS = (".csv", ".xlsx")
@@ -190,7 +191,7 @@ def parse_schema(raw: str) -> tuple[SpecifiedSchemaUpload, StoredTable]:
 
 def verify_schema(
     db: Session,
-    workspace_id: UUID,
+    actor: Principal,
     schema: SpecifiedSchemaUpload,
     staged: StagedBytes | None,
     timezone: str | None,
@@ -198,14 +199,12 @@ def verify_schema(
     """Require the same file, corrected headers, rules and preview at promotion."""
     if staged is None or timezone is None:
         raise Refusal(RefusalKind.INVALID, "specified_schema_invalid")
-    row = visible_staged_file(db, workspace_id, staged.id)
-    path = upload_storage.resolve_upload_storage_dir() / row.file_path
+    row = visible_staged_file(db, active_workspace(actor).id, staged.id)
     body = SpecifiedSchemaRequest(
         timezone=timezone, sheet=schema.sheet, corrections=schema.corrections
     )
-    try:
-        checked = review_schema(db, row, path, body)
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
+    result = verified_result(db, actor, row, body.model_dump(mode="json"))
+    assert result.result is not None
+    checked = SpecifiedSchemaReview.model_validate_json(result.result)
     if checked.upload != schema:
         raise Refusal(RefusalKind.CONFLICT, "preview_digest_mismatch")

@@ -448,7 +448,7 @@ def upload_file(
     if replayed is not None:
         return replayed
     if schema is not None:
-        verify_schema(db, workspace_id, schema, staged_source, effective_timezone)
+        verify_schema(db, actor, schema, staged_source, effective_timezone)
     # The worker module reaches this endpoint through the pipeline; handing the queue
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job

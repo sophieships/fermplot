@@ -41,7 +41,7 @@ WORDY = ["Time (h)", "Vessel", "Operator", "Batch", "Media", "Note", "OD 600"]
 
 
 @pytest.fixture
-def batching(planning, monkeypatch, tmp_path):
+def batching(source_preview_worker, planning, monkeypatch, tmp_path):
     client, engine, _ = planning
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _upload_capacity(engine, tmp_path)

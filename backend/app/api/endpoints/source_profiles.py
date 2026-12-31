@@ -40,7 +40,7 @@ from app.schemas.source_profiles import (
     SourceProfileResultRead,
     SourceProfileRevisionRead,
 )
-from app.services import source_profile_reads, upload_storage
+from app.services import source_profile_reads
 from app.services import source_profiles as service
 from app.services.channel_rules import Rules, pin_rules, rules_digest
 from app.services.command_receipts import (
@@ -200,15 +200,15 @@ def _proposed(body: SourceProfileProposal, layout: LayoutProfile) -> dict[str, s
 
 def _example(
     db: Session,
-    workspace_id: UUID,
+    actor: Principal,
     body: SourceProfileProposal,
     layout: LayoutProfile,
     rules: Rules,
 ) -> Example:
     return read_example(
         db,
-        visible_staged_file(db, workspace_id, body.source_file_id),
-        upload_storage.resolve_upload_storage_dir(),
+        visible_staged_file(db, active_workspace(actor).id, body.source_file_id),
+        actor,
         layout,
         body.timezone,
         rules,
@@ -238,7 +238,6 @@ def create_source_profile(
     metric rule sent without its fingerprints is pinned to the catalogue as it stands.
     """
     layout = upload_options.parse_layout_document(body.layout)
-    workspace_id = active_workspace(actor).id
     command = CommandRequest(
         operation="source_profiles.create",
         idempotency_key=idempotency_key,
@@ -248,7 +247,7 @@ def create_source_profile(
     outcome = replay_profile_command(db, actor, command)
     if outcome is None:
         rules = pin_rules(db, body.channels, for_proposal=True)
-        example = _example(db, workspace_id, body, layout, rules)
+        example = _example(db, actor, body, layout, rules)
         outcome = run_profile_command(
             request,
             db,
@@ -350,7 +349,7 @@ def propose_source_profile_revision(
     if outcome is None:
         service.check_proposal(db, workspace_id, profile_id, if_match)
         rules = pin_rules(db, body.channels, for_proposal=True)
-        example = _example(db, workspace_id, body, layout, rules)
+        example = _example(db, actor, body, layout, rules)
         outcome = run_profile_command(
             request,
             db,
@@ -460,7 +459,6 @@ def approve_source_profile_revision(
             profile_id,
             revision_id,
             body,
-            upload_storage.resolve_upload_storage_dir(),
         )
         db.rollback()
         outcome = run_profile_command(
@@ -474,7 +472,6 @@ def approve_source_profile_revision(
                 profile_id,
                 revision_id,
                 body,
-                upload_storage.resolve_upload_storage_dir(),
                 preview_epoch=preview_epoch,
             ),
             visible,
@@ -511,9 +508,7 @@ def reject_source_profile_revision(
             path={"profile_id": str(profile_id), "revision_id": str(revision_id)},
             body={},
         ),
-        lambda context: service.decide_revision(
-            db, context, profile_id, revision_id, None, upload_storage.resolve_upload_storage_dir()
-        ),
+        lambda context: service.decide_revision(db, context, profile_id, revision_id, None),
         lambda: _visible(db, workspace_id, profile_id, revision_id),
     )
     return profile_receipt(response, outcome, profile_id)
