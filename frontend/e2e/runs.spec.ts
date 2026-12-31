@@ -139,10 +139,13 @@ test('uploads a CSV and plots the ingested run', async ({ page, expectResponseDu
     openSignIn(page)
   );
   await signIn(page);
+  await page.setViewportSize({ width: 720, height: 450 });
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click();
   await page
-    .locator('[data-sidebar="sidebar"]')
+    .getByRole('dialog', { name: 'Sidebar' })
     .getByRole('link', { name: 'Upload', exact: true })
     .click();
+  await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Upload', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(page.getByRole('link', { name: 'See all data sources' })).toBeVisible();
