@@ -474,6 +474,9 @@ it('keeps folder paths and continues after an unreadable file', async () => {
     return file;
   });
   fireEvent.change(screen.getByLabelText('Browse for folder'), { target: { files } });
+  const useName = await screen.findByRole('button', { name: 'Use offline as the new run name' });
+  expect(screen.queryByText('Ready')).toBeNull();
+  fireEvent.click(useName);
   expect(await screen.findByText('Ready')).toBeVisible();
   expect(screen.getByText('A/offline.csv')).toBeVisible();
   expect(screen.getByText('B/offline.csv')).toBeVisible();
