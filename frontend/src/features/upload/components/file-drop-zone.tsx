@@ -7,6 +7,20 @@ export function isSystemFile(path: string) {
   return /(?:^|\/)(?:__MACOSX(?:\/|$)|\.DS_Store$|Thumbs\.db$|~\$)/i.test(path);
 }
 
+export function SkippedFiles({ skipped }: { skipped: DropItem[] }) {
+  if (!skipped.length) return null;
+  return (
+    <details className="mt-3 text-sm">
+      <summary>Skipped system files ({skipped.length})</summary>
+      <ul>
+        {skipped.map((item, index) => (
+          <li key={item.path + index}>{item.path}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function FileDropZone({
   multiple,
   readOnlyReason,

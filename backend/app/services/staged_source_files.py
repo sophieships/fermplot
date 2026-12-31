@@ -17,25 +17,28 @@ from sqlalchemy import (
     exists,
     false,
     func,
+    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
-from app.core.ingestion_status import UploadedFileStatus
-from app.core.layout_profile import WorkbookContainer
+from app.core.ingestion_status import INGESTION_FAILED, UploadedFileStatus
+from app.core.layout_profile import LayoutRefusal, WorkbookContainer, parse_profile
 from app.core.listing import keyset_page
+from app.core.profiled_table import PARSER_VERSION
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     DataSource,
+    IngestionJob,
     SourceProfileRevision,
     StagedSourceFile,
     StagedSourceFileLayout,
     UploadedFile,
 )
 from app.schemas.source_file_split import RUN_NAME_CHARS
-from app.schemas.source_files import IngestedSourceRead
+from app.schemas.source_files import ImportedSeriesRead, IngestedSourceRead
 from app.services.command_receipts import advisory_lock_key
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -218,6 +221,39 @@ def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSou
     return select(DataSource).where(
         DataSource.workspace_id == workspace_id, DataSource.checksum.in_(checksums)
     )
+
+
+def active_source() -> ColumnElement[bool]:
+    """A source with no jobs or at least one job that did not fail."""
+    has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
+    has_live_job = exists().where(
+        IngestionJob.data_source_id == DataSource.id,
+        ~INGESTION_FAILED.sql(IngestionJob.status),
+    )
+    return or_(~has_job, has_live_job)
+
+
+def imported_series(db: Session, row: StagedSourceFile) -> ImportedSeriesRead | None:
+    """Allow another split only if every prior source selected one series on the same axes."""
+    layout = None
+    labels: set[str] = set()
+    for source in db.scalars(
+        _matching_sources(row.workspace_id, {row.sha256}).where(active_source())
+    ):
+        if source.parser_version != PARSER_VERSION or source.interpretation_options is None:
+            return None
+        try:
+            profile = parse_profile(source.interpretation_options)
+        except LayoutRefusal:
+            return None
+        if not profile.series:
+            return None
+        base = profile.model_copy(update={"series": None}).model_dump(mode="json")
+        if layout is not None and layout != base:
+            return None
+        layout = base
+        labels.add(profile.series.select)
+    return ImportedSeriesRead(layout=layout, labels=sorted(labels)) if layout is not None else None
 
 
 def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead | None:

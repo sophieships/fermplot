@@ -43,6 +43,10 @@ mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.584
 
 ## Files it reads
 
+Drop a folder, several files or a ZIP on Upload. Check the proposed readers and runs,
+then confirm the ready files together. Review a new layout once to save it for matching
+files.
+
 | File | How |
 | --- | --- |
 | Run events (CSV, TSV, TXT, XLSX) | Events → Import events. Select time and label columns, plus a run name for multiple runs |

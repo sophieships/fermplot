@@ -19,6 +19,7 @@ type Choice = { id: string; code: string; label: string } | null | undefined;
 export function AssayReaderMap({
   fixedRun,
   file,
+  existingId,
   reader,
   ready,
   busy,
@@ -27,6 +28,7 @@ export function AssayReaderMap({
 }: {
   fixedRun?: boolean;
   file: File;
+  existingId?: string;
   reader: AssayReaderName;
   ready: boolean;
   busy: boolean;
@@ -41,7 +43,7 @@ export function AssayReaderMap({
     map: {},
   });
   const [runId, setRunId] = useState('');
-  const read = useAssayReader(file, reader);
+  const read = useAssayReader(file, reader, existingId);
   const map = picked.reader === reader ? picked.map : {};
   const choose = (key: string, choice: Choice) =>
     setPicked({ reader, map: { ...map, [key]: choice } });
@@ -116,7 +118,7 @@ export function AssayReaderMap({
           </tbody>
         </table>
       )}
-      {!fixedRun && (
+      {!fixedRun && !existingId && (
         <div className="space-y-1">
           <Label htmlFor="assay-reader-run">Add to run</Label>
           <select
@@ -151,7 +153,7 @@ export function AssayReaderMap({
             });
           }}
         >
-          Upload
+          {existingId ? 'Use these metrics' : 'Upload'}
         </Button>
       </div>
     </div>
