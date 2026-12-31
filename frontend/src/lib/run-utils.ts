@@ -1,3 +1,15 @@
+import type { components } from './api/generated/openapi';
+
+export function seedBankLabel(link: components['schemas']['SeedLinkRead']) {
+  return [
+    link.bank,
+    link.lot && 'Lot ' + link.lot,
+    link.passage != null && 'Passage ' + link.passage,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export const EXPERIMENT_ID_LABEL_LENGTH = 8;
 
 export function experimentIdLabel(experimentId: string): string {

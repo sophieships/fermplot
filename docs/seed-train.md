@@ -14,3 +14,9 @@ PostgreSQL checks both ends against the workspace and rejects cycles. Archiving 
 links readable. Restore archived stages before editing their links. Both run and
 workspace bundles carry direct links in each linked run's `run.json`, restricted to
 runs the reader may export.
+
+The Runs CSV includes a Seed links column when any exported run has a link. To enter
+several transfers at once, open **Seed train → Paste links**. Paste up to 200 rows
+without headers. The first two columns are source and recipient run names or IDs.
+Optional columns hold mL and an ISO timestamp with offset. Duplicate names require IDs.
+A refused batch leaves all links unchanged.

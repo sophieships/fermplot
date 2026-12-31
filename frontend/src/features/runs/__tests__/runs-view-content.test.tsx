@@ -219,6 +219,19 @@ describe('CSV export', () => {
       limit,
     });
     const api = serveRuns();
+    api.on('get', '/api/seed-links', {
+      runs: [{ id: 'filtered-run-1', name: 'Filtered Run 1', strain: null, status: 'completed' }],
+      links: [
+        {
+          id: 'link',
+          run_id: 'filtered-run-1',
+          bank: 'Working bank',
+          lot: '3',
+          passage: 0,
+          volume_ml: 10,
+        },
+      ],
+    });
     api.on('get', /^\/api\/runs$/, ({ query }: RecordedRequest) => {
       if (Number(query.get('limit')) !== EXPORT_LIMIT) return pageAt(SCREEN_ROWS, 0);
       const offset = Number(query.get('offset'));
@@ -290,7 +303,9 @@ describe('CSV export', () => {
 
     const lines = await savedLines();
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toContain('Filtered Run 1');
+    expect(lines[1]).toContain(
+      'Working bank · Lot 3 · Passage 0 → Filtered Run 1 (filtered-run-1) · 10 mL'
+    );
     expect(exportQueries()).toHaveLength(0);
   });
 

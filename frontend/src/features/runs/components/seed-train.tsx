@@ -16,6 +16,7 @@ import { type ChangeReason, toRequiredChangeReasonPayload } from '@/lib/change-r
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { runKeys } from '@/lib/run-query-keys';
+import { seedBankLabel } from '@/lib/run-utils';
 import { textareaClass } from '@/lib/textarea-class';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -89,7 +90,7 @@ function Transfers({ train, runId, editable }: { train: Train; runId: string; ed
       .filter(Boolean)
       .join(' · ');
     return id === runId ? (
-      <strong className="rounded bg-accent px-2 py-1">{label}</strong>
+      <strong className="inline-block rounded bg-accent px-2 py-1">{label}</strong>
     ) : (
       <Link className="text-primary underline underline-offset-4" to="/runs/$id" params={{ id }}>
         {label}
@@ -99,20 +100,12 @@ function Transfers({ train, runId, editable }: { train: Train; runId: string; ed
   return (
     <>
       {links.length === 0 && <span className="text-muted-foreground">No seed links</span>}
-      <ul className="max-h-72 divide-y overflow-auto">
+      <ul className="max-h-96 divide-y overflow-auto">
         {links.map((link) => (
           <li key={link.id} className="grid items-center gap-2 py-2 lg:grid-cols-[3fr_2fr]">
             <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-3 wrap-anywhere">
               <div className="text-right">
-                {link.source_run_id
-                  ? node(link.source_run_id)
-                  : [
-                      link.bank,
-                      link.lot && 'Lot ' + link.lot,
-                      link.passage != null && 'Passage ' + link.passage,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                {link.source_run_id ? node(link.source_run_id) : seedBankLabel(link)}
               </div>
               <IconArrowRight className="size-4 text-muted-foreground" aria-label="seeded" />
               <div>{node(link.run_id)}</div>

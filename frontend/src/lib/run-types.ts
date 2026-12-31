@@ -1,5 +1,6 @@
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import type { RunStatus } from '@/lib/run-status';
+import type { components } from './api/generated/openapi';
 
 export interface RunView {
   id: string;
@@ -71,4 +72,5 @@ export type RunsDensity = 'comfortable' | 'compact';
 
 export interface ExportOptions {
   format: 'csv' | 'json';
+  seedTrain: components['schemas']['SeedTrain'];
 }

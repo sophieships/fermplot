@@ -291,23 +291,13 @@ function RunsViewContent() {
   );
 
   const exportRunsCsv = async () => {
-    if (selectionCount > 0) {
-      try {
-        await exportRuns(selectedRuns, { format: 'csv' });
-      } catch (err) {
-        logError(err, { context: 'RunsView.exportSelection' });
-        toast.error(`Could not export runs: ${getErrorMessage(err)}`);
-      }
-      return;
-    }
-
     const controller = new AbortController();
     exportControllerRef.current = controller;
     setExporting(true);
     try {
-      const exported: RunView[] = [];
-      let matched = 0;
-      while (!matchesNothing) {
+      const exported = [...selectedRuns];
+      let matched = exported.length;
+      while (selectionCount === 0 && !matchesNothing) {
         const response = await runsAPI.list(
           { ...discoveryParams, limit: EXPORT_PAGE_SIZE, offset: exported.length },
           { signal: controller.signal }
@@ -323,7 +313,9 @@ function RunsViewContent() {
       if (exported.length !== matched) {
         throw new Error(`the server returned ${exported.length} of ${matched} matching runs`);
       }
-      await exportRuns(exported, { format: 'csv' });
+      const seedTrain = await runsAPI.seedTrain();
+      if (controller.signal.aborted) return;
+      await exportRuns(exported, { format: 'csv', seedTrain });
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { context: 'RunsView.exportFilter' });
