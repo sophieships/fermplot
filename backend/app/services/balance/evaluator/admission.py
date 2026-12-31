@@ -27,8 +27,9 @@ from app.services.balance.evaluator.results import (
     BalanceReason,
     BalanceResult,
     CensoredAssay,
+    refused,
 )
-from app.services.balance.kernel import Series
+from app.services.balance.kernel import Refusal, RefusalReason, Series
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     UNIT_REASONS,
@@ -43,6 +44,43 @@ from app.services.scientific_methods import (
 )
 
 _logger = logging.getLogger(__name__)
+
+
+def is_product_input(spec: ScientificSpecV2, key: str, *, substrate: bool) -> bool:
+    """Identify formation roles whose reporting limits can decide a balance endpoint."""
+    return (
+        key in {"formed_concentration", "concentration", "species"}
+        and not substrate
+        and spec.calculation.method != "growth_rate_on_amounts:v1"
+    )
+
+
+def _boundary_limit(
+    readings: Sequence[AdmittedReading],
+    limits: Sequence[Observation],
+    start: float,
+    bracket_start: bool,
+) -> Observation | None:
+    """Find a limit that would move an endpoint or change the opening interpolation."""
+    if not limits:
+        return None
+    measured = {t for t, _, _ in readings}
+    missing = {
+        o.time_hours: o for o in limits if o.time_hours is not None and o.time_hours not in measured
+    }
+    if not missing:
+        return None
+    times = measured | missing.keys()
+    closing = max(times)
+    if closing in missing:
+        return missing[closing]
+    if not bracket_start:
+        return missing.get(min(times))
+    if start in measured:
+        return None
+    left = max((t for t in times if t <= start), default=start)
+    right = min((t for t in times if t >= start), default=start)
+    return missing.get(left) or missing.get(right)
 
 
 def classify_balance_observations(
@@ -78,7 +116,10 @@ def classify_balance_observations(
         elif observation.censoring is not None and (
             not allow_left_censored or observation.censoring != "left"
         ):
-            if product_limits is not None and time is not None and bounds[0] <= time <= bounds[1]:
+            if product_limits is not None and time is not None:
+                if time > bounds[1] or (time < bounds[0] and not bracket_start):
+                    counts["outside_window"] += 1
+                    continue
                 product_limits.append(observation)
             counts["missing_value"] += 1
         elif value is None or classify_reading(value) == "missing":
@@ -223,6 +264,7 @@ def admit_inputs(
     logged: str | None = None,
     opening_hours: float | None = None,
     closing_hours: float | None = None,
+    final_harvest_hours: float | None = None,
     censored_role: str | None = None,
     run_window: ResolvedInterval | None = None,
 ) -> BalanceResult | Admitted:
@@ -289,8 +331,12 @@ def admit_inputs(
     production_phase = closing_hours is not None and spec.selection.window.kind == "event_span"
     if closing_hours is not None:
         bounds = (bounds[0], closing_hours)
+    if final_harvest_hours is not None:
+        bounds = (bounds[0], min(bounds[1], final_harvest_hours))
     if opening_hours is not None and not production_phase:
         bounds = (min(opening_hours, bounds[1]), bounds[1])
+    if bounds[0] > bounds[1]:
+        return refused(result, Refusal(RefusalReason.NO_SHARED_INTERVAL), None)
     quality = frozenset(spec.selection.quality)
     accounting = dict(result.accounting)
     unread = set(specified)
@@ -312,41 +358,32 @@ def admit_inputs(
         if production_phase and key == "sampled_volume" and opening_hours is not None:
             observation_bounds = (opening_hours, bounds[1])
         product_limits: list[Observation] = []
+        bracket_start = production_phase and key == "concentration"
+        product = is_product_input(spec, key, substrate=key == censored_role)
         accounting[key], readings, censored = classify_balance_observations(
             run_input,
             quality,
             observation_bounds,
             online=key not in offline,
-            bracket_start=production_phase and key == "concentration",
-            product_limits=product_limits
-            if key == "formed_concentration"
-            or (key == "concentration" and closing_hours is not None)
-            else None,
+            bracket_start=bracket_start,
+            product_limits=product_limits if product else None,
             logged=key == logged,
             allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
         )
         unread.remove(key)
         if key in unused:
             continue
-        if product_limits:
-            limit = max(
-                product_limits,
-                key=lambda o: o.time_hours if o.time_hours is not None else -math.inf,
+        if limit := _boundary_limit(readings, product_limits, bounds[0], bracket_start):
+            sign = "<" if limit.censoring == "left" else ">"
+            return replace(
+                result,
+                reason=ReasonCode.RESULT_CENSORED,
+                role=key,
+                time_hours=limit.time_hours,
+                message=f"Product reading {sign}{limit.value} g/L at {limit.time_hours} h",
+                accounting=accounting,
+                unread_inputs=tuple(k for k in specified if k in unread),
             )
-            assert limit.time_hours is not None
-            if key == "formed_concentration" or not any(
-                t > limit.time_hours for t, _, _ in readings
-            ):
-                sign = "<" if limit.censoring == "left" else ">"
-                return replace(
-                    result,
-                    reason=ReasonCode.RESULT_CENSORED,
-                    role=key,
-                    time_hours=limit.time_hours,
-                    message=f"Product reading {sign}{limit.value} g/L at {limit.time_hours} h",
-                    accounting=accounting,
-                    unread_inputs=tuple(k for k in specified if k in unread),
-                )
         if active[key].source_kind == "assay_results":
             repeat_input = run_input if isinstance(run_input, BalanceEvaluationInput) else None
             reduced = reduce_assay_repeats(

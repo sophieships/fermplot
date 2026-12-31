@@ -55,7 +55,7 @@ def quantity_inputs(
         )
     require_current_plan_catalogue(db, active.registration, read_catalog_epoch(db))
     approvals = {m.metric_id: m for m in registered_plan(active.registration).metrics}
-    available = numeric_series(db, actor, run_id, run.origin_ts_utc)
+    available = numeric_series(db, actor, run_id, run.origin_ts_utc, approvals)
     metrics = db.execute(
         select(MeasurementType, harvest_titer_metric())
         .where(MeasurementType.id.in_(available), MeasurementType.is_active)
@@ -80,7 +80,7 @@ def quantity_inputs(
             ):
                 continue
             points, limits = [], []
-            for point in item.suggestion_points():
+            for point in item.suggestion_points(approval):
                 time, value = point.time_hours, point.value
                 if (
                     point.quality not in qualities

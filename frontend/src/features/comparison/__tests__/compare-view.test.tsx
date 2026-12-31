@@ -57,7 +57,7 @@ function servePinnedConflict() {
 }
 
 describe('CompareView', () => {
-  it('drops a removed run quantity when Compare regains focus', async () => {
+  it('shows a failed recomputation beside the prior value until removal and refocus', async () => {
     const user = userEvent.setup();
     api.on('get', /\/quantities$/, []);
     api.on('get', new RegExp(RUN_A + '/quantities$'), [
@@ -66,7 +66,27 @@ describe('CompareView', () => {
         name: 'Harvest check',
         state: 'failed',
         failure: 'storage_refused',
-        published: null,
+        published: {
+          stale_reasons: ['run_changed'],
+          value: {
+            spec: {
+              calculation: { method: 'last:v1' },
+              output: { dimensionless: false },
+              selection: { quality: ['good'] },
+            },
+            metric: 'Product',
+            unit: 'g/L',
+            window: { kind: 'all' },
+            doubling_time_hours: null,
+            result: {
+              outcome: 'value',
+              value: 8.2,
+              reason: null,
+              accounting: { included: 3 },
+              origin_ids: [],
+            },
+          },
+        },
       },
     ]);
     await renderWithProviders(<CompareView />, {
@@ -75,6 +95,9 @@ describe('CompareView', () => {
     });
     await user.click(await screen.findByText('Declared run quantities'));
     expect(await screen.findByText('Harvest check')).toBeVisible();
+    expect(screen.getByText(/storage allowance left for results/)).toBeVisible();
+    expect(screen.getByText(/Stale.*run data changed/)).toBeVisible();
+    expect(screen.getByText('8.2 g/L')).toBeVisible();
     api.on('get', /\/quantities$/, []);
     try {
       await act(async () => focusManager.setFocused(true));

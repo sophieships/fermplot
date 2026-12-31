@@ -691,7 +691,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 5
+        "evaluator_version": 6
       },
       "plan": {
         "schema_version": 2,
@@ -872,7 +872,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 5
+        "evaluator_version": 6
       },
       "plan": {
         "schema_version": 2,
@@ -1054,7 +1054,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 5
+        "evaluator_version": 6
       },
       "plan": {
         "schema_version": 2,
@@ -1228,7 +1228,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 5
+        "evaluator_version": 6
       },
       "plan": {
         "schema_version": 2,
@@ -1403,7 +1403,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 5
+        "evaluator_version": 6
       },
       "plan": {
         "schema_version": 2,
@@ -1480,7 +1480,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 5
+          "evaluator_version": 6
         },
         "evidence": {
           "output": {
@@ -1550,7 +1550,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 5
+          "evaluator_version": 6
         },
         "evidence": {
           "output": {
@@ -1620,7 +1620,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 5
+          "evaluator_version": 6
         },
         "evidence": {
           "output": {
@@ -1683,7 +1683,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 5
+          "evaluator_version": 6
         },
         "evidence": {
           "output": {
@@ -1746,7 +1746,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 5
+          "evaluator_version": 6
         },
         "evidence": {
           "output": {
@@ -1814,7 +1814,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 5
+        "evaluator_version": 6
       }
     }
   }

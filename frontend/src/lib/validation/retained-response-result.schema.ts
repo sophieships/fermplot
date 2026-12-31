@@ -126,6 +126,7 @@ export const RetainedScalarResultSchema = z
       z.literal(3),
       z.literal(4),
       z.literal(5),
+      z.literal(6),
     ]),
     implementation_digest: DigestSchema,
     titer_basis: TiterBasisSchema.optional(),

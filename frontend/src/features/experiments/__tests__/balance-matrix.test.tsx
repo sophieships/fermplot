@@ -16,6 +16,17 @@ import {
   withBalance,
 } from './study-results-fixtures';
 
+it('does not flag missing samples for a viable cell integral', () => {
+  const integral = balanceResult({
+    method: 'viable_cell_integrals:v1',
+    unit: 'cells·day',
+    basis: null,
+    withdrawal_source: 'not_supplied',
+    value: 15,
+  });
+  expect(balanceDisplay(integral)).toMatchObject({ text: '15 cells·day', detail: null });
+});
+
 it.each(['not_supplied', 'samples', 'channel'] as const)(
   'marks omitted analytical samples for net formation with withdrawal source %s',
   (withdrawal_source) => {

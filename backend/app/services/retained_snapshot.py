@@ -68,6 +68,7 @@ from app.services.scientific_rate_units import (
 from app.services.unit_conversion import normalize_value, units_share_dimension
 
 MAX_RECORD_BYTES = 4 * 1024**2
+_RUN_CLOCKS = {"absolute_utc", "sample_collection", "manual_entry"}
 ORIGIN_ADAPTER = TypeAdapter(ObservationOrigin)
 
 
@@ -213,7 +214,7 @@ def resolve_window(
         )
 
     frame = acquisition.native_origin if acquisition is not None else None
-    if frame is not None and frame.kind in {"absolute_utc", "sample_collection"}:
+    if frame is not None and frame.kind in _RUN_CLOCKS:
         instant_origin = run.origin_ts_utc
         if instant_origin is None:
             return incompatible()
@@ -457,12 +458,12 @@ class RecordContext:
         evaluation_time = native
         frame = self.acquisition.native_origin.kind if self.acquisition else None
         if balance:
-            physical = frame in {"absolute_utc", "sample_collection", "manual_entry"}
+            physical = frame in _RUN_CLOCKS
             origin_ts = self.run.origin_ts_utc if physical else None
             evaluation_time = balance_hours(native, timestamp, origin_ts)
             fields["input_key"] = self.spec.key
         elif (
-            frame in {"absolute_utc", "sample_collection"}
+            frame in _RUN_CLOCKS
             and self.spec.selection.window.kind in {"phase", "event", "event_span"}
             and self.run.origin_ts_utc is not None
         ):

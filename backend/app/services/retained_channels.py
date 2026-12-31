@@ -127,10 +127,7 @@ class ChannelInputs:
         for stored in self._cells.channels:
             channel = stored.channel
             source = channel.source_unit_id
-            if channel.unit_id != approval.canonical_unit_id or not (
-                source in approval.source_unit_ids
-                or (approval.absent_unit == "adopt_canonical" and source is None)
-            ):
+            if channel.unit_id != approval.canonical_unit_id or not approval.admits_source(source):
                 exclusion = "source_unit_not_approved"
             elif source is not None and source in log_incompatible:
                 exclusion = "log_unit_incompatible"

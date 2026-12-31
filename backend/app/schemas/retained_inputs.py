@@ -336,7 +336,7 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     distance_hours: FiniteFloat | None = None
     censoring: Censoring | None = Field(default=None, exclude_if=lambda v: v is None)
     reporting_limit: FiniteFloat | None = Field(default=None, exclude_if=lambda v: v is None)
-    evaluator_version: Literal[1, 2, 3, 4, 5]
+    evaluator_version: Literal[1, 2, 3, 4, 5, 6]
     titer_basis: TiterBasis | None = Field(default=None, exclude_if=lambda value: value is None)
     titer_partners: tuple[TiterPartner, ...] | None = Field(
         default=None, max_length=8, exclude_if=lambda value: value is None
