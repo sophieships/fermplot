@@ -527,21 +527,13 @@ def test_strict_compare_refuses_incompatible_assays(
 
 
 @pytest.mark.parametrize("missing", ["relative_time", "absolute_timestamps", "anchor"])
-@pytest.mark.parametrize(
-    "grouping",
-    [
-        {"group_by": "run"},
-        {"group_by": "treatment", "include_members": True},
-        {"group_by": "treatment", "include_members": False},
-    ],
-    ids=["run", "treatment", "treatment-hidden-members"],
-)
+@pytest.mark.parametrize("group_by", ["run", "treatment"])
 def test_compatibility_leaves_out_assay_series_that_cannot_be_placed(
-    client, assay_auth, grouping, missing
+    client, assay_auth, subtests, group_by, missing
 ):
     client.headers["Authorization"] = assay_auth
     placed, excluded = create_run("Placed assay"), create_run("Excluded assay")
-    if grouping["group_by"] == "treatment":
+    if group_by == "treatment":
         plan_treatment_cohort(client, [placed, excluded], ["1", "1"])
     _assay(client, assay_auth, placed, "S-1", method="HPLC")
     _assay(client, assay_auth, excluded, "S-1", unit="mM", method="enzymatic")
@@ -568,38 +560,40 @@ def test_compatibility_leaves_out_assay_series_that_cannot_be_placed(
         db.commit()
 
     options = {
-        **grouping,
+        "group_by": group_by,
         "event_anchor_kind": None if missing == "relative_time" else "induction",
         "requested_unit": "mM",
     }
     unsafe = {"variable_name": "glucose", "requested_unit": "mM", "units": ["g/L"]}
-    response = _compare(client, assay_auth, [placed, excluded], **options)
-    assert response.status_code == 200, response.text
-    assert [(item["run_id"], item["reason"]) for item in response.json()["missing_series"]] == [
-        (excluded, f"missing_{missing}")
-    ]
-    assert _compatibility(response.json()["warnings"]) == [("unsafe_conversion", unsafe)]
+    modes = [{}] if group_by == "run" else [{"include_members": True}, {"include_members": False}]
+    for mode in modes:
+        with subtests.test(**mode):
+            response = _compare(client, assay_auth, [placed, excluded], **options, **mode)
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert [(item["run_id"], item["reason"]) for item in body["missing_series"]] == [
+                (excluded, f"missing_{missing}")
+            ]
+            assert _compatibility(body["warnings"]) == [("unsafe_conversion", unsafe)]
 
-    if grouping["group_by"] == "run":
+    if group_by == "run":
         alone = _compare(client, assay_auth, [excluded], **{**options, "requested_unit": "kg"})
         assert alone.status_code == 200, alone.text
         assert _compatibility(alone.json()["warnings"]) == []
 
 
-@pytest.mark.parametrize("requested_unit", [None, "kg", "mM"])
-def test_strict_compare_checks_channel_and_assay_units_together(client, assay_auth, requested_unit):
+def test_strict_compare_checks_channel_and_assay_units_together(client, assay_auth, subtests):
     run = create_run("Channel and assay in different units")
     _glucose_channel(client, assay_auth, run)
     _assay(client, assay_auth, run, "S-1", unit="mM")
 
     units = {"variable_name": "glucose", "units": ["g/L", "mM"]}
-    expected = [("unit_mismatch", units)]
-    if requested_unit == "kg":
-        expected.append(("unsafe_conversion", {**units, "requested_unit": "kg"}))
-    payload = _assert_incompatible(
-        client, assay_auth, [run], expected, requested_unit=requested_unit
-    )
-    assert payload["metrics"][0]["units"] == ["g/L", "mM"]
+    mismatch = ("unit_mismatch", units)
+    unsafe = ("unsafe_conversion", {**units, "requested_unit": "kg"})
+    for unit, expected in {None: [mismatch], "kg": [mismatch, unsafe], "mM": [mismatch]}.items():
+        with subtests.test(requested_unit=unit):
+            payload = _assert_incompatible(client, assay_auth, [run], expected, requested_unit=unit)
+            assert payload["metrics"][0]["units"] == ["g/L", "mM"]
 
 
 @pytest.mark.parametrize("group_by", ["run", "treatment"])

@@ -186,6 +186,7 @@ include_hosted = true
 
 [ci_budget.jobs."ci.yml"]
 "Advance the merge train" = 9
+"Backend (types, security, docs)" = 44
 "Backend (unit, security, docs)" = 240
 "Backend integration (1)" = 450
 "Backend integration (2)" = 450
@@ -196,6 +197,8 @@ include_hosted = true
 "Backend integration (7)" = 450
 "Backend integration (8)" = 450
 "Backend scale tests" = 315
+"Backend unit tests (1)" = 152
+"Backend unit tests (2)" = 152
 "Browser journey (production build)" = 340
 "CI success" = 12
 "CI success (branch run)" = 12
@@ -204,7 +207,7 @@ include_hosted = true
 "Frontend (lint, typecheck, unit tests, build)" = 475
 "Frontend unit tests (1)" = 240
 "Frontend unit tests (2)" = 240
-"Integration durations" = 45
+"Integration durations" = 35
 "Metrics ratchet" = 55
 "Pull-request gate (static, selected tests, core set)" = 380
 "Pull-request gate integration (core and selected)" = 450

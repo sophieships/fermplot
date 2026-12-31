@@ -113,6 +113,20 @@ def restarted_app(production_app, monkeypatch):
     return lambda: runpy.run_path(str(PROJECT_ROOT / "app" / "main.py"))["app"]
 
 
+@pytest.fixture
+def restored_logging():
+    """Put back the loggers that the worker's and uvicorn's logging setup replaces for the process."""
+    loggers = [
+        logging.getLogger(name) for name in (None, "uvicorn", "uvicorn.error", "uvicorn.access")
+    ]
+    before = [(log, log.level, log.propagate, log.handlers[:]) for log in loggers]
+    yield
+    for log, level, propagate, handlers in before:
+        log.setLevel(level)
+        log.propagate = propagate
+        log.handlers[:] = handlers
+
+
 @pytest.fixture(scope="session")
 def migrated_database_template():
     if _INTEGRATION_CONFIG is None:

@@ -133,6 +133,9 @@ methods docs and JSON manifests in the same PR.
 - **Tests:** assert behavior via public APIs, DB state, or rendered output — never assert
   constants against literals (`make lint-review-rules`), enum values, or generated SQL.
   Keep completeness guards and put shared doubles/factories in `backend/tests/conftest.py`.
+  Test a calculation, conversion or validation rule once, on the function that owns it, and
+  check the HTTP wiring once per route family. A rule many routes share (authorization,
+  replay, preconditions) gets one test plus an inventory test that every route uses it.
   Pick one tier, and copy patterns from these canonical exemplars, never from
   allowlisted/suppressed legacy test files:
   - *Reference* (`pytest.mark.reference`, published numbers):
