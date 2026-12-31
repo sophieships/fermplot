@@ -14,8 +14,7 @@ from app.schemas.run_quantities import QuantityInputs, QuantitySeries
 from app.schemas.scientific_specs import IntervalWindow
 from app.services.channel_decimation import decimate_series
 from app.services.growth_window import growth_window
-from app.services.pilot_catalogue_plans import registered_plan, require_current_plan_catalogue
-from app.services.pilot_plan_selection import active_plan
+from app.services.pilot_plan_selection import active_plan, current_plan
 from app.services.quantity_series import BIOMASS_SPECIES, numeric_series
 from app.services.run_commands import visible_run
 from app.services.scientific_catalog import read_catalog_epoch
@@ -33,8 +32,8 @@ def quantity_inputs(
             "pilot_plan_missing",
             message="Ask an administrator to activate a reviewed catalog plan.",
         )
-    require_current_plan_catalogue(db, active.registration, read_catalog_epoch(db))
-    approvals = {m.metric_id: m for m in registered_plan(active.registration).metrics}
+    plan = current_plan(db, active.registration, read_catalog_epoch(db))
+    approvals = {m.metric_id: m for m in plan.metrics}
     available = numeric_series(db, actor, run_id, run.origin_ts_utc, approvals)
     metrics = db.scalars(
         select(MeasurementType)

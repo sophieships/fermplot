@@ -202,16 +202,14 @@ def test_the_series_listing_counts_each_read_blocks_rows_that_hold_a_cell_in_fil
     assert len(_readings(execute(data, select_series(layout, "2"), timezone=None))) == 6
 
 
-def test_a_bad_cell_in_one_block_refuses_only_the_reading_of_its_series():
+def test_a_bad_cell_in_one_block_is_omitted_only_from_its_series():
     data = _file(_vessel(1), _vessel(2, ph=("7.02", "n.a.")))
 
     assert len(_readings(execute(data, _profile("1"), timezone=None))) == 4
-    code, context = _refusal(data, _profile("2"))
-    assert (code, context["row"], context["column"]) == (
-        "value_not_numeric",
-        14,
-        "Unit 2.pH2.PV [pH]",
-    )
+    result = execute(data, _profile("2"), timezone=None)
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    (item,) = group["items"]
+    assert (item["row"], item["channel"], item["text"]) == (14, "Unit 2.pH2.PV [pH]", "n.a.")
 
 
 def test_a_line_of_blank_cells_stays_in_its_block():

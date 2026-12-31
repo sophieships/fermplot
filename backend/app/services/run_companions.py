@@ -34,7 +34,11 @@ from app.services.assay_reads import (
 )
 from app.services.run_frame_hours import sample_run_hours
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
+from app.services.scientific_eligibility import (
+    RESULT_CENSORED,
+    assay_import_gap,
+    run_assay_ineligibility_reason,
+)
 
 COMPANION_ROW_LIMIT = 5000
 
@@ -225,7 +229,7 @@ def read_run_assay_observations(
     assays, projection, reason = assay_selection(db, [run_id], metric_codes=None)
     effective_unit = aliased(Unit)
     rows = (
-        assays.filter(~projection, reason.is_(None))
+        assays.filter(~projection, ~assay_import_gap(), reason.is_(None))
         .outerjoin(
             effective_unit,
             effective_unit.id == _assay_effective_unit(),

@@ -3,6 +3,7 @@ import type { ChartWindow } from '@/components/charts/chart-window';
 import { excludedNotes } from '@/components/charts/figure-menu';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
+import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { runTimeSeriesLogOmissions } from '@/components/charts/run-time-series-options';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -25,6 +26,7 @@ import {
 } from '@/lib/series-identity';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
+import { readingInspector } from './reading-inspector';
 
 const RunTimeSeriesChart = dynamic(
   () =>
@@ -242,6 +244,14 @@ export function RunOverlayChart({
             </ul>
             <RunTimeSeriesChart
               data={plottedData}
+              inspect={readingInspector(
+                axes,
+                (_, index) => axisInfo[index].log,
+                xDomains?.get(group.key) ?? [times[0], times[times.length - 1]],
+                seriesCanUseRunAnnotations(group.descriptor)
+                  ? runEventMarkers(plottedData, events)
+                  : []
+              )}
               figureTitle={[runName, 'Overlay ' + (groupIndex + 1), group.label].join(' · ')}
               notes={[
                 ...logNotes,

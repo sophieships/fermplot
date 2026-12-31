@@ -63,14 +63,9 @@ def test_a_workbook_cell_is_checked_only_in_the_columns_of_a_series_the_listing_
 
     unread = list_series(data, layout)
     one = list_series(data, layout, {"R1"})
-    with pytest.raises(LayoutRefusal) as caught:
-        list_series(data, layout, {"R1", "R2"})
+    both = list_series(data, layout, {"R1", "R2"})
 
-    assert unread == one == [("R1", 2), ("R2", 2)]
-    assert (caught.value.code, caught.value.context["cell"]) == (
-        "layout_cell_error",
-        "'Vessel 1'!C2",
-    )
+    assert unread == one == both == [("R1", 2), ("R2", 2)]
 
 
 def test_a_workbook_cell_is_checked_only_in_the_rows_of_a_series_the_listing_reads():
@@ -81,14 +76,9 @@ def test_a_workbook_cell_is_checked_only_in_the_rows_of_a_series_the_listing_rea
 
     unread = list_series(data, layout)
     one = list_series(data, layout, {"A"})
-    with pytest.raises(LayoutRefusal) as caught:
-        list_series(data, layout, {"A", "B"})
+    both = list_series(data, layout, {"A", "B"})
 
-    assert unread == one == [("A", 2), ("B", 1)]
-    assert (caught.value.code, caught.value.context["cell"]) == (
-        "layout_cell_error",
-        "'Vessel 1'!D3",
-    )
+    assert unread == one == both == [("A", 2), ("B", 1)]
 
 
 def test_labels_without_a_selection_refuse_execution_as_several_series():

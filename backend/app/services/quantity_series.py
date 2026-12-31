@@ -86,8 +86,16 @@ def numeric_series(
     approvals: dict[UUID, PilotMetricApproval],
 ) -> dict[UUID, list[_SuggestionSeries]]:
     numeric: dict[UUID, list[_SuggestionSeries]] = {}
-    for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
+    channels = read_channel_series(db, actor, run_ids=[run_id]).series
+    gaps = {
+        (item.identity.measurement_type_id, item.identity.acquisition.id)
+        for item in channels
+        if item.import_gap
+    }
+    for channel in channels:
         identity = channel.identity
+        if (identity.measurement_type_id, identity.acquisition.id) in gaps:
+            continue
         series = _SuggestionSeries(
             identity.acquisition, identity.unit_id, identity.unit, channel.points
         )

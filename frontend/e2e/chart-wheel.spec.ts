@@ -25,6 +25,15 @@ test('scrolls the page over Run Data and Compare charts and zooms with Shift+whe
   await page.goto(`/runs/${first.id}`);
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   const run = page.getByRole('img', { name: /^Temperature.*against elapsed hours/ });
+  await run.locator('canvas').waitFor();
+  await run.focus();
+  await page.keyboard.press('Home');
+  const reading = page.getByRole('tooltip');
+  await expect(reading.getByText('0.0 h', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(reading.getByText('1.0 h', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(reading).toBeHidden();
   await scrollThenZoom(page, run.locator('canvas'));
   await expect(page.getByRole('button', { name: 'Reset zoom' })).toBeVisible();
 
@@ -33,6 +42,13 @@ test('scrolls the page over Run Data and Compare charts and zooms with Shift+whe
   );
   const compare = page.getByRole('img', { name: /^Temperature: 2 independent series in 2 runs/ });
   const canvas = compare.locator('canvas');
+  await canvas.waitFor();
+  await compare.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(reading.getByText('0.0 h', { exact: true })).toBeVisible();
+  await page.keyboard.press('=');
+  await expect(reading).toBeHidden();
+  await page.keyboard.press('-');
   const nearStart = { position: { x: 100, y: 90 } };
   await canvas.hover(nearStart);
   const card = page.getByRole('tooltip');

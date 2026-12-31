@@ -284,3 +284,15 @@ def test_a_seed_row_meets_the_seed_rows_accepted_before_it(
                 )
             )
         ) == {("probe_ion", 1.0), ("sodium", 1.0)}
+
+
+def test_vvm_is_kept_independently_of_absolute_air_flow(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    key = prepare_ingest_env(monkeypatch, tmp_path)
+    run = create_run("Reported aeration")
+    job = ingest(client, key, "air.csv", "Time (h),Airflow (vvm),pH\n0,0.5,7\n1,1.2,6\n", run)
+    assert job["status"] == "completed"
+    (channel,) = channel_rows(run, "Airflow (vvm)")
+    assert channel.measurement_type_id == _stored("airflow_vvm").id
+    assert channel.unit_symbol == "vvm"

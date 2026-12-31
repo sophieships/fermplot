@@ -6,10 +6,12 @@ from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from itertools import chain, combinations, islice
 
-from app.core.layout_profile.cells import is_missing, moment, read_time
-from app.core.layout_profile.columns import TimeEncoding
+from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
+from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
+from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.proposal import Cell, Option, Question
+from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
 
 MAX_CANDIDATES = 12
@@ -43,7 +45,11 @@ def series_question(
     def instants(index: int, cells: list[str]) -> Iterator[tuple[Clock, float]]:
         for position, encoding in clocks.items():
             text = cells[position]
-            if not is_missing(text, _NO_MARKERS):
+            if is_missing(text, _NO_MARKERS):
+                continue
+            if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
+                text = join_clock(text, cells[encoding.clock_column])
+            try:
                 when = read_time(
                     encoding,
                     text,
@@ -52,7 +58,9 @@ def series_question(
                     row_number=index + 1,
                     column_name="",
                 )
-                yield (position, None if tag is None else cells[tag].strip()), moment(when)
+            except CellRejected:
+                continue
+            yield (position, None if tag is None else cells[tag].strip()), moment(when)
 
     distinct: dict[int, dict[str, None]] = {c: {} for c in candidates}
     last: dict[Clock, tuple[float, list[str]]] = {}
@@ -120,3 +128,22 @@ def series_question(
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))
     return Question("", "series", columns, tuple(options), evidence)
+
+
+def require_one_label(profile: LayoutProfile) -> None:
+    """Refuse multiple series labels without a selection."""
+    labels = profile.labels()
+    if profile.series is None and len(set(labels.values())) > 1:
+        first, *rest = labels.items()
+        second = next(item for item in rest if item[1] != first[1])
+        raise LayoutRefusal(
+            LAYOUT_SEVERAL_SERIES,
+            f"Value column {second[0]} declares the series {echo(second[1])!r} after "
+            f"{echo(first[1])!r}, and the profile selects none",
+            {
+                "column": echo(profile.read_header()[second[0]]),
+                "column_position": second[0],
+                "value": echo(second[1]),
+                "first_value": echo(first[1]),
+            },
+        )
