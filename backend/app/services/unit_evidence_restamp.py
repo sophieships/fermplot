@@ -68,7 +68,7 @@ def superseded_evidence_reason(
     """
     channel = lineage.stored.channel
     approval = inventory.approvals.get(channel.measurement_type_id)
-    if approval is None:
+    if approval is None or channel.measurement_type_id is None:
         return "outside_approved_pilot"
     metric = inventory.metrics[channel.measurement_type_id]
     evidence = channel.unit_evidence or {}

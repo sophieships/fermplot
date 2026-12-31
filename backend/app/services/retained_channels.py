@@ -25,8 +25,8 @@ from app.services.channel_fetch import (
     MICROSECOND,
     NO_INSTANT,
     StoredChannel,
-    reported_values,
 )
+from app.services.reported_values import reported_values
 from app.services.retained_reservation import text_bytes
 from app.services.retained_snapshot import MAX_RECORD_BYTES, ORIGIN_ADAPTER, RecordContext
 from app.services.retained_storage import RetainedStorageError

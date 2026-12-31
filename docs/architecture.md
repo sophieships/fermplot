@@ -161,6 +161,12 @@ flowchart LR
   retaining the original uploaded source file. An unresolved unit can be stored for
   display. An incompatible unit is still rejected. Run data keeps reported readings
   separate from eligible series so scientific queries cannot request them by accident.
+- A channel without an assigned metric belongs to the same workspace, source
+  mapping and acquisition as any other channel. Its private column label never enters
+  the shared catalogue. PostgreSQL requires the source mapping and forbids a metric
+  version, unit binding, review or evidence until reprocessing assigns the metric.
+  Only the run plot and export include those channels. A saved layout decision is
+  scoped to the source workspace and the parser, header, column and units.
 - A fresh installer registers the shipped canonical units and their unambiguous source
   unit families through the catalogue plan validator. Missing units are withheld.
   Rerunning the installer leaves existing catalogues and reviews alone.

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
-from app.core.digests import sha256_hex
+from app.core.digests import ARTIFACT_V1, canonical_digest, sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
     DuplicateMetricInstantError,
@@ -182,7 +182,7 @@ class NormalizedPoint:
     acquisition_source_segment_id: UUID
     row_index: int
     column_name: str
-    measurement_type_id: UUID
+    measurement_type_id: UUID | None
     measurement_type_version: int | None
     metric_mapping_id: UUID | None
     time_hours: float
@@ -648,9 +648,9 @@ class IngestionPipeline:
         self,
         raw: ParsedPoint,
         mapping: MetricMapping,
-        measurement_type: MeasurementType,
+        measurement_type: MeasurementType | None,
     ) -> NormalizedPoint:
-        """Build a suspect normalized point with no unit when the supplied symbol did not resolve.
+        """Preserve the source reading when the metric or its unit did not resolve.
 
         An unknown symbol cannot use the metric default, even for display.
         """
@@ -662,8 +662,10 @@ class IngestionPipeline:
             acquisition_source_segment_id=raw.acquisition_source_segment_id,
             row_index=raw.row_index,
             column_name=raw.column_name,
-            measurement_type_id=measurement_type.id,
-            measurement_type_version=measurement_type.current_version,
+            measurement_type_id=measurement_type.id if measurement_type is not None else None,
+            measurement_type_version=measurement_type.current_version
+            if measurement_type is not None
+            else None,
             metric_mapping_id=mapping.id,
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
@@ -672,7 +674,9 @@ class IngestionPipeline:
             if raw.ts_utc is not None
             else None,
             unit_id=None,
-            unit_resolution=UnitResolutionState.EXPLICIT_UNRESOLVED.value,
+            unit_resolution=UnitResolutionState.EXPLICIT_UNRESOLVED.value
+            if measurement_type is not None
+            else mapping.unit_resolution,
             original_unit_id=None,
             value_numeric=raw.value_numeric,
             original_value=raw.value_numeric,
@@ -680,7 +684,9 @@ class IngestionPipeline:
             quality="suspect",
             norm_metadata={
                 "unit_normalized": False,
-                "unit_normalization_error": f"unresolved unit symbol {supplied!r}",
+                "unit_normalization_error": f"unresolved unit symbol {supplied!r}"
+                if measurement_type is not None
+                else "unassigned metric",
                 "source_unit_symbol": supplied,
             },
         )
@@ -1050,6 +1056,35 @@ class IngestionPipeline:
         gas_flow_stamps: dict[str, GasFlowStamp | None] = {}
         retained_mappings: dict[str, MetricMapping] = {}
 
+        layout = canonical_digest(
+            [
+                data_source.parser_version,
+                data_source.layout_fingerprint,
+                (job.step_details or {}).get("parse", {}).get("original_columns"),
+                column_units,
+            ],
+            ARTIFACT_V1,
+        )
+        keys = {name: canonical_digest([layout, name], ARTIFACT_V1) for name in column_names}
+        choices = self._db.scalars(
+            select(MetricMapping)
+            .join(DataSource, DataSource.id == MetricMapping.data_source_id)
+            .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
+            .where(
+                DataSource.workspace_id == data_source.workspace_id,
+                MetricMapping.column_layout.in_(list(keys.values())),
+                MetricMapping.reuse_layout,
+                MetricMapping.is_confirmed,
+                MeasurementType.is_active,
+            )
+        )
+        by_layout: dict[str, MetricMapping | None] = {}
+        for choice in choices:
+            if choice.column_layout is not None:
+                by_layout[choice.column_layout] = (
+                    None if choice.column_layout in by_layout else choice
+                )
+        refused = set()
         for col_name in column_names:
             existing = (
                 self._db.query(MetricMapping)
@@ -1063,6 +1098,7 @@ class IngestionPipeline:
                 .first()
             )
             if existing is not None:
+                existing.column_layout = keys[col_name]
                 mapping_cache[col_name] = existing
                 retained_mappings[col_name] = existing
                 continue
@@ -1092,10 +1128,13 @@ class IngestionPipeline:
                 ) from exc
             if resolved is None:
                 continue
+            if resolved.binding_refused:
+                refused.add(col_name)
             mapping = MetricMapping(
                 id=uuid4(),
                 data_source_id=data_source_id,
                 column_name=col_name,
+                column_layout=None if resolved.binding_refused else keys[col_name],
                 measurement_type_id=resolved.metric.id if resolved.metric is not None else None,
                 unit_id=resolved.unit_id,
                 unit_origin=resolved.unit_origin,
@@ -1107,6 +1146,22 @@ class IngestionPipeline:
                 is_confirmed=False,
                 ignore_reason=resolved.ignore_reason,
             )
+            choice = by_layout.get(keys[col_name])
+            if (
+                choice is not None
+                and resolved.metric is None
+                and resolved.method == "unresolved"
+                and not resolved.binding_refused
+                and resolved.ignore_reason is None
+                and choice.unit_symbol_raw == unit_raw
+            ):
+                mapping.measurement_type_id = choice.measurement_type_id
+                mapping.unit_id = choice.unit_id
+                mapping.unit_origin = "mapping"
+                mapping.unit_resolution = UnitResolutionState.RESOLVED.value
+                mapping.resolution_method = "manual"
+                mapping.is_confirmed = True
+                retained_mappings[col_name] = mapping
             self._db.add(mapping)
             mapping_cache[col_name] = mapping
             gas_flow_stamps[col_name] = resolved.gas_flow_stamp
@@ -1142,6 +1197,11 @@ class IngestionPipeline:
             )
         )
 
+        refused.update(
+            name
+            for name, mapping in retained_mappings.items()
+            if name in gas_flow_stamps and mapping.measurement_type_id is None
+        )
         unit_fingerprints = unit_evidence_fingerprints(self._db)
         normalized_batch: list[NormalizedPoint] = []
         conversions: dict[str, ColumnConversion] = {}
@@ -1155,6 +1215,9 @@ class IngestionPipeline:
             mapping = mapping_cache.get(raw.column_name)
             if mapping is None or mapping.ignore_reason is not None:
                 rows_skipped += 1
+                continue
+            if mapping.measurement_type_id is None and raw.column_name not in refused:
+                normalized_batch.append(self._unresolved_normalized_point(raw, mapping, None))
                 continue
             measurement_type = measurement_type_map.get(mapping.measurement_type_id)
             if measurement_type is None:
@@ -1495,7 +1558,9 @@ class IngestionPipeline:
                     column_name=norm.column_name,
                     measurement_type_id=norm.measurement_type_id,
                     measurement_type_version=norm.measurement_type_version,
-                    variable_name=mt.code if mt is not None else "",
+                    variable_name=mt.code
+                    if mt is not None
+                    else f"unmapped_{norm.acquisition_source_segment_id.hex}",
                     variable_display_name=self._column_labels.get(
                         norm.column_name, norm.column_name
                     ),

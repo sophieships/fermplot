@@ -102,7 +102,7 @@ def _numeric_series(
         series = _SuggestionSeries(
             identity.acquisition, identity.unit_id, identity.unit, channel.points
         )
-        if series.holds_numbers():
+        if identity.measurement_type_id is not None and series.holds_numbers():
             numeric.setdefault(identity.measurement_type_id, []).append(series)
 
     channel_metrics = set(numeric)

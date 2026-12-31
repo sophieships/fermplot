@@ -1525,6 +1525,7 @@ class MetricMapping(Base):
 
     __tablename__ = "metric_mappings"
     __table_args__ = (
+        Index("idx_metric_mappings_column_layout", "column_layout"),
         UniqueConstraint("data_source_id", "column_name", name="uq_metric_mapping_ds_col"),
         UniqueConstraint("id", "data_source_id", name="uq_metric_mappings_id_source"),
         CheckConstraint(
@@ -1561,6 +1562,10 @@ class MetricMapping(Base):
         nullable=False,
     )
     column_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    column_layout: Mapped[str | None] = mapped_column(String(64))
+    reuse_layout: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     measurement_type_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id"),

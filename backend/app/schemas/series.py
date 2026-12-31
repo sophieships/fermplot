@@ -212,7 +212,7 @@ class SeriesDescriptor(Closed):
     """Snapshot identity for one acquisition, metric meaning, unit and coordinate view."""
 
     acquisition: AcquisitionRead
-    metric_id: UUID
+    metric_id: UUID | None
     metric_version: int | None
     reported_segment_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     unit_id: UUID | None

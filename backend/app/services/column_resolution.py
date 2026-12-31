@@ -86,6 +86,7 @@ class ColumnResolution:
     unit_origin: UnitOrigin | None
     ignore_reason: ChannelIgnoreReason | None = None
     gas_flow_stamp: GasFlowStamp | None = None
+    binding_refused: bool = False
 
 
 def resolve_column(
@@ -135,6 +136,7 @@ def resolve_column(
             binding.unit_id,
             binding.unit_state,
             unit_origin=binding.unit_origin,
+            binding_refused=True,
         )
     return ColumnResolution(
         metric=metric,

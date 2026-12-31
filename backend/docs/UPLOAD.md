@@ -79,6 +79,10 @@ The preview and confirmation routes are documented in OpenAPI under
 - **Plain CSV (`file_kind=timeseries` or `assay`):** `.csv` files with CSV/text MIME type.
   `POST /api/upload/file-kind` inspects up to 64 KiB to preselect `timeseries`, `assay`,
   or `null`.
+  A labelled numeric time series can be opened even when no metric matches.
+  In the run's Mappings tab choose a metric, confirm the unit and reprocess.
+  The layout checkbox extends that decision to identical unassigned columns
+  in the same workspace, including future uploads.
   An assay cell may hold line breaks inside quotes. The file is refused, with the starting
   row, when a quote never closes or when a record that spans lines has text after a closing
   quote. A stray quote that a later row closes at the end of a cell is valid CSV and reads

@@ -82,7 +82,7 @@ def _workspace(db: Session, slug: str) -> Workspace:
 
 
 def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]:
-    """Return time-series data sources with no channel rows and no in-flight job.
+    """Return time-series data sources with no mapped channel rows and no in-flight job.
 
     Assay sources are excluded: holding no channel rows is their normal state, so
     every healthy one would be swept (#644).
@@ -90,7 +90,10 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
     channel_source_ids = {
         row[0]
         for row in db.query(MeasurementChannel.data_source_id)
-        .filter(MeasurementChannel.workspace_id == workspace_id)
+        .filter(
+            MeasurementChannel.workspace_id == workspace_id,
+            MeasurementChannel.measurement_type_id.is_not(None),
+        )
         .distinct()
         .all()
     }
@@ -240,7 +243,7 @@ def _report(result: ReprocessResult) -> None:
     print(
         f"Workspace {result.workspace_slug!r} ({result.workspace_id}): "
         f"{result.metric_catalog_size} metric catalog rows, "
-        f"{result.empty_data_sources} data source(s) with no channel rows"
+        f"{result.empty_data_sources} data source(s) with no mapped channel rows"
     )
     for outcome in result.outcomes:
         suffix = _outcome_detail(outcome)

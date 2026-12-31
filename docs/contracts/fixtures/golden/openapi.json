@@ -7338,32 +7338,6 @@
         "title": "ChangeReason",
         "type": "string"
       },
-      "ChangeReasonPayload": {
-        "description": "Reusable mixin requiring a structured change reason and optional note.",
-        "properties": {
-          "change_reason": {
-            "$ref": "#/components/schemas/ChangeReason"
-          },
-          "change_reason_note": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Change Reason Note"
-          }
-        },
-        "required": [
-          "change_reason"
-        ],
-        "title": "ChangeReasonPayload",
-        "type": "object"
-      },
       "ChannelBindingRead": {
         "additionalProperties": false,
         "description": "The metric and unit normalisation binds a channel to.",
@@ -33302,6 +33276,44 @@
         "title": "ReportedIVCD",
         "type": "object"
       },
+      "ReprocessPayload": {
+        "description": "Optionally reuse one confirmed mapping for identical unassigned columns.",
+        "properties": {
+          "apply_mapping_to_layout": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apply Mapping To Layout"
+          },
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          }
+        },
+        "required": [
+          "change_reason"
+        ],
+        "title": "ReprocessPayload",
+        "type": "object"
+      },
       "ResolutionStatus": {
         "description": "Resolution summary for uploaded CSV columns.",
         "properties": {
@@ -46344,9 +46356,16 @@
             "title": "Method"
           },
           "metric_id": {
-            "format": "uuid",
-            "title": "Metric Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Id"
           },
           "metric_version": {
             "anyOf": [
@@ -84439,7 +84458,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChangeReasonPayload"
+                "$ref": "#/components/schemas/ReprocessPayload"
               }
             }
           },

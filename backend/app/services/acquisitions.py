@@ -17,12 +17,12 @@ ASSAY_CHANNEL = "assay_results"
 CHANNEL_TOKEN_COLLISION = "channel_token_collision"
 
 type ChannelSeriesKey[RunId: UUID | str] = tuple[
-    RunId, UUID, UUID, int | None, UUID | None, str | None
+    RunId, UUID, UUID | None, int | None, UUID | None, str | None
 ]
 type SeriesQualityKey = tuple[
-    str, UUID, UUID, int | None, UUID | None, str | None, MeasurementQuality
+    str, UUID, UUID | None, int | None, UUID | None, str | None, MeasurementQuality
 ]
-type SeriesEligibilityKey = tuple[UUID, UUID, UUID, str, UUID | None, str | None, str]
+type SeriesEligibilityKey = tuple[UUID, UUID, UUID | None, str, UUID | None, str | None, str]
 type SeriesOrder = tuple[
     UUID, int, UUID, tuple[bool, int | None], tuple[bool, UUID | None], tuple[bool, str | None]
 ]
