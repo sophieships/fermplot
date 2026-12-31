@@ -2,7 +2,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.core.layout_profile import answer, execute, propose, propose_workbook, survey_workbook
+from app.core.layout_profile import (
+    LayoutRefusal,
+    answer,
+    execute,
+    propose,
+    propose_workbook,
+    survey_workbook,
+)
 from tests.workbook_fixtures import one_sheet
 
 
@@ -39,6 +46,8 @@ def test_across_preserves_channel_times_and_source_rows(data):
         ("DO (%)", 1.5, 63),
     ]
     assert result["raw_records"][-1]["channel_descriptor"]["source_row"] == "4"
+    assert result["metadata"]["preamble_sample"] == [{"row": 1, "column": 0, "text": "Notes"}]
+    assert result["metadata"]["accounting"]["preamble_rows"] == 1
 
 
 def test_time_across_wells_keeps_each_channel():
@@ -69,4 +78,37 @@ def test_timestamp_across_columns():
     assert [r["ts_utc"] for r in result["raw_records"]] == [
         datetime(2025, 6, 1, tzinfo=UTC),
         datetime(2025, 6, 1, 1, tzinfo=UTC),
+    ]
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+def test_a_second_time_row_cannot_hide_the_first_table(xlsx):
+    rows = [["Time (h)", 0, 1], ["pH", 6, 7], ["Time (h)", 0, 1], ["DO", 40, 45]]
+    data = one_sheet(rows) if xlsx else b"Time (h),0,1\npH,6,7\nTime (h),0,1\nDO,40,45"
+    with pytest.raises(LayoutRefusal):
+        propose_workbook(data, survey_workbook(data)) if xlsx else propose(data)
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+def test_numbered_channels_can_be_read_down_the_first_column(xlsx):
+    rows = [["Time (h)", 1, 2, 3], [0, 6, 7, 8], [1, 3, 4, 5]]
+    data = one_sheet(rows) if xlsx else b"Time (h),1,2,3\n0,6,7,8\n1,3,4,5"
+
+    def draft(row=None):
+        return (
+            propose_workbook(data, survey_workbook(data), header_row=row).proposal
+            if xlsx
+            else propose(data, header_row=row)
+        )
+
+    option = draft().questions[0].option("down")
+    layout = answer(draft(option.table.header_row), {})
+    result = execute(data, layout, timezone=None)
+    assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [
+        (0, 6),
+        (0, 7),
+        (0, 8),
+        (1, 3),
+        (1, 4),
+        (1, 5),
     ]

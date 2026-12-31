@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from app.core.layout_profile import answer
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.fingerprint import fingerprint_layout
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
@@ -307,3 +308,35 @@ def test_only_the_checked_dasgip_layout_reuses_its_abbreviated_vessel_headers() 
 
     assert not requires_series_review(checked)
     assert requires_series_review(parse_profile(json.dumps(document)))
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+def test_only_another_turned_sheet_matches_a_saved_across_profile(xlsx):
+    data = one_sheet([["Time (h)", 0, 1], ["pH", 7, 6]]) if xlsx else b"Time (h),0,1\npH,7,6"
+    ordinary = one_sheet([["Time (h)", "pH"], [0, 7], [1, 6]]) if xlsx else b"Time (h),pH\n0,7\n1,6"
+    draft = (
+        propose_workbook(data, survey_workbook(data)).proposal
+        if xlsx
+        else propose_sheet(read_sheet(data))
+    )
+    layout = answer(draft, {draft.questions[0].id: "across"})
+    known = _known("across", data, layout)
+    matches = _workbook if xlsx else _delimited
+    assert "across" in matches(data, known).exact
+    assert matches(ordinary, known) == Matches()
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+def test_unnamed_layout_needs_fresh_assignments_even_for_the_same_width(xlsx):
+    data = one_sheet([[0, 7], [1, 6]]) if xlsx else b"0,7\n1,6"
+    other = one_sheet([[0, 48], [1, 43]]) if xlsx else b"0,48\n1,43"
+    draft = (
+        propose_workbook(data, survey_workbook(data)).proposal
+        if xlsx
+        else propose_sheet(read_sheet(data))
+    )
+    layout = answer(draft, {draft.questions[0].id: "0:h"})
+    assert requires_series_review(layout)
+    known = _known("unnamed", data, layout)
+    matches = _workbook if xlsx else _delimited
+    assert matches(other, known) == Matches()

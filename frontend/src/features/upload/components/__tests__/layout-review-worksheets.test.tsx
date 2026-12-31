@@ -12,10 +12,16 @@ it('opens run assignments for the matching vessel sheets together', async () => 
   serveInspection(api, {
     ...workbookInspection,
     proposal: { ...workbookInspection.proposal, questions: [] },
-    sheets: workbookInspection.sheets.map((sheet) => ({ ...sheet, hidden: false })),
+    sheets: [
+      ...workbookInspection.sheets.map((sheet) => ({ ...sheet, hidden: false })),
+      { ...workbookInspection.sheets[1], name: 'Other assay', hidden: false },
+    ],
   });
   api.on('post', SERIES, seriesListing(['Vessel 1', 'Vessel 2']));
   openReview('Vessels.xlsx');
+  expect(
+    await screen.findByText('Left out · Other assay · Different columns or units')
+  ).toBeVisible();
   fireEvent.click(await screen.findByRole('button', { name: 'Assign matching sheets to runs' }));
   expect(await screen.findByRole('combobox', { name: 'Destination of Vessel 1' })).toBeVisible();
   expect(screen.getByRole('combobox', { name: 'Destination of Vessel 2' })).toBeVisible();
