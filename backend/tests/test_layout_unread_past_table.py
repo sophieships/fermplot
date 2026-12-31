@@ -33,7 +33,8 @@ FEED_QUESTION = (
 )
 HEAD = ["Sample", "Time (h)", "pH", "Temperature (C)", "Comment", "Note", "Remark"]
 SIX = [[f"S{i + 1}", i, 7.1 + i / 10, 20.1 + i / 10] for i in range(6)]
-SIX_ROLES = [TEXT, HOURS, value(1), value(1), NOTE, NOTE, NOTE]
+SAMPLE = {**TEXT, "one_run": True}
+SIX_ROLES = [SAMPLE, HOURS, value(1), value(1), NOTE, NOTE, NOTE]
 TWO_TABLES = [
     ("table", (), ["Vessel 1 A1:G7, header in row 1", "Vessel 1 A8:G12, header in row 8"])
 ]
@@ -160,7 +161,7 @@ CASES = {
             ["Offline", _at(7), 2.5, "Note", "Remark", "Vessel", "Comments"],
             *([f"T{i}", _at(i), 20.1 + i / 10] for i in range(8, 12)),
         ],
-        [TEXT, STAMP, value(1), NOTE, NOTE, NOTE, NOTE],
+        [SAMPLE, STAMP, value(1), NOTE, NOTE, NOTE, NOTE],
         TWO_TABLES,
         {"t1": (11, 11, []), "t2": "layout_answer_invalid"},
     ),

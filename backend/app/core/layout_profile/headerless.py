@@ -14,6 +14,7 @@ def unnamed_proposal(
     questions: list[Question],
     columns: list[Cells],
     decimal: str,
+    defaults: list[Question],
 ) -> Proposal:
     fields.update({"header.unnamed": True, "shape": "wide", "units": "none"})
     options = []
@@ -42,4 +43,4 @@ def unnamed_proposal(
         Cell(i + 1, p, text) for p, cells in enumerate(columns[:5]) for i, text in list(cells)[:1]
     )
     ask = Question("clock", "time_column", (), tuple(options), evidence)
-    return Proposal(fields, numbered([ask, *questions]), {})
+    return Proposal(fields, numbered([ask, *questions]), {}, tuple(defaults))

@@ -7,7 +7,7 @@ from dataclasses import replace
 from app.core.gas_references import is_setpoint_label
 from app.core.layout_profile.cells import trailing_unit
 from app.core.layout_profile.clock_questions import clocks_for
-from app.core.layout_profile.column_names import VALUE_NAME
+from app.core.layout_profile.column_names import UNIT_NAME, VALUE_NAME
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells, is_number
@@ -38,6 +38,10 @@ def ambiguous_number(sheet: Sheet, p: int, cells: Cells, decimal: str) -> bool:
     if not constant(cells) or not is_number(next(iter(cells))[1], decimal):
         return False
     header = sheet.header[p]
+    if re.search(
+        r"(?<![a-z])(?:dilution|factor|path[ _-]*length|multiplier)(?![a-z])", header, re.I
+    ):
+        return True
     return not (
         trailing_unit(header) is not None
         or (sheet.units is not None and sheet.units[p].strip())
@@ -83,6 +87,8 @@ def constant_choices(
                     continue
                 kind = "unread"
                 role = {"role": "unread", "reason": "constant"}
+                if UNIT_NAME.fullmatch(re.split(r"[ _.-]+", name)[-1]):
+                    role["unit_text"] = text
                 fields[path] = role
             labels = {
                 "value": "Measurement",
