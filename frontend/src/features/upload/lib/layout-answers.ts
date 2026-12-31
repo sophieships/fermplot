@@ -100,6 +100,14 @@ function profileDocument(fields: LayoutFields): LayoutFields {
     { length: width },
     (_, position) => fields[`columns.${position}`] ?? null
   );
+  if (fields['header.unnamed']) {
+    const clock = columns.findIndex((role) => asRecord(role)?.role === 'time');
+    return {
+      ...document,
+      ...nested,
+      columns: columns.map((role) => role ?? { role: 'value', time_column: clock }),
+    };
+  }
   return { ...document, ...nested, columns };
 }
 

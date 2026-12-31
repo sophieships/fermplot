@@ -324,3 +324,19 @@ def test_only_another_turned_sheet_matches_a_saved_across_profile(xlsx):
     matches = _workbook if xlsx else _delimited
     assert "across" in matches(data, known).exact
     assert matches(ordinary, known) == Matches()
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+def test_unnamed_layout_needs_fresh_assignments_even_for_the_same_width(xlsx):
+    data = one_sheet([[0, 7], [1, 6]]) if xlsx else b"0,7\n1,6"
+    other = one_sheet([[0, 48], [1, 43]]) if xlsx else b"0,48\n1,43"
+    draft = (
+        propose_workbook(data, survey_workbook(data)).proposal
+        if xlsx
+        else propose_sheet(read_sheet(data))
+    )
+    layout = answer(draft, {draft.questions[0].id: "0:h"})
+    assert requires_series_review(layout)
+    known = _known("unnamed", data, layout)
+    matches = _workbook if xlsx else _delimited
+    assert matches(other, known) == Matches()

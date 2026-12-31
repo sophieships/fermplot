@@ -8,12 +8,12 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 from app.core.layout_profile.blocks import Blocks
+from app.core.layout_profile.columns import Selection
 from app.core.layout_profile.delimited_rows import check_width, data_rows
 from app.core.layout_profile.grammar import (
     MAX_COLUMNS,
     DelimitedContainer,
     Delimiter,
-    Selection,
     TableLayout,
     UnreadRows,
 )
@@ -444,6 +444,8 @@ def read_table(data: bytes, profile: TableLayout, container: DelimitedContainer)
         refusal = nul_refusal(cells, find)
         if refusal is not None:
             raise refusal
+    if profile.header.unnamed:
+        return Table(lines, delimiter, 0, None, 0, header_rows=0)
     if profile.header.repeat or (profile.blocks and profile.blocks.source == "headers"):
 
         def cells(row: int) -> list[str]:

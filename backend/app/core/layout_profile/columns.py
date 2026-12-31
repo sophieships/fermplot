@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Literal
 
@@ -230,3 +231,24 @@ def reads_numbers(column: Column) -> bool:
     if isinstance(column, SampleStorageColumn):
         return column.origin is not None
     return isinstance(column, TimeColumn | ValueColumn | AnalyteColumn | SampleVolumeColumn)
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Column positions left unread (exempt from cell rules) when reading selected series.
+
+    Attributes:
+        unread: Positions skipped in every row (unselected value/time columns under series labels).
+        key: Series-key column position when filtering rows by key, or None.
+        series: Series keys whose rows are read.
+        elsewhere: Positions skipped in non-matching rows (all except key, identifier, unread_rows).
+    """
+
+    unread: frozenset[int] = frozenset()
+    key: int | None = None
+    series: frozenset[str] = frozenset()
+    elsewhere: frozenset[int] = frozenset()
+
+    def outside(self, key: str) -> frozenset[int]:
+        """Return the positions unread in a row whose trimmed series key is ``key``."""
+        return self.unread if key in self.series else self.elsewhere

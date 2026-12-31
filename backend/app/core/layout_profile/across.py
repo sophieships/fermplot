@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
+from app.core.layout_profile.columns import Selection
 from app.core.layout_profile.container import (
     DELIMITERS,
     NUL,
@@ -13,7 +14,7 @@ from app.core.layout_profile.container import (
     split_lines,
 )
 from app.core.layout_profile.delimited_rows import data_rows
-from app.core.layout_profile.grammar import MAX_COLUMNS, Selection, TableLayout, WorkbookContainer
+from app.core.layout_profile.grammar import MAX_COLUMNS, TableLayout, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_DISPLAY_SCALED,
