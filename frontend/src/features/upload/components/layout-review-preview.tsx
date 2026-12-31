@@ -170,7 +170,7 @@ export function LayoutReviewPreview({
       {refused}
       <section aria-label="Readings" aria-busy={stale} className={stale ? 'opacity-50' : undefined}>
         {accounting && <Selection accounting={accounting} />}
-        <Table>
+        <Table aria-label="Reading preview">
           <TableHeader>
             <TableRow>
               <TableHead>Channel</TableHead>

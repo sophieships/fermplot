@@ -67,7 +67,8 @@ it('saves the readings shown as an approved profile and uploads under it', async
   await chooseDayFirst();
   await waitFor(() => expect(approve).toBeEnabled());
   const shown = within(screen.getByRole('region', { name: 'Readings' }));
-  expect(shown.getByText('7,05')).toBeVisible();
+  expect(screen.getByRole('table', { name: 'Source rows' })).toBeVisible();
+  expect(shown.getByRole('table', { name: 'Reading preview' })).toHaveTextContent('7,05');
   expect(shown.getByText('1 Nov 2026, 13:00 UTC')).toBeVisible();
   fireEvent.click(approve);
 
