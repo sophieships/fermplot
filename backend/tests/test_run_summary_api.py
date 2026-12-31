@@ -26,13 +26,13 @@ from app.models.domain import (
 from app.schemas.run_summaries import SPARKLINE_MAX_POINTS
 from app.services import run_summaries
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+from tests.curation_fixtures import _point, _upload_and_ingest
 from tests.database_synchronization import _count_statements
 from tests.downsample_reference import downsample_series
 from tests.scientific_read_fixtures import (
     FixtureReading,
     establish_scientific_read_fixture,
 )
-from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import adopt_default_units, ingest_session, prepare_catalog
 

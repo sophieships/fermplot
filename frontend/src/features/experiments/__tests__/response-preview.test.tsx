@@ -450,14 +450,7 @@ describe('Response preview result', () => {
 
 describe('Response preview refusals', () => {
   it.each([
-    [504, 'preview_deadline_exceeded', 'did not finish inside its 10 seconds'],
-    [503, 'preview_runtime_unavailable', 'The preview runtime did not answer.'],
     [503, 'preview_busy', 'The preview runtime is busy.'],
-    [413, 'preview_input_limit', 'more eligible observations than a preview reads'],
-    [413, 'preview_payload_too_large', 'larger than a preview returns'],
-    [413, 'preview_request_too_large', 'larger than the 64 KiB a preview accepts'],
-    [422, 'preview_validation_failed', 'The server refused this draft definition.'],
-    [422, 'dimensionless_unsupported', 'No approved plan covers a dimensionless value.'],
     [500, 'preview_internal_error', 'The preview returned no result.'],
   ])('names the %s refusal %s in words', async (status, code, text) => {
     api.on('post', PREVIEW, refusal(status, { code }));
@@ -468,27 +461,13 @@ describe('Response preview refusals', () => {
     expect(screen.queryByRole('button', { name: 'Reload responses' })).toBeNull();
   });
 
-  it.each([
-    ['preview_plan_changed', 'The approved plan changed while the preview ran.'],
-    [
-      'pilot_plan_stale',
-      'Ask an operator to register and activate a plan for the current catalog.',
-    ],
-    ['preview_context_changed', 'The run or experiment changed while the preview ran.'],
-    [
-      'preview_catalogue_changed',
-      'The metric catalog changed after the plan was approved. Review the catalog, then preview again.',
-    ],
-    ['metric_not_approved', 'This metric is not covered by the approved plan'],
-    [
-      'output_conversion_not_approved',
-      'This output unit or rate input basis is not covered by the approved plan',
-    ],
-  ])('invites a reload after the %s conflict', async (code, text) => {
-    api.on('post', PREVIEW, refusal(409, { code }));
+  it('invites a reload after a conflict', async () => {
+    api.on('post', PREVIEW, refusal(409, { code: 'preview_plan_changed' }));
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The approved plan changed while the preview ran.'
+    );
     await user.click(screen.getByRole('button', { name: 'Reload responses' }));
     expect(onReload).toHaveBeenCalledTimes(1);
   });

@@ -18,7 +18,7 @@ from app.services.curation_errors import (
     CurationNotFoundError,
 )
 from app.services.curation_target_identity import SourceCell, cell_target_identities
-from tests.test_curation_reprocess import _ctx, _upload_and_ingest
+from tests.curation_fixtures import _ctx, _upload_and_ingest
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID
 
 pytestmark = pytest.mark.integration

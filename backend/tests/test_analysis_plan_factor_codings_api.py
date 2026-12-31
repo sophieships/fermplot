@@ -8,6 +8,14 @@ from sqlalchemy.orm import Session
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Experiment, FactorDefinition
+from tests.analysis_plan_support import (
+    EMPTY,
+    FACTORS,
+    _foreign_experiment,
+    _new_experiment,
+    _read,
+    _revise,
+)
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import (
     _binding_command,
@@ -17,14 +25,6 @@ from tests.planning_fixtures import (
     _execution_rows,
 )
 from tests.planning_fixtures import planning as planning
-from tests.test_analysis_plans_api import (
-    EMPTY,
-    FACTORS,
-    _foreign_experiment,
-    _new_experiment,
-    _read,
-    _revise,
-)
 
 pytestmark = pytest.mark.integration
 

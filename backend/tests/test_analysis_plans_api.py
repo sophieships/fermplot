@@ -9,20 +9,26 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
-    Experiment,
     ExperimentChange,
     ExperimentDesignUnit,
     ExperimentResponseResult,
     FactorDefinition,
     FactorDefinitionVersion,
-    Workspace,
 )
 from tests.analysis_plan_fixtures import insert_convention_version_three
+from tests.analysis_plan_support import (
+    DIFFERENCE,
+    EMPTY,
+    FACTORS,
+    _foreign_experiment,
+    _new_experiment,
+    _read,
+    _revise,
+)
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import (
     _binding_command,
     _counts,
-    _create,
     _design_edit,
     _duplicate_command,
     _execution_rows,
@@ -43,28 +49,8 @@ from tests.response_fixtures import retained_study as retained_study
 
 pytestmark = pytest.mark.integration
 
-EMPTY = {"schema_version": 1}
 BEST = {"schema_version": 1, "primary_question": "best_condition"}
-DIFFERENCE = {"schema_version": 1, "primary_question": "difference_from_control"}
-FACTORS = {"factors": [{"name": "pH", "kind": "numeric", "dimensionless": True, "position": 1}]}
 CONTROL = {"units": [{"sample_role": "control", "position": 1}]}
-
-
-def _new_experiment(client):
-    result = _create(client, key=str(uuid4()))
-    assert result.status_code == 201, result.text
-    return result.json()["result"]["id"]
-
-
-def _read(client, experiment_id, **params):
-    response = client.get(f"/api/experiments/{experiment_id}/analysis-plan", params=params)
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def _revise(client, experiment_id, document, **fields):
-    fields.setdefault("change_reason", "protocol_update")
-    return _design_edit(client, experiment_id, "analysis-plan", {"document": document, **fields})
 
 
 def _response_batch(catalogue):
@@ -79,16 +65,6 @@ def _response_batch(catalogue):
             }
         ]
     }
-
-
-def _foreign_experiment(engine):
-    workspace_id, experiment_id = uuid4(), uuid4()
-    with Session(engine) as db:
-        db.add(Workspace(id=workspace_id, name="Other lab", slug="other-lab"))
-        db.flush()
-        db.add(Experiment(id=experiment_id, workspace_id=workspace_id, name="Other design"))
-        db.commit()
-    return experiment_id
 
 
 def test_first_design_edit_pins_the_current_convention(planning):

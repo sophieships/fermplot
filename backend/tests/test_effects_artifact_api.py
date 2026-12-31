@@ -27,6 +27,7 @@ from tests.analysis_plan_fixtures import (
 )
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
+from tests.analysis_plan_support import _new_experiment
 from tests.artifact_fixtures import (
     _board,
     _create,
@@ -40,7 +41,6 @@ from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _planning_role
 from tests.report_publication_fixtures import BOARD, _pin, _place, _publish, _published
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import _new_experiment
 from tests.test_effects_captures_api import _capture_path, _complete
 from tests.test_study_effects_split_plot_api import SPLIT_PLOT
 from tests.test_study_effects_split_plot_api import split_plot as split_plot

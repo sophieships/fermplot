@@ -7,6 +7,7 @@ import pytest
 
 from app.api.endpoints import experiment_planner
 from app.services.design_planner import sizing
+from tests.analysis_plan_support import _read
 from tests.planning_fixtures import (
     _counts,
     _design_edit,
@@ -19,7 +20,6 @@ from tests.planning_fixtures import (
 from tests.planning_fixtures import planning as planning
 from tests.response_fixtures import _put_responses, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import _read
 from tests.test_design_planner_adoption_guards_api import _assert_stale_review
 
 pytestmark = pytest.mark.integration

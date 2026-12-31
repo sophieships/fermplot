@@ -8,16 +8,16 @@ from sqlalchemy import text
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from tests.analysis_plan_fixtures import add_other_response
 from tests.analysis_plan_fixtures import study as study
-from tests.migration_fixtures import _refused
-from tests.response_fixtures import _put_responses
-from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import (
+from tests.analysis_plan_support import (
     EMPTY,
     _foreign_experiment,
     _new_experiment,
     _read,
     _revise,
 )
+from tests.migration_fixtures import _refused
+from tests.response_fixtures import _put_responses
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
 

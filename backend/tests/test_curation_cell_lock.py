@@ -15,8 +15,8 @@ from app.services import correction_service
 from app.services.correction_service import CorrectionService
 from app.services.curation import reversal_targets
 from app.services.curation_target_identity import SourceCell
+from tests.curation_fixtures import _ctx, _upload_and_ingest
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
-from tests.test_curation_reprocess import _ctx, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, seen_channel
 

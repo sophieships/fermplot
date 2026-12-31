@@ -14,7 +14,7 @@ from app.services.effects.fit.model import (
     fit_study_effects,
 )
 from app.services.effects.fit.result import Scale, StudyEffects
-from tests.test_study_effects_reference import _assert_check, _fit, _fixture
+from tests.effects_reference_fixtures import _assert_check, _fit, _fixture
 
 
 def _term_name(factors):

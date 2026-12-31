@@ -20,6 +20,8 @@ assert SPEC is not None and SPEC.loader is not None
 ci_gate = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = ci_gate
 SPEC.loader.exec_module(ci_gate)
+sys.path.insert(0, str(SCRIPT_PATH.parent))
+import test_changed  # noqa: E402
 
 
 def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
@@ -204,6 +206,54 @@ def test_a_bounded_run_moves_the_whole_unit_suite_to_the_unit_shards(
         for job in ("backend", "backend-unit", "backend-integration", "synth")
         if _evaluate(ci_jobs[job]["if"], outputs)
     } == runs
+
+
+@pytest.mark.parametrize(
+    ("event", "mode", "active", "probe", "gate", "missing"),
+    [
+        ("pull_request", "fast", "true", "", True, set()),
+        ("pull_request", "full", "true", "", False, set()),
+        ("push", "full", "true", "", False, {"ci-scientific-versions"}),
+        ("workflow_dispatch", "full", "true", "", False, {"ci-scientific-versions"}),
+        ("workflow_dispatch", "full", "true", "true", False, None),
+        ("pull_request", "", "false", "", False, None),
+    ],
+    ids=["bounded", "full", "main", "train-or-branch", "probe", "superseded-head"],
+)
+def test_the_metrics_job_runs_every_check_the_hosted_gate_leaves_to_it(
+    ci_jobs, event, mode, active, probe, gate, missing
+):
+    values = {
+        "github.event_name": event,
+        "needs.detect-changes.outputs.active": active,
+        "needs.detect-changes.outputs.probe": probe,
+        "needs.detect-changes.outputs.mode": mode,
+    }
+    metrics = ci_jobs["metrics-ratchet"]
+
+    assert _evaluate(ci_jobs["pr-gate"]["if"], values) is gate
+    assert _evaluate(metrics["if"], values) is (missing is not None)
+    if missing is not None:
+        ran = {
+            word
+            for step in metrics["steps"]
+            if _evaluate(step.get("if", "True"), values) and not step.get("continue-on-error")
+            for word in step.get("run", "").split()
+        }
+        assert test_changed.METRICS_JOB_CHECKS - ran == missing
+
+
+def test_the_metrics_job_compares_the_same_commits_as_the_hosted_gate(ci_jobs):
+    action = yaml.safe_load((REPO_ROOT / ".github/actions/pr-gate/action.yml").read_text())
+    (versions,) = [
+        step
+        for step in ci_jobs["metrics-ratchet"]["steps"]
+        if "ci-scientific-versions" in step.get("run", "")
+    ]
+    gate_env = action["runs"]["steps"][0]["env"]
+
+    assert versions["env"] | {"CI_PR_LANES": "${{ inputs.lanes }}"} == gate_env
+    assert ci_jobs["metrics-ratchet"]["steps"][0] == ci_jobs["pr-gate"]["steps"][0]
 
 
 @pytest.mark.parametrize("job", ["backend-unit", "backend-integration", "pr-gate-integration"])
@@ -479,7 +529,9 @@ raise SystemExit(gate.run_all())
     assert result.returncode == 0, result.stderr
 
 
-def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_path):
+def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_path, monkeypatch):
+    # test_changed.py can export this empty, which would defeat the TEST_PATHS default.
+    monkeypatch.delenv("UNIT_TEST_PATHS", raising=False)
     probe = tmp_path / "uv"
     probe.write_text(
         f"#!{sys.executable}\n"
@@ -525,6 +577,8 @@ with open(os.environ['CAPTURE'], 'a') as output:
                 else [arg]
             )
         ]
+        if target == "test-unit":
+            assert [arg for arg in args if arg.startswith("tests/")] == ["tests/probe.py"]
         assert unit["database"] is None
         assert args[args.index("-m") + 1] == markers.get(
             target, "not integration and not performance"

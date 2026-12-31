@@ -11,11 +11,7 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import CurationAction, MeasurementPointOverride, MeasurementType
-from tests.test_curation_orphan_replay import (
-    FIRST_ROW_ONLY_CSV,
-    _reprocess_with,
-)
-from tests.test_curation_reprocess import (
+from tests.curation_fixtures import (
     SOURCE_CSV,
     _enqueue_reprocess,
     _measurement_for_source_cell,
@@ -23,6 +19,10 @@ from tests.test_curation_reprocess import (
     _remap_column,
     _run_reprocess,
     _upload_and_ingest,
+)
+from tests.test_curation_orphan_replay import (
+    FIRST_ROW_ONLY_CSV,
+    _reprocess_with,
 )
 from tests.unit_resolution_support import ingest_session, keyed, seen_channel
 

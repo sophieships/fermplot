@@ -11,7 +11,7 @@ from app.db.database import SessionLocal
 from app.models.domain import AuditLog, CurationAction, IngestionJob, Run
 from app.services.correction_service import CorrectionService
 from app.workers.ingestion import IngestionWorker
-from tests.test_curation_reprocess import (
+from tests.curation_fixtures import (
     SOURCE_CSV,
     _ctx,
     _enqueue_reprocess,

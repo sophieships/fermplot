@@ -11,8 +11,8 @@ from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Run, Sample
 from app.services.balance.run_facts import sample_withdrawals
 from app.services.ingestion_pipeline import AssayRowResolutionError
+from tests.curation_fixtures import _replace_stored_source
 from tests.factories.users import commit_user, session_authorization
-from tests.test_curation_reprocess import _replace_stored_source
 from tests.unit_resolution_support import (
     create_run,
     ingest,

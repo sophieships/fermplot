@@ -3,22 +3,50 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 
+from ._digests import load_digests
 from .workspace_bundle_models import (
     ArtifactBundleRecord,
     BoardBundleRecord,
     ExperimentEffectsCapturesRecord,
     ReportBundleRecord,
+    ReportPublicationItemRecord,
     WorkspaceBundleManifestBase,
 )
 
 _T = TypeVar("_T", bound=BaseModel)
 _CaptureScope = tuple[UUID, UUID]
 _NARRATIVE_KIND = "markdown:v1"
+_PUBLICATION_VERSION = ("publication:v1", 1)
+
+
+class _PublishedItem(BaseModel):
+    item_key: str
+    materialization_id: UUID
+    payload_hash: str
+    payload: dict[str, Any]
+
+
+class _PublicationItems(BaseModel):
+    """The evidence a ``publication:v1`` report manifest carries."""
+
+    items: list[_PublishedItem]
+
+
+def _verify_payload(
+    label: str, payload: dict[str, Any], payload_hash: str, errors: list[str]
+) -> None:
+    try:
+        actual = load_digests().payload_digest(payload)
+    except ValueError as exc:
+        errors.append(f"{label} payload has no canonical digest ({exc})")
+        return
+    if actual != payload_hash:
+        errors.append(f"{label} payload digest {actual} does not match payload_hash {payload_hash}")
 
 
 def _validate_model_member(
@@ -138,6 +166,9 @@ def _verify_artifacts(
                 errors.append(f"{name}: materialization {mat.id} input_manifest_id mismatch")
             if len(mat.input_manifest.dependencies) != mat.input_manifest.edge_count:
                 errors.append(f"{name}: materialization {mat.id} edge_count mismatch")
+            _verify_payload(
+                f"{name}: materialization {mat.id}", mat.payload, mat.payload_hash, errors
+            )
             manifest_ids.add(str(mat.input_manifest_id))
             for dep in mat.input_manifest.dependencies:
                 if dep.capture_id is None:
@@ -256,6 +287,34 @@ def _verify_boards(
     return board_ids
 
 
+def _verify_published_payloads(name: str, record: ReportBundleRecord, errors: list[str]) -> None:
+    manifest = record.manifest
+    if (manifest.get("manifest_kind"), manifest.get("schema_version")) != _PUBLICATION_VERSION:
+        return
+    try:
+        published = _PublicationItems.model_validate(manifest)
+    except ValidationError as exc:
+        errors.append(f"{name}: report manifest items are invalid ({exc.error_count()})")
+        return
+    pins: dict[str, ReportPublicationItemRecord] = {}
+    for pin in record.items:
+        if pin.item_key in pins:
+            errors.append(f"{name}: item {pin.item_key} is pinned more than once")
+        else:
+            pins[pin.item_key] = pin
+    for item in published.items:
+        label = f"{name}: report manifest item {item.item_key}"
+        matched = pins.pop(item.item_key, None)
+        if matched is None:
+            errors.append(f"{label} has no pinned item")
+            continue
+        for field in ("materialization_id", "payload_hash"):
+            if getattr(item, field) != getattr(matched, field):
+                errors.append(f"{label} {field} does not match its pinned item")
+        _verify_payload(label, item.payload, matched.payload_hash, errors)
+    errors.extend(f"{name}: item {key} is missing from the report manifest" for key in pins)
+
+
 def _verify_reports(
     manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
@@ -296,6 +355,7 @@ def _verify_reports(
                 item.payload_hash,
             ):
                 errors.append(f"{name}: item {item.item_key} references mismatched materialization")
+        _verify_published_payloads(name, record, errors)
         narratives = {
             item.item_key
             for item in record.items

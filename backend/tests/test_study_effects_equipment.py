@@ -19,8 +19,8 @@ from app.services.effects.fit.predictions import EffectsPredictor, limit_verdict
 from app.services.effects.fit.result import Scale, StudyEffects
 from app.services.effects.fit.selection import StudyEffectsDesign
 from scripts.effects_reference.designs import box_behnken, monomial_columns
+from tests.effects_reference_fixtures import _fit, _fixture
 from tests.test_effects_reference_optima import _plant
-from tests.test_study_effects_reference import _fit, _fixture
 
 pytestmark = pytest.mark.reference
 

@@ -32,9 +32,9 @@ from app.services.effects.retained.inputs import EffectsInputs, fit_effects
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.designs import box_behnken
+from tests.effects_reference_fixtures import _fixture
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
-from tests.test_study_effects_reference import _fixture
 from tests.test_study_effects_screening import lenth_example_iv as lenth_example_iv
 
 

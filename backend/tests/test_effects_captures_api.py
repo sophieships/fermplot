@@ -22,10 +22,10 @@ from app.services.effects.retained import inputs as study_effects_inputs
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.analysis_plan_fixtures import set_retained_peak
 from tests.analysis_plan_fixtures import study as study
+from tests.analysis_plan_support import _new_experiment
 from tests.migration_fixtures import _refused
 from tests.response_fixtures import _etag, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import _new_experiment
 
 pytestmark = pytest.mark.integration
 
