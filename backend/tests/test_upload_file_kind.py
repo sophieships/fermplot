@@ -103,3 +103,10 @@ def test_reader_selected_from_report_bytes(api_client, principal_factory, filena
 def test_unknown_report_version_only_suggests_reader(api_client, principal_factory):
     response = _infer(api_client, principal_factory, b"Vi-CELL XR 3.0\n")
     assert response.json() == {"file_kind": None, "suggestion": "vi_cell_xr"}
+
+
+def test_large_cedex_report_ignores_incomplete_last_record(api_client, principal_factory):
+    report = Path(__file__).parent / "fixtures" / "analysers" / "roche_cedex_bioht_example04.txt"
+    header, row, *_ = report.read_bytes().splitlines(keepends=True)
+    response = _infer(api_client, principal_factory, header + row * 700)
+    assert response.json() == {"file_kind": None, "reader": "cedex_bio_ht"}

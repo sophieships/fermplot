@@ -40,7 +40,11 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: File | { stagedId: string; name: string }, timezone: string) {
+export function useLayoutReview(
+  file: File | { stagedId: string; name: string },
+  timezone: string,
+  existingId?: string
+) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const signature = commandSignature(
@@ -67,7 +71,8 @@ export function useLayoutReview(file: File | { stagedId: string; name: string },
       }
     },
   });
-  const stagedId = 'stagedId' in file ? file.stagedId : (stage.receipt?.result.id ?? null);
+  const stagedId =
+    'stagedId' in file ? file.stagedId : (existingId ?? stage.receipt?.result.id ?? null);
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
   const [route, setRoute] = useState<MatchRoute>('stagedId' in file ? 'new' : 'matches');
@@ -87,9 +92,7 @@ export function useLayoutReview(file: File | { stagedId: string; name: string },
   const unknownContainer =
     container !== null && container.kind !== 'workbook' && container.kind !== 'delimited';
   const draft = !unknownContainer && proposal ? draftLayout(proposal, answers) : null;
-  const [clock, setClock] = useState<{ key: string; choice: LayoutFields; runId: string } | null>(
-    null
-  );
+  const [clock, setClock] = useState<{ key: string; choice: LayoutFields } | null>(null);
   const clockKey = JSON.stringify([stagedId, choiceKey, timezone, answers]);
   const decision = clock?.key === clockKey ? clock : null;
   const profile =
@@ -155,8 +158,7 @@ export function useLayoutReview(file: File | { stagedId: string; name: string },
     rules,
     preview: rules.preview,
     decision,
-    reviewClock: (choice: LayoutFields, runId: string) =>
-      setClock({ key: clockKey, choice, runId }),
+    reviewClock: (choice: LayoutFields) => setClock({ key: clockKey, choice }),
     resetClock: () => setClock(null),
     splitting,
     split: (profile: LayoutFields | null) =>

@@ -12,15 +12,6 @@ type KeyRefusal =
 
 const RUN_CHOICES = 200;
 
-export function useUploadRuns() {
-  const { scopeKey } = useCurrentUser();
-  return useQuery({
-    queryKey: ['upload-runs', scopeKey],
-    queryFn: ({ signal }) => runsAPI.list({ limit: RUN_CHOICES }, { signal }),
-    retry: false,
-  });
-}
-
 function keyRefusal(failure: unknown): string | null {
   if (!isAPIError(failure) || failure.status !== 422) return null;
   const detail = (failure.body as { detail?: KeyRefusal } | null)?.detail;
@@ -32,10 +23,10 @@ function keyRefusal(failure: unknown): string | null {
 }
 
 /** Stages an analyser file once and reads the keys an upload with `reader` must map. */
-export function useAssayReader(file: File, reader: AssayReaderName) {
+export function useAssayReader(file: File, reader: AssayReaderName, existingId?: string) {
   const { scopeKey } = useCurrentUser();
-  const stage = useStagedFile(file);
-  const { stagedId } = stage;
+  const stage = useStagedFile(file, !existingId);
+  const stagedId = existingId ?? stage.stagedId;
 
   const keys = useQuery({
     queryKey: ['source-file-assay-reader-keys', scopeKey, stagedId, reader],
@@ -47,7 +38,12 @@ export function useAssayReader(file: File, reader: AssayReaderName) {
     retry: false,
   });
 
-  const runs = useUploadRuns();
+  const runs = useQuery({
+    queryKey: ['upload-assay-runs', scopeKey],
+    enabled: !existingId,
+    queryFn: ({ signal }) => runsAPI.list({ limit: RUN_CHOICES }, { signal }),
+    retry: false,
+  });
 
   const refusal = keyRefusal(keys.error);
   return {

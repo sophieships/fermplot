@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { LayoutQuestion } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
@@ -37,10 +38,20 @@ const NAME_CHARS = 255;
 
 type Review = ReturnType<typeof useLayoutReview>;
 
+function missingTime(question: LayoutQuestion) {
+  return (
+    question.kind === 'time_column' &&
+    question.options.length === 1 &&
+    question.options[0].id === 'none'
+  );
+}
+
 function approveReason(review: Review, draft: LayoutDraft, name: string): string | null {
   if (review.choosing !== null) return 'Reading the chosen table…';
   if (draft.unknownQuestion) return 'Unknown layout question';
   if (!review.tableConfirmed) return 'Choose the table to read.';
+  if (review.proposal?.questions.some(missingTime))
+    return 'No time column recognized. Check the header row or upload a copy with elapsed hours in a column named Time (h).';
   if (draft.unreadable !== null)
     return `Cannot use “${draft.unreadable}”. Choose another option or edit the file.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
@@ -53,20 +64,28 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
  */
 export function LayoutReview({
   file,
+  existingId,
+  dropRuns,
+  onSplit,
   timezone,
   busy,
   blockedReason,
   onUpload,
   onLeaveOut,
+  lastReading,
 }: {
   file: File | { stagedId: string; name: string };
+  existingId?: string;
+  dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
+  onSplit?: (id: string) => void;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
-  onUpload: (stagedId: string, revisionId: string, fileKind: FileKind, runId?: string) => void;
+  onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
   onLeaveOut: () => void;
+  lastReading?: string | null;
 }) {
-  const review = useLayoutReview(file, timezone);
+  const review = useLayoutReview(file, timezone, existingId);
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
@@ -100,6 +119,8 @@ export function LayoutReview({
           timezone={timezone || null}
           recovery={{
             recovering: review.splitting.recovering,
+            dropRuns,
+            onSplit,
             retainStage: review.retainStage,
             releaseStage: review.releaseStage,
           }}
@@ -191,6 +212,7 @@ export function LayoutReview({
       <LayoutReviewMatch
         matches={opened.offer}
         ambiguousDate={proposal?.questions.some((q) => q.kind === 'date_order') ?? false}
+        action={existingId ? 'Use layout' : 'Upload'}
         busy={working}
         blockedReason={blockedReason}
         stagedId={stagedId}
@@ -244,8 +266,7 @@ export function LayoutReview({
     );
     if (!revisionId) return;
     const kind = fileKindOf(shown.profile);
-    if (review.decision?.runId) onUpload(stagedId, revisionId, kind, review.decision.runId);
-    else onUpload(stagedId, revisionId, kind);
+    onUpload(stagedId, revisionId, kind);
   };
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
@@ -267,6 +288,7 @@ export function LayoutReview({
           (question) =>
             question.kind !== 'table' &&
             applies(question, proposal, review.answers) &&
+            !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
         )
         .map((question) => (
@@ -287,6 +309,7 @@ export function LayoutReview({
       {current?.preview.refusal?.code === 'clock_review_required' &&
       current.profile.target !== 'samples' ? (
         <ControllerClockQuestion
+          lastReading={lastReading}
           timezone={timezone}
           key={current.preview.preview_digest}
           sha256={current.preview.sha256}

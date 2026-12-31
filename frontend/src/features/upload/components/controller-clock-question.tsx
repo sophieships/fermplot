@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { SourceFileRefusal } from '@/lib/api/endpoints/source-files';
 import { formatTimestampIn } from '@/lib/format-timestamp';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
-import { useUploadRuns } from '../hooks/use-assay-reader';
 
 const date = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -22,18 +20,17 @@ export function ControllerClockQuestion({
   busy,
   onReview,
   onLeaveOut,
+  lastReading,
 }: {
   sha256: string;
   timezone: string;
   context: SourceFileRefusal['context'];
   busy: boolean;
-  onReview: (choice: LayoutFields, runId: string) => void;
+  onReview: (choice: LayoutFields) => void;
   onLeaveOut: () => void;
+  lastReading?: string | null;
 }) {
   const [start, setStart] = useState('');
-  const [runId, setRunId] = useState('');
-  const runs = useUploadRuns();
-  const last = runs.data?.runs.find((run) => run.id === runId)?.run_end_ts_utc;
   const { row, column, recorded_at, uploaded_at, previous, instrument_date } = context;
   if (
     typeof row !== 'number' ||
@@ -48,7 +45,7 @@ export function ControllerClockQuestion({
   const day = date.format(new Date(instrument_date));
   const zone = timezone || 'UTC';
   const choose = (value: string | null) =>
-    onReview({ sha256, row, column, recorded_at, uploaded_at, start_at: value }, runId);
+    onReview({ sha256, row, column, recorded_at, uploaded_at, start_at: value });
   return (
     <fieldset className="mx-auto max-w-lg space-y-3" disabled={busy}>
       <legend className="font-medium">
@@ -58,26 +55,9 @@ export function ControllerClockQuestion({
       </legend>
       {reset && (
         <p className="text-sm">
-          Previous reading at {formatTimestampIn(previous, 'UTC', { seconds: true })}
+          Previous reading at {formatTimestampIn(previous, zone, { seconds: true })}
         </p>
       )}
-      <div className="space-y-1">
-        <Label htmlFor="clock-run">Add to run</Label>
-        <select
-          id="clock-run"
-          className="w-full rounded-md border border-input bg-background p-2 text-sm"
-          value={runId}
-          onChange={(e) => setRunId(e.target.value)}
-        >
-          <option value="">New run</option>
-          {runs.data?.runs.map((run) => (
-            <option key={run.id} value={run.id}>
-              {run.name}
-            </option>
-          ))}
-        </select>
-        {runs.isError && <LoadError error={runs.error} onRetry={() => void runs.refetch()} />}
-      </div>
       <div className="space-y-1">
         <Label htmlFor="clock-start">Actual start ({zone})</Label>
         <Input
@@ -87,9 +67,9 @@ export function ControllerClockQuestion({
           value={start}
           onChange={(event) => setStart(event.target.value)}
         />
-        {last && (
+        {lastReading && (
           <p className="text-sm">
-            Last reading at {formatTimestampIn(last, zone, { seconds: true })}
+            Last reading at {formatTimestampIn(lastReading, zone, { seconds: true })}
           </p>
         )}
       </div>

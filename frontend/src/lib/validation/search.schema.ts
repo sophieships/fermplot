@@ -102,6 +102,7 @@ export const ExperimentSearchSchema = z.object({
 export const UploadSearchSchema = z.object({
   review: SearchValueSchema,
   zone: SearchValueSchema,
+  run_id: SearchValueSchema,
   experiment_id: SearchValueSchema,
   unit_id: SearchValueSchema,
 });

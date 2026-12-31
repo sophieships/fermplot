@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { expect, it, vi } from 'vitest';
+import { captureDownloads } from '@/__tests__/downloads';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import type { EffectsScreeningFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
@@ -33,6 +34,16 @@ const panel = (response: string) =>
   within(screen.getByRole('region', { name: `Effects of ${response}` }));
 const chart = async (heading: string, response = 'Titer') =>
   within(await panel(response).findByRole('region', { name: heading })).getByRole('img');
+
+async function plotCsv(container: HTMLElement) {
+  const downloads = captureDownloads();
+  await userEvent.click(within(container).getByRole('button', { name: 'Export figure' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Export SVG' }));
+  await waitFor(() => expect(downloads).toHaveLength(1));
+  const svg = await (downloads[0].source as Blob).text();
+  const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  return (JSON.parse(xml.querySelector('metadata')!.textContent!) as { csv: string }).csv;
+}
 
 function plottedResponses() {
   const effects = structuredClone(effectsPayload);
@@ -90,6 +101,9 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
   ).toBeVisible();
   const svg = await chart('Half-normal plot');
   expect(svg.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
+  const csv = await plotCsv(panel('Titer').getByRole('region', { name: 'Half-normal plot' }));
+  expect(csv).toContain('Margin of error');
+  expect(csv).toContain('Simultaneous margin of error');
   const margin = svg.querySelector('path[stroke="green"]');
   const simultaneous = svg.querySelector('path[stroke="magenta"]');
   expect(margin).toBeInTheDocument();
@@ -123,6 +137,10 @@ it('draws every fitted unit on each factor axis, offsets ties, and marks the cen
     expect(dots[0].getAttribute('transform')).not.toBe(dots[1].getAttribute('transform'));
     expect(svg.querySelectorAll('path[fill="green"]')).toHaveLength(1);
   }
+  const csv = await plotCsv(
+    panel('Titer').getByRole('region', { name: 'Raw responses by Temperature' })
+  );
+  expect(csv).toContain('Flask 4 · Center point');
   expect(await chart('Raw responses by Temperature')).toHaveTextContent('Temperature (°C)');
   expect(await chart('Raw responses by IPTG')).toHaveTextContent('0.1 0.5');
   await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
@@ -178,6 +196,7 @@ it('draws a line per second-factor level with intervals and a hollow predicted p
   expect(within(interaction).getByText('IPTG 0.1')).toBeVisible();
   expect(within(interaction).getByText('IPTG 0.5')).toBeVisible();
   expect(within(interaction).getByText('Predicted, not run')).toBeVisible();
+  expect(await plotCsv(interaction)).toContain('"Predicted, not run"');
   const svg = within(interaction).getByRole('img');
   expect(svg.querySelectorAll('path[stroke-width="2"][fill="none"]')).toHaveLength(2);
   expect(svg.querySelectorAll('path[stroke-opacity="0.7"]')).toHaveLength(4);

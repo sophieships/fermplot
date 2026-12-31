@@ -17,74 +17,38 @@ from app.models.domain import (
     Run,
     SourceFileBatchFile,
 )
-from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.migration_fixtures import _refused, postgres_error
 from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
+from tests.source_file_batch_fixtures import (
+    OTHER_LAYOUT,
+    _drain,
+    _ingest,
+    _plan,
+    _readings,
+    _revision,
+    _staged,
+)
+from tests.source_file_batch_fixtures import batching as batching
 from tests.source_file_split_fixtures import _drain_approved_tables
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     _approved_revision,
     _plain_upload,
-    _stage,
-    _upload_capacity,
     ingested_channel_source,
     other_workspace,
 )
 
 pytestmark = pytest.mark.integration
 
-OTHER_LAYOUT = b"Time (h),pH\n0,7.0\n1,7.1\n"
 WORDY = ["Time (h)", "Vessel", "Operator", "Batch", "Media", "Note", "OD 600"]
-
-
-@pytest.fixture
-def batching(planning, monkeypatch, tmp_path):
-    client, engine, _ = planning
-    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    _upload_capacity(engine, tmp_path)
-    return client, engine
-
-
-def _readings(first: float, *, bad: bool = False) -> bytes:
-    second = "x" if bad else f"{first * 2:.2f}"
-    return f"Time (h),OD 600\n0,{first:.2f}\n1,{second}\n".encode()
-
-
-def _staged(client, content: bytes, filename: str) -> str:
-    response = _stage(client, {}, content=content, filename=filename)
-    assert response.status_code == 201, response.text
-    return response.json()["result"]["id"]
-
-
-def _revision(client) -> str:
-    example = _staged(client, _readings(0.05), "example.csv")
-    return _approved_revision(client, {}, example)[1]
 
 
 def _listed(client, revision_id: str) -> dict[str, dict]:
     response = client.get("/api/source-files", params={"source_profile_revision_id": revision_id})
     assert response.status_code == 200, response.text
     return {row["original_name"]: row for row in response.json()["items"]}
-
-
-def _plan(client, revision_id: str, rows: list[dict], *, key=None, etags=None):
-    return client.post(
-        "/api/source-file-batches",
-        headers=keyed({}, key),
-        json={
-            "source_profile_revision_id": revision_id,
-            "rows": rows,
-            "experiment_etags": etags or {},
-        },
-    )
-
-
-def _ingest(client, batch_id: str) -> dict:
-    response = client.post(f"/api/source-file-batches/{batch_id}/ingest")
-    assert response.status_code == 200, response.text
-    return response.json()
 
 
 def _run(engine, name: str) -> str:
@@ -95,12 +59,6 @@ def _run(engine, name: str) -> str:
         db.add(run)
         db.commit()
         return str(run.id)
-
-
-def _drain(engine, jobs: int) -> None:
-    for _ in range(jobs):
-        with Session(engine) as db:
-            assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
 
 def _upload_receipts(engine) -> int:

@@ -24,12 +24,13 @@ export function serveInspection(api: ApiFetchStub, inspection: SourceFileInspect
 }
 
 /** Opens the review of the file the API answers an inspection for. */
-export function openReview(filename = 'export.csv') {
+export function openReview(filename = 'export.csv', lastReading?: string) {
   const file = new File(['Timestamp;pH'], filename);
   const review = (blockedReason: string | null) => (
     <LayoutReview
       file={file}
       timezone="UTC"
+      lastReading={lastReading}
       busy={false}
       blockedReason={blockedReason}
       onUpload={onUpload}
