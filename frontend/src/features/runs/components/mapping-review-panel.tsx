@@ -228,6 +228,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     unitId?: string;
   } | null>(null);
   const [reprocessReason, setReprocessReason] = useState<ChangeReason | null>(null);
+  const [applyLayout, setApplyLayout] = useState(false);
   const [reprocessNote, setReprocessNote] = useState('');
   const [reprocessReasonError, setReprocessReasonError] = useState<string | null>(null);
   const command = useMappingCommand();
@@ -282,6 +283,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   }
 
   function openReprocessDialog(mapping: MetricMapping, unitId?: string) {
+    setApplyLayout(false);
     setReprocessTarget({ mapping, unitId });
     setReprocessReason(null);
     setReprocessNote('');
@@ -329,7 +331,10 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     setMessage(null);
     const owe = (failure: string) =>
       setOwedReprocess((current) => new Map(current).set(mapping.id, failure));
-    const job = await ingestion.reprocess(mapping, changeReason, owe);
+    const body = applyLayout
+      ? { ...changeReason, apply_mapping_to_layout: mapping.id }
+      : changeReason;
+    const job = await ingestion.reprocess(mapping, body, owe);
     setPendingId(null);
     if (job === null) return;
     const outcome = reprocessOutcome(job.status);
@@ -483,6 +488,15 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
               Select a change reason before reprocessing this data source.
             </DialogDescription>
           </DialogHeader>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={applyLayout}
+              onChange={(event) => setApplyLayout(event.target.checked)}
+            />
+            Apply to unassigned columns with this name in all current and future files of this
+            layout
+          </label>
           <ChangeReasonField
             idPrefix="mapping-reprocess-reason"
             required

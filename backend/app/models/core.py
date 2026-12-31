@@ -1534,6 +1534,7 @@ class MetricMapping(Base):
 
     __tablename__ = "metric_mappings"
     __table_args__ = (
+        Index("idx_metric_mappings_column_layout", "column_layout"),
         UniqueConstraint("data_source_id", "column_name", name="uq_metric_mapping_ds_col"),
         UniqueConstraint("id", "data_source_id", name="uq_metric_mappings_id_source"),
         CheckConstraint(
@@ -1570,6 +1571,10 @@ class MetricMapping(Base):
         nullable=False,
     )
     column_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    column_layout: Mapped[str | None] = mapped_column(String(64))
+    reuse_layout: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     measurement_type_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id"),
@@ -1694,33 +1699,6 @@ class Sample(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
-    )
-
-
-class SampleImport(Base):
-    """Source generation association for a stable run-scoped physical sample.
-
-    Attributes:
-        sample_id: Stable physical sample identity.
-        ingestion_job_id: Import generation that reported this sample.
-        data_source_id: Source associated with the import generation.
-    """
-
-    __tablename__ = "sample_imports"
-    reported: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
-    __table_args__ = (
-        Index("idx_sample_imports_ingestion_job_id", "ingestion_job_id"),
-        Index("idx_sample_imports_data_source_id", "data_source_id"),
-    )
-
-    sample_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), primary_key=True
-    )
-    ingestion_job_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("ingestion_jobs.id", ondelete="CASCADE"), primary_key=True
-    )
-    data_source_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="CASCADE"), nullable=False
     )
 
 

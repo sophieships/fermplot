@@ -384,8 +384,8 @@ def test_a_failed_generation_leaves_the_run_time_frame_untouched(
         auth,
         client,
         run_id=run_id,
-        filename="unmapped-early.csv",
-        content="Timestamp,Qqzz Widget Index\n2025-01-01T08:00:00Z,0.10\n",
+        filename="empty-early.csv",
+        content="Timestamp,OD 600\n2025-01-01T08:00:00Z,n/a\n",
     )
     with SessionLocal() as db:
         failed = IngestionWorker(db, heartbeat_session_factory=None).run_once()

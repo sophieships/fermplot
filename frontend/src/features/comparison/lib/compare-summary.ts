@@ -165,3 +165,78 @@ export function comparisonSeriesCounts(
     if (missing.descriptor) add(missing.run_id, missing.variable_name, missing.descriptor);
   return new Map([...identities].map(([key, values]) => [key, values.size]));
 }
+
+export interface SummaryCell extends SummaryValue {
+  note: string | null;
+  atTime?: AtTimeResult;
+  source?: string;
+  time?: string;
+  mixedSource?: boolean;
+  detail?: string;
+}
+
+export type ComparisonTimeResult = NonNullable<RunComparisonResponse['at_time_results']>[number];
+export type AtTimeResult = Extract<ComparisonTimeResult, { run_id: string }>;
+
+interface RankedRow {
+  run: { id: string; name: string };
+  cells: Record<string, SummaryCell>;
+}
+
+export function rankRuns(rows: RankedRow[], sort?: { id: string; desc: boolean }) {
+  const ranks = new Map<string, string>();
+  if (!sort || !rows[0]?.cells[sort.id]) return ranks;
+  const groups = new Map<number, string[]>();
+  const units = new Set<string | null>();
+  for (const { run, cells } of rows) {
+    const cell = cells[sort.id];
+    if (cell.value === null) ranks.set(run.id, `Unranked · ${cell.note ?? 'Unavailable'}`);
+    else {
+      units.add(formatUnitSymbol(cell.unit));
+      groups.set(cell.value, [...(groups.get(cell.value) ?? []), run.id]);
+    }
+  }
+  if (units.size > 1) return new Map(rows.map((r) => [r.run.id, 'Unranked · mixed units']));
+  let position = 1;
+  for (const [, ids] of [...groups].sort(([x], [y]) => (sort.desc ? y - x : x - y))) {
+    for (const id of ids)
+      ranks.set(id, `Rank ${position}${ids.length > 1 ? ' · ' + ids.length + ' tied' : ''}`);
+    position += ids.length;
+  }
+  return ranks;
+}
+
+export type MeetingSheet = {
+  run_ids: string[];
+  headers: string[];
+  rows: (string | number | null)[][];
+};
+
+export function meetingSheet(
+  rows: RankedRow[],
+  columns: { key: string; header: string }[],
+  ranking: Map<string, string>
+): MeetingSheet {
+  return {
+    run_ids: rows.map((row) => row.run.id),
+    headers: [
+      'Run',
+      ...(ranking.size ? ['Rank'] : []),
+      ...columns.flatMap((c) => [c.header, 'Unit', 'Source', 'Time']),
+    ],
+    rows: rows.map((row) => [
+      row.run.name,
+      ...(ranking.size ? [ranking.get(row.run.id) ?? null] : []),
+      ...columns.flatMap(({ key }) => {
+        const c = row.cells[key];
+        return [
+          c.value ?? c.note ?? 'Unavailable',
+          c.unit ?? null,
+          (c.mixedSource ? 'Mixed sources · ' : '') +
+            [c.source, c.detail].filter(Boolean).join(' · '),
+          c.time ?? null,
+        ];
+      }),
+    ]),
+  };
+}

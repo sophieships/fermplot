@@ -91,6 +91,8 @@ def numeric_series(
     numeric: dict[UUID, list[_SuggestionSeries]] = {}
     for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
         identity = channel.identity
+        if identity.measurement_type_id is None:
+            continue
         series = _SuggestionSeries(
             identity.acquisition,
             identity.unit_id,

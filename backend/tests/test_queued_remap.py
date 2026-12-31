@@ -529,6 +529,11 @@ def test_a_failed_remap_keeps_the_samples_its_first_origin_disagrees_with(
     assert uploaded.status_code == 202, uploaded.text
     _run_worker()
     source_id = uploaded.json()["data_source_id"]
+    # Older imports left the origin unset until the first column was mapped.
+    with SessionLocal() as db:
+        run = db.get_one(Run, run_id)
+        run.origin_ts_utc = run.origin_kind = None
+        db.commit()
     created = client.post(
         f"/api/runs/{run_id}/samples",
         headers=keyed(headers),

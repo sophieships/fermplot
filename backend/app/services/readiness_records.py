@@ -60,7 +60,9 @@ class PointRecord(ReadinessRecord):
     @property
     def metric_id(self) -> UUID:
         """Return the metric the channel is stored under."""
-        return self.lineage.stored.channel.measurement_type_id
+        metric_id = self.lineage.stored.channel.measurement_type_id
+        assert metric_id is not None
+        return metric_id
 
     @property
     def unit_id(self) -> UUID | None:

@@ -213,6 +213,8 @@ def _generation_columns(
             MeasurementChannel.column_name.in_(points | remaps),
         )
     ):
+        if measurement_type_id is None:
+            continue
         held = columns.get(column_name)
         rows = frozenset(row_index or ()) | (held.rows if held else frozenset())
         columns[column_name] = _GenerationColumn(rows, measurement_type_id, unit)

@@ -62,7 +62,7 @@ SERIES_REDUCTION_ALGORITHM = "minmax"
 SERIES_REDUCTION_VERSION = 1
 
 SeriesAlignment = Literal["relative", "absolute"]
-_SeriesKey = tuple[str, UUID, UUID, int | None, UUID | None, str | None]
+_SeriesKey = tuple[str, UUID, UUID | None, int | None, UUID | None, str | None]
 
 
 @dataclass(frozen=True)

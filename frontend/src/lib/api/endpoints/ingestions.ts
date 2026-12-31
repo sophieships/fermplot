@@ -1,5 +1,5 @@
 import type { RequiredChangeReason } from '@/lib/change-reason';
-import { ChangeReasonPayloadSchema } from '@/lib/validation/common.schema';
+import { ChangeReasonPayloadSchema, UuidSchema } from '@/lib/validation/common.schema';
 import type { components, paths } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import { parseRequest } from '../parse-request';
@@ -77,9 +77,16 @@ export const ingestionsAPI = {
       params: { path: { job_id: jobId }, header: { 'Idempotency-Key': key } },
     }),
 
-  reprocess: (dataSourceId: string, body: RequiredChangeReason, key: string) =>
+  reprocess: (
+    dataSourceId: string,
+    body: RequiredChangeReason & { apply_mapping_to_layout?: string },
+    key: string
+  ) =>
     openapiRequest('post', '/api/ingestions/{data_source_id}/reprocess', {
-      body: parseRequest(ChangeReasonPayloadSchema, body),
+      body: parseRequest(
+        ChangeReasonPayloadSchema.safeExtend({ apply_mapping_to_layout: UuidSchema.optional() }),
+        body
+      ),
       params: { path: { data_source_id: dataSourceId }, header: { 'Idempotency-Key': key } },
     }),
 };

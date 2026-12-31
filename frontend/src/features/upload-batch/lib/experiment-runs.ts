@@ -76,12 +76,6 @@ export async function resolveReading(
   track: TrackDrop
 ): Promise<Reading> {
   if (read.duplicate || read.error) return read;
-  if (
-    read.inspection?.has_resolved_metric === false &&
-    read.kind === 'layout' &&
-    !read.inspection.matches.length
-  )
-    return read;
   const slot = csvSlot(scope, file, read);
   const saved = slot && readStored(slot);
   if ((saved === 'assay' || saved === 'timeseries') && acceptsCsv(read, saved))

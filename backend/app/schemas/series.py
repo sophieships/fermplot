@@ -42,6 +42,13 @@ class SeriesSummary(Closed):
     max: FiniteFloat
     mean: FiniteFloat
     last_tie_count: int = Field(ge=1)
+    hours_basis: Literal["first_sample", "anchor"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    first_hours: FiniteFloat | None = Field(default=None, exclude_if=lambda v: v is None)
+    last_hours: FiniteFloat | None = Field(default=None, exclude_if=lambda v: v is None)
+    min_hours: FiniteFloat | None = Field(default=None, exclude_if=lambda v: v is None)
+    max_hours: FiniteFloat | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class EventAnchorResolution(Closed):
@@ -213,7 +220,7 @@ class SeriesDescriptor(Closed):
     """Snapshot identity for one acquisition, metric meaning, unit and coordinate view."""
 
     acquisition: AcquisitionRead
-    metric_id: UUID
+    metric_id: UUID | None
     metric_version: int | None
     reported_segment_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     unit_id: UUID | None

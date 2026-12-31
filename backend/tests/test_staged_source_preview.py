@@ -65,7 +65,7 @@ EMPTY = {
         "unmatched.csv",
         b"Time (h),Qzx widget,Vrk gauge\n0,1,2\n1,2,3\n",
         parse_profile(json.dumps(document(UNMATCHED, [HOURS, value(), value()]))),
-        "no_columns_matched_metric_catalog",
+        None,
     ),
     "no reading": (
         "blank.csv",
@@ -248,9 +248,7 @@ def test_a_missing_time_cannot_silently_lower_a_maximum(previewing, client):
 
 
 @pytest.mark.parametrize("case", sorted(EMPTY))
-def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_preview_alike(
-    previewing, client, case
-):
+def test_preview_and_ingestion_agree_when_no_column_matches(previewing, client, case):
     filename, content, profile, code = EMPTY[case]
     staged_id = _staged(client, previewing, filename, content)
 
@@ -258,20 +256,21 @@ def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_previ
     run_id = create_run(f"empty {case}")
     job_id = _promoted(client, previewing, staged_id, profile, "UTC", run_id)
     _ingest()
-
+    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
+    if not code:
+        assert preview["refusal"] is None
+        assert [item["withheld"] for item in preview["series"]] == ["mapping_unconfirmed"] * 2
+        assert job["status"] == "completed"
+        return
     with Session(engine) as db:
         error_detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
         assert error_detail is not None
         detail = dict(error_detail)
-    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
-    assert (detail.pop("step"), detail.pop("code")) == (
-        "parse" if code == "no_rows_parsed" else "normalize",
-        code,
-    )
+    assert (detail.pop("step"), detail.pop("code")) == ("parse", code)
     del detail["message"], detail["worker_failure"]
     unbound = [series["binding"]["metric"] for series in preview["series"]]
     assert (job["error_code"], unbound) == (code, [None] * len(unbound))
-    assert bool(unbound) == (code == "no_columns_matched_metric_catalog")
+    assert not unbound
     assert preview["refusal"] == {
         "code": code,
         "message": job["safe_error_message"],

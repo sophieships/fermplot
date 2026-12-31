@@ -27,11 +27,11 @@ from app.services.acquisitions import (
 from app.services.channel_fetch import (
     StoredChannel,
     fetch_stored_channels,
-    reported_values,
 )
 from app.services.channel_points import ChannelPoints, ChannelSource
 from app.services.channel_windows import in_phase, phase_windows, within
 from app.services.import_windows import ImportWindows
+from app.services.reported_values import reported_values
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import REPORTABLE_REASONS
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
@@ -44,7 +44,7 @@ class ChannelSeriesIdentity:
     run_id: str
     variable_name: str
     acquisition: AcquisitionRead
-    measurement_type_id: UUID
+    measurement_type_id: UUID | None
     measurement_type_version: int | None
     unit_id: UUID | None
     unit: str | None
@@ -249,6 +249,7 @@ def read_channel_series(
         start_hours=start_hours,
         end_hours=end_hours,
         include_source_value=include_reported,
+        include_unmapped=include_reported,
     )
     unit_fingerprints = unit_evidence_fingerprints(db)
     windows = None if phase_type is None else phase_windows(db, run_ids, phase_type)
@@ -342,7 +343,7 @@ def read_channel_series(
                 stored.metric_code_rank,
                 channel.acquisition_id,
                 reason,
-                channel.measurement_type_id,
+                channel.measurement_type_id or channel.acquisition_source_segment_id,
                 nulls_last(channel.unit_id),
                 nulls_last(stored.unit),
             )

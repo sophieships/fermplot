@@ -6,6 +6,7 @@ import { type RunSummary, runsAPI } from '@/lib/api/endpoints/runs';
 import { FRESHNESS_REASON_LABELS, jobFailureText } from '@/lib/results-display';
 import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { CompareScale, type CompareScaleProps } from './compare-scale';
 
 function DeclaredValues({ run, catalog }: { run: RunSummary; catalog: string }) {
   const { scopeKey } = useCurrentUser();
@@ -48,17 +49,20 @@ function DeclaredValues({ run, catalog }: { run: RunSummary; catalog: string }) 
   );
 }
 
-export function CompareQuantities({ runs, catalog }: { runs: RunSummary[]; catalog: string }) {
+export function CompareQuantities({ runs, catalog, reload }: CompareScaleProps) {
   return (
-    <Collapsible className="mt-3">
-      <CollapsibleTrigger className="min-h-9 text-sm font-medium underline underline-offset-4">
-        Declared run quantities
-      </CollapsibleTrigger>
-      <CollapsibleContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {runs.map((run) => (
-          <DeclaredValues key={run.id} run={run} catalog={catalog} />
-        ))}
-      </CollapsibleContent>
-    </Collapsible>
+    <>
+      <Collapsible className="mt-3">
+        <CollapsibleTrigger className="min-h-9 text-sm font-medium underline underline-offset-4">
+          Declared run quantities
+        </CollapsibleTrigger>
+        <CollapsibleContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {runs.map((run) => (
+            <DeclaredValues key={run.id} run={run} catalog={catalog} />
+          ))}
+        </CollapsibleContent>
+      </Collapsible>
+      <CompareScale runs={runs} catalog={catalog} reload={reload} />
+    </>
   );
 }

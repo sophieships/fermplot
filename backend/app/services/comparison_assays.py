@@ -165,6 +165,12 @@ class _AssayGroup:
         usable = np.array([point.quality in DEFAULT_QUALITY_FILTER for point in points])
         native_hours = np.array([point.run_hours for point in points], dtype=np.float64)
         summary = self._endpoint(_assay_summary(x, values, native_hours, usable))
+        if summary and (np.isnan(native_hours) & np.isfinite(values)).any():
+            frame = self.descriptor.view.frame
+            if frame in {"absolute", "anchor_relative"}:
+                summary = summary.model_copy(
+                    update={"hours_basis": "first_sample" if frame == "absolute" else "anchor"}
+                )
         reduction = decimate_series(x, values, budget)
         return PreparedAssaySeries(
             self.descriptor,
