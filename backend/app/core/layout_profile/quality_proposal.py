@@ -11,10 +11,10 @@ from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.source_quality import status
 
-_LABEL = re.compile(r"(?<![a-z])(?:quality(?:[ _-]?code)?|qualit[äé]t?|qc)(?![a-z])", re.I)
+QUALITY_NAME = re.compile(r"(?<![a-z])(?:quality(?:[ _-]?code)?|qualit[äé]t?|qc)(?![a-z])", re.I)
 _UNIT = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 _FAULT = re.compile(r"\b(?:disconnect(?:ed)?|failure|failed|bad input|sensor error)\b", re.I)
-_SENTINEL = re.compile(r"[+-]?9{3,}(?:[.,]0+)?$")
+SENTINEL = re.compile(r"[+-]?9{3,}(?:[.,]0+)?$")
 
 
 def _name(text: str) -> str:
@@ -24,12 +24,12 @@ def _name(text: str) -> str:
 def _pairs(sheet: Sheet) -> dict[int, int]:
     pairs = {}
     for q, header in enumerate(sheet.header):
-        if not _LABEL.search(header):
+        if not QUALITY_NAME.search(header):
             continue
         labels = {t.strip() for _, t in sheet.cells(q) if t.strip()}
         if not labels or all(status(t, False) == "unknown" for t in labels):
             continue
-        name = _name(_LABEL.sub("", header))
+        name = _name(QUALITY_NAME.sub("", header))
         matches = (
             [p for p, h in enumerate(sheet.header) if p != q and _name(h) == name] if name else []
         )
@@ -79,7 +79,7 @@ class QualityReview:
             if p in self.pairs:
                 continue
             hits = Counter(
-                t.strip() for _, t in self.sheet.cells(p) if _SENTINEL.fullmatch(t.strip())
+                t.strip() for _, t in self.sheet.cells(p) if SENTINEL.fullmatch(t.strip())
             )
             for text, count in hits.items():
                 if count < 2 and not any(

@@ -64,6 +64,7 @@ from app.core.layout_profile.refusal import (
     echo,
     listed_rows,
 )
+from app.core.layout_profile.review_sample import needs_layout_review
 from app.core.layout_profile.samples import SAMPLE_CODE_CHARS, preview_samples, read_samples
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -158,6 +159,7 @@ __all__ = [
     "profile_digest",
     "propose",
     "propose_sheet",
+    "needs_layout_review",
     "propose_workbook",
     "read_file",
     "read_result",

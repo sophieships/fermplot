@@ -6,6 +6,7 @@ import csv
 import io
 
 from app.core.csv_processor import TIME_HOURS_HEADER, TIMESTAMP_HEADER
+from app.core.layout_profile import needs_layout_review
 from app.core.source_interpretation import SourceKind
 from app.services.assay_csv import header_has_assay_columns
 from app.services.csv_reader import CsvStructureError, normalize_headers
@@ -54,5 +55,7 @@ def infer_file_kind(text: str) -> SourceKind | None:
     )
     is_assay = first is not None and _is_assay_header(first)
     if is_timeseries == is_assay:
+        return None
+    if is_timeseries and header is not None and needs_layout_review(header, text):
         return None
     return "timeseries" if is_timeseries else "assay"

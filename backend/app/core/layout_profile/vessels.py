@@ -15,7 +15,7 @@ _VESSEL = re.compile(
 )
 
 
-def _label(name: str) -> str | None:
+def vessel_label(name: str) -> str | None:
     matches = _VESSEL.findall(name)
     return matches[0] if len({title_key(m) for m in matches}) == 1 else None
 
@@ -39,7 +39,7 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
     groups: dict[str, list[int]] = {}
     spellings: dict[str, str] = {}
     for position, role in values.items():
-        name = _label(names[position]) or _label(names[role["time_column"]])
+        name = vessel_label(names[position]) or vessel_label(names[role["time_column"]])
         if name is None:
             break
         label = spellings.setdefault(title_key(name), name)
