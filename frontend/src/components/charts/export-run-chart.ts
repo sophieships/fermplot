@@ -1,5 +1,6 @@
 import { GraphicComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
+import { LabelLayout } from 'echarts/features';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
 import { downloadFile } from '@/lib/download';
@@ -7,7 +8,7 @@ import { sanitizeCsvCell } from '@/lib/run-export';
 import { pngWithProvenance, type ScientificProvenance } from './chart-export-provenance';
 import { type ChartWindow, dataZoomWindow } from './chart-window';
 
-echarts.use([GraphicComponent, CanvasRenderer, SVGRenderer]);
+echarts.use([GraphicComponent, LabelLayout, CanvasRenderer, SVGRenderer]);
 
 interface FigurePanel {
   title: string;
@@ -182,6 +183,7 @@ function layout(panel: FigurePanel, width: number) {
     top += 20;
   }
   const legend = new Map<string, KeyStyle>();
+  const keys = new Map<string, string>();
   for (const entry of panel.legend ?? []) legend.set(entry.label, entry);
   if (!panel.legend?.length) {
     option.series.forEach((series, i) => {
@@ -199,6 +201,8 @@ function layout(panel: FigurePanel, width: number) {
         list(option.color)[i] ??
         light.series[i % light.series.length];
       const dash = series.lineStyle?.type;
+      if (series.type === 'line' && series.symbol !== 'none')
+        keys.set(series.name, `[${keys.size + 1}]`);
       legend.set(series.name, {
         color,
         hollow,
@@ -210,11 +214,36 @@ function layout(panel: FigurePanel, width: number) {
       });
     });
   }
+  if (keys.size < 2) keys.clear();
+  if (keys.size) {
+    option.series = option.series.map((series) => {
+      const key = series.name && keys.get(series.name);
+      if (series.type !== 'line' || !key) return series;
+      return {
+        ...series,
+        endLabel: {
+          show: true,
+          formatter: key,
+          color: light.foreground,
+          fontSize: 11,
+          distance: 4,
+          backgroundColor: 'white',
+        },
+        labelLayout: { moveOverlap: 'shiftY' },
+      };
+    });
+    option.yAxis = list(option.yAxis).map((axis, index) =>
+      axis.position === 'right' || (!axis.position && index === 1)
+        ? { ...axis, offset: Number(axis.offset ?? 0) + 28 }
+        : axis
+    );
+  }
   let left = 14;
   for (const [
-    name,
+    seriesName,
     { color, dash, symbol, rotation, hollow, opacity, width: thickness },
   ] of legend) {
+    const name = keys.has(seriesName) ? `${keys.get(seriesName)} ${seriesName}` : seriesName;
     const span = Math.min(width - 28, 44 + measure(name, caption));
     if (left !== 14 && left + span > width - 12) {
       left = 14;
@@ -292,6 +321,7 @@ function layout(panel: FigurePanel, width: number) {
   const footer = notes.length * 17;
   const grid = list(option.grid).map((g) => ({
     ...g,
+    ...(keys.size && { right: (Number(g.right) || 0) + 28 }),
     top: top + Math.max(32, Number(g.top) || 0),
     bottom: Math.max(48, Number(g.bottom) || 0) + footer,
   }));
@@ -347,8 +377,13 @@ function render(source: FigureSource, mm: number, dpi: number, vector: boolean, 
     });
     try {
       chart.setOption(panel.option);
-      if (vector) svg.push(`<g transform="translate(${x} ${y})">${chart.renderToSVGString()}</g>`);
-      else if (panels.length === 1)
+      if (vector) {
+        // ECharts' string renderer leaves quoted font families unescaped inside XML attributes.
+        const element = chart.getDom().querySelector('svg')!;
+        svg.push(
+          `<g transform="translate(${x} ${y})">${new XMLSerializer().serializeToString(element)}</g>`
+        );
+      } else if (panels.length === 1)
         png = chart.getDataURL({ type: 'png', pixelRatio: ratio, backgroundColor: 'white' });
       else
         canvas

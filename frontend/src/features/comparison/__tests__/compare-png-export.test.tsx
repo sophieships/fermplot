@@ -369,8 +369,8 @@ it('distinguishes duplicate run names and attributes only matching exclusions', 
   const labels = (chart.getOption().graphic as { style?: { text?: string } }[]).map(
     (g) => g.style?.text
   );
-  expect(labels).toContain('Vessel (1)');
-  expect(labels).toContain('Vessel (2)');
+  expect(labels).toContain('[1] Vessel (1)');
+  expect(labels).toContain('[2] Vessel (2)');
   expect(labels.filter((t) => t?.includes('excluded'))).toEqual([
     expect.stringMatching(/^Vessel \(1\) · Online .*1 excluded/),
   ]);

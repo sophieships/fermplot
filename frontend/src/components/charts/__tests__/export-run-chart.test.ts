@@ -43,7 +43,7 @@ echarts.use([
 const panel = {
   title: 'Glucose <feed>',
   option: buildMetricPanelOption({
-    theme: UNSTYLED_CHART_THEME,
+    theme: { ...UNSTYLED_CHART_THEME, mono: '"JetBrains Mono", monospace' },
     metricName: '=Glucose',
     unit: 'g/L',
     points: [
@@ -81,6 +81,9 @@ it('exports a vector grid with both titles, units, legend and underlying reading
   const xml = new DOMParser().parseFromString(content, 'image/svg+xml');
   expect(xml.documentElement.getAttribute('width')).toBe('180mm');
   expect(xml.querySelectorAll('path').length).toBeGreaterThan(2);
+  expect(Array.from(xml.querySelectorAll('text'), (e) => e.getAttribute('style'))).toContainEqual(
+    expect.stringContaining('"JetBrains Mono"')
+  );
   const labels = Array.from(xml.querySelectorAll('text'), (e) => e.textContent);
   expect(labels).toContain('=Glucose (suspect)');
   expect(labels).toEqual(expect.arrayContaining(['Glucose <feed>', 'g/L', '=Glucose']));
@@ -228,8 +231,11 @@ it('draws faint members and open circle and downward triangle keys and wraps mea
   const labels = Array.from(xml.querySelectorAll('text'), (e) => e.textContent);
   expect(labels.filter((t) => t?.includes('member')).length).toBeGreaterThan(1);
   expect(labels.filter((t) => t?.includes('培養液')).length).toBeGreaterThan(1);
-  expect(xml.querySelector('circle[stroke="blue"][fill="none"]')).not.toBeNull();
-  const triangle = xml.querySelector('polygon[stroke="green"][fill="none"]');
-  const coords = triangle?.getAttribute('points')?.split(' ').map(Number);
+  expect(xml.querySelector('path[stroke="blue"][fill="none"][d*="A"]')).not.toBeNull();
+  const triangle = xml.querySelector('path[stroke="green"][fill="none"]:not([transform])');
+  const coords = triangle
+    ?.getAttribute('d')
+    ?.match(/-?[\d.]+/g)
+    ?.map(Number);
   expect(coords?.[5]).toBeGreaterThan(coords?.[1] ?? 0);
 });
