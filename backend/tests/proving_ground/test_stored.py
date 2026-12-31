@@ -84,6 +84,10 @@ def test_converted_readings_must_keep_unit_value_elapsed_time_and_run(flask, cli
             unavailable = check()
             assert unavailable.status == "withheld"
             assert unavailable.withheld["unavailable"] == 1
+            expected = truth.readings["data.csv"]
+            gap = expected.pop(1)
+            assert check().status == "withheld"
+            expected.insert(1, gap)
             change.rollback()
         channel.unit_evidence = None
         db.flush()
@@ -252,3 +256,24 @@ kind="meter"
             stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["samples.xlsx"].status
             == "silently wrong import"
         )
+
+
+def test_unimported_extension_keeps_the_original_readings_active(flask, tmp_path):
+    from tests.proving_ground.packages_io import read_key
+
+    _, _, truth = flask
+    points = truth.readings["data.csv"]
+    truth.answers = [Answer(vessel="V01", metric="Glucose", unit="g/L", value=1.5, tolerance=0.001)]
+    first, second = tmp_path / "1", tmp_path / "2"
+    first.mkdir()
+    (tmp_path / "files").rename(first / "files")
+    (first / "truth.json").write_text(truth.model_dump_json())
+    (second / "files").mkdir(parents=True)
+    data = (first / "files/data.csv").read_text()
+    (second / "files/data.csv").write_text(data + "3,1200\n")
+    points.append(points[-1].model_copy(update={"row": 5, "time": 3.0, "value": 1200.0}))
+    (second / "truth.json").write_text(truth.model_dump_json())
+    with SessionLocal() as db:
+        checks = stored(db, INGEST_WORKSPACE_SLUG, second, read_key(second))
+        assert checks["1/data.csv"].status == "read"
+        assert checks["2/data.csv"].status == "not imported"

@@ -37,7 +37,7 @@ from app.services.unit_resolution import load_unit_resolver
 from scripts.synth_data.run_table import split_unit
 from tests.proving_ground.generate import START, Point, canonical
 from tests.proving_ground.imports import Check
-from tests.proving_ground.packages_io import file_path, package
+from tests.proving_ground.packages_io import file_path, package, read_key
 
 
 class Stored(Check):
@@ -225,7 +225,8 @@ def _compare(check, expected, actual, unresolved, times):
         else:
             missing.append(want)
     for points in by_cell.values():
-        unexpected.extend(points)
+        # A sensor gap retained as a null is already counted as unavailable.
+        unexpected.extend(p for p in points if p.value is not None)
     check.lost_samples = sorted(lost)
     check.missing, check.unexpected = len(missing), len(unexpected)
     check.first_missing, check.first_unexpected = (
@@ -313,6 +314,17 @@ def stored(db, slug, folder, truth, installation=None):
     for source, job, series, name, filename in db.execute(query):
         sources[source.checksum].append((source, job, series, name, filename))
         runs.add(source.run_id)
+    if not (folder / "lab.toml").exists():
+        # A replacement that stopped at preview leaves the earlier export active.
+        completed = {
+            file
+            for file in truth.readings
+            if any(
+                job.status == "completed"
+                for _, job, *_ in sources.get(sha256_hex(file_path(folder, file).read_bytes()), ())
+            )
+        }
+        truth = read_key(folder, completed=completed)
     fingerprints = unit_evidence_fingerprints(db)
     for row in fetch_stored_channels(db, workspace, run_ids=list(runs), include_source_value=False):
         channels[row.channel.ingestion_job_id].append(row)

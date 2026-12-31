@@ -39,6 +39,8 @@ class Screen(Model):
 class Attempt(Model):
     answers: list[Submission]
     questions: list[Text]
+    responses: list[Text | None] = Field(default_factory=list)
+    timed_out: bool = False
     friction: list[Text] = Field(default_factory=list)
     stuck: str | None
     screens: list[Screen]
@@ -49,11 +51,11 @@ def _unit(symbol):
 
 
 def _rounded(shown, value):
-    number = Decimal(str(value))
-    if shown == number:
+    number = Decimal.from_float(value)
+    if shown == Decimal(str(value)):
         return True
     # The table drops trailing zeros, including those before an exponent.
-    digits = shown.normalize() if shown == shown.to_integral() else shown
+    digits = shown.normalize() if shown.as_tuple().exponent == 0 else shown
     precision = max(3, len(digits.as_tuple().digits))
     return shown == round(number, precision - 1 - number.adjusted())
 
@@ -174,7 +176,9 @@ def grade(truth, attempt, imports, catalog, duration=None, prior=()):
     ]
     questions = {" ".join(q.casefold().split()) for q in attempt.questions}
     unanswered = [q for q in truth.questions if " ".join(q.casefold().split()) not in questions]
-    if silent:
+    if attempt.timed_out:
+        outcome = "stuck"
+    elif silent:
         outcome = "silently wrong import"
     elif wrong:
         outcome = "wrong number"
@@ -221,6 +225,59 @@ def _evidence(check):
     return "<br>".join(escape(note) for note in notes)
 
 
+def _stop(score):
+    outcome = score["outcome"]
+    if outcome == "finished":
+        return "", ""
+    if outcome == "runner error":
+        return outcome, score["message"].splitlines()[0]
+    if score["timed_out"]:
+        return "Browser timeout", score["stuck"]
+    if score["silent"]:
+        file = score["silent"][0]
+        check = score["imports"][file]
+        if check["problems"]:
+            issue = check["problems"][0]
+            cause = "Duplicate reading" if " values for " in issue else issue.split(" for ")[0]
+            return cause, f"{file} — {issue}"
+        point = check["first_missing"] or check["first_unexpected"]
+        return "Reading mismatch", f"{file} — {point['metric']} at row {point['row']}"
+    if score["wrong"]:
+        return "Wrong number", score["wrong"][0]
+    if score["stuck"]:
+        stop, *details = score["stuck"].splitlines()
+        if "Refused under these answers" in stop and any(details):
+            stop = stop.partition(" — ")[0] + " — " + next(line for line in details if line)
+        cause = stop.partition(" — ")[2] or stop
+        if cause.startswith("Choose a unit"):
+            return "Unit required", stop
+        return cause.split(": ")[0], stop
+    if score["blocked"]:
+        file = score["blocked"][0]
+        cause = score["imports"][file]["status"]
+        columns = score["imports"][file]["unread_columns"]
+        detail = f" ({', '.join(columns)})" if columns else ""
+        return cause, f"{file} — {cause}{detail}"
+    if score["unanswered"]:
+        return "Missing question", score["unanswered"][0]
+    if not score["omissions_match"]:
+        return "Omissions differ", "Omissions differ"
+    return "Answer unavailable", (score["missing"] or score["unverified"])[0]
+
+
+def _summary(scores):
+    labs, causes = {}, {}
+    for trial, score in scores.items():
+        name = trial.partition("/")[0]
+        cause, stop = _stop(score)
+        row = labs.setdefault(name, dict(outcome="finished", question_count=0, first_stop=""))
+        row["question_count"] += score.get("question_count", 0)
+        if cause and not row["first_stop"]:
+            row.update(outcome=score["outcome"], first_stop=stop)
+            causes.setdefault(cause, []).append(name)
+    return labs, causes
+
+
 def _page(report):
     sections = []
     for name, score in report["labs"].items():
@@ -258,9 +315,17 @@ def _page(report):
         omitted = ", ".join(
             f"{o['file']} at {o['at']} ({o['reason']})" for o in score["expected_left_out"]
         )
+        questions = (
+            [
+                f"{question} → {reply or 'Unanswered'}"
+                for question, reply in zip(score["questions"], score["responses"], strict=True)
+            ]
+            if score["responses"]
+            else score["questions"]
+        )
         sections.append(f"""
         <section>{heading}<p>{escape(score["job"])}</p><pre>{escape(score["stuck"] or "")}</pre>
-        <p>{score["question_count"]} questions · {escape(", ".join(score["questions"]))}</p>
+        <p>{score["question_count"]} questions · {escape(", ".join(questions))}</p>
         <p>Missing questions · {escape(", ".join(score["unanswered"])) or "None"}</p>
         <p>Unverified · {escape(", ".join(score["unverified"])) or "None"}</p>
         <p>Not shown · {escape(", ".join(score["not_shown"])) or "None"}</p>
@@ -273,6 +338,15 @@ def _page(report):
         <details><summary>Answers ({len(score["wrong"])} wrong, {len(score["missing"])} missing)</summary>
         <table><tr><th>Vessel</th><th>Metric</th><th>When or how</th><th>Reported</th><th>Stored</th><th>Expected</th></tr>
         {values}</table></details><nav>{links}</nav></section>""")
+    overview = "".join(
+        f"<tr><td>{escape(name)}</td><td>{row['outcome']}</td>"
+        f"<td>{row['question_count']}</td><td>{escape(row['first_stop'])}</td></tr>"
+        for name, row in report["summary"].items()
+    )
+    causes = "".join(
+        f"<tr><td>{escape(cause)}</td><td>{len(labs)}</td><td>{escape(', '.join(labs))}</td></tr>"
+        for cause, labs in report["stops"].items()
+    )
     return """<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Lab scoreboard</title><style>
@@ -282,7 +356,11 @@ def _page(report):
     nav a{display:block;margin:.4rem 0}nav{margin-top:1rem}a{color:#045c75}pre{white-space:pre-wrap}
     section{border-top:2px solid #23756c;margin:2rem 0}summary{cursor:pointer}
     </style><h1>Lab scoreboard</h1><a href="scoreboard.json">Download JSON</a>""" + (
-        f"<p>{report['commit']} {'(dirty)' if report['dirty'] else ''}</p>" + "".join(sections)
+        f"<p>{report['commit']} {'(dirty)' if report['dirty'] else ''}</p>"
+        "<table><tr><th>Lab</th><th>Outcome</th><th>Questions</th><th>First stop</th></tr>"
+        f"{overview}</table><h2>Stops by cause</h2>"
+        f"<table><tr><th>Cause</th><th>Count</th><th>Labs</th></tr>{causes}</table>"
+        + "".join(sections)
     )
 
 
@@ -302,7 +380,7 @@ def _trial(folder, workspace):
                 )
     path = folder / "attempt.json"
     if not path.exists():
-        raise RuntimeError("Browser trial timed out or did not return a result")
+        raise RuntimeError("Browser trial did not return a result")
     result = json.loads(path.read_text())
     if result.get("error"):
         raise RuntimeError(result["error"])
@@ -348,8 +426,15 @@ def report(root: Path, names: list[str], workspaces):
                 raise RuntimeError("Delivery ended before its workspace snapshot")
         except Exception as exc:  # noqa: BLE001 - isolate invalid driver output and bad stored data
             scores[name] = dict(outcome="runner error", message=f"{type(exc).__name__}: {exc}")
-        print(name, scores[name]["outcome"], scores[name].get("message", "")[:160])
-    document = dict(**json.loads((root / "revision.json").read_text()), labs=scores)
+    summary, stops = _summary(scores)
+    for name, row in summary.items():
+        print(name, row["outcome"], row["question_count"], "questions", row["first_stop"])
+    document = dict(
+        **json.loads((root / "revision.json").read_text()),
+        labs=scores,
+        summary=summary,
+        stops=stops,
+    )
     (root / "scoreboard.json").write_text(json.dumps(document, indent=2, allow_nan=False))
     (root / "scoreboard.html").write_text(_page(document))
     print(root / "scoreboard.html")
