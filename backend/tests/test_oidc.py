@@ -1,7 +1,9 @@
 """Browser redirects, real PKCE and signed ID tokens from a loopback provider."""
 
 import json
+import sys
 from base64 import b64encode
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from secrets import token_urlsafe
 from threading import Thread
@@ -18,10 +20,14 @@ from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
 from sqlalchemy import select
 
+from app.auth import JWT_ACCESS_COOKIE
+from app.core.tokens import issue_access_token
+from app.db.bootstrap_admin import main as account_command
 from app.db.database import SessionLocal
 from app.models.domain import OidcAttempt, User
 from tests.factories.access_requests import commit_access_request
 from tests.factories.credentials import (
+    DEMO,
     LOGIN,
     LOGOUT,
     PASSWORD,
@@ -31,7 +37,9 @@ from tests.factories.credentials import (
     redeem,
 )
 from tests.factories.credentials import credential_client as credential_client
+from tests.factories.credentials import demo_account as demo_account
 from tests.factories.users import login_mode as login_mode
+from tests.factories.users import user_path
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 ORIGIN = "https://beta.example"
@@ -58,6 +66,8 @@ def institution(monkeypatch, login_mode):
         exchanges = 0
         unavailable = False
         wrong_key = False
+        metadata: ClassVar[dict] = {}
+        include_access_token = True
 
         def log_message(self, format: str, *args):
             pass
@@ -78,6 +88,7 @@ def institution(monkeypatch, login_mode):
                     authorization_endpoint=issuer + "/authorize",
                     token_endpoint=issuer + "/token",
                     jwks_uri=issuer + "/keys",
+                    **self.metadata,
                 )
             if path.path == "/keys":
                 public = jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
@@ -131,7 +142,8 @@ def institution(monkeypatch, login_mode):
                 algorithm="RS256",
                 headers={"kid": self.kid},
             )
-            self.reply(id_token=signed, access_token=token_urlsafe(), token_type="Bearer")
+            extra = {"access_token": token_urlsafe()} if self.include_access_token else {}
+            self.reply(id_token=signed, token_type="Bearer", **extra)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         issuer = f"http://127.0.0.1:{server.server_port}"
@@ -149,7 +161,7 @@ def institution(monkeypatch, login_mode):
             thread.join(5)
 
 
-def _begin(client, link=False):
+def _begin(client, link=False, prompt="login"):
     response = client.post(
         START,
         params={"link": link, "next": "//outside.example"},
@@ -160,7 +172,7 @@ def _begin(client, link=False):
     destination = response.headers["location"]
     assert destination.startswith("http://127.0.0.1:"), destination
     if link:
-        assert parse_qs(urlsplit(destination).query)["prompt"] == ["login"]
+        assert parse_qs(urlsplit(destination).query)["prompt"] == [prompt]
     approved = requests.get(destination, timeout=3, allow_redirects=False)
     assert approved.status_code == 302
     return urlsplit(approved.headers["Location"]).query
@@ -327,3 +339,98 @@ def test_approved_invitation_can_bootstrap_a_link_when_passwords_are_restricted(
     assert redeem(client, "invite", invitation).status_code == 400
     assert _finish(client, _begin(client)) == "/runs"
     assert client.get("/api/auth/me").json()["id"] == str(owner)
+
+
+def test_provider_clock_skew_and_id_token_only_response(institution, credential_client):
+    client = credential_client
+    institution.include_access_token = False
+    institution.overrides.update(iat=int(time()) + 120)
+    assert _finish(client, _begin(client)) == FAILED
+    institution.overrides.update(iat=int(time()) + 30)
+    assert _finish(client, _begin(client)) == "/runs"
+
+
+def test_returning_session_skips_discovery_even_with_expired_access(institution, credential_client):
+    client = credential_client
+    owner = account()
+    assert _login(client).status_code == 200
+    client.cookies.delete(JWT_ACCESS_COOKIE)
+    client.cookies.set(JWT_ACCESS_COOKIE, issue_access_token(owner, ttl=timedelta(minutes=-5)))
+    assert client.get("/api/auth/me").status_code == 401
+    institution.unavailable = True
+    response = client.post(START, headers={"Origin": ORIGIN}, follow_redirects=False)
+    assert response.headers["location"] == "/runs"
+    assert client.post(REFRESH).json()["id"] == str(owner)
+
+
+def test_demo_session_can_be_replaced(institution, credential_client, demo_account):
+    client = credential_client
+    assert client.post(DEMO).json()["demo"]
+    assert _finish(client, _begin(client)) == "/runs"
+    assert client.get("/api/auth/me").json()["email"] == EMAIL
+
+
+def test_operator_can_end_linked_access_and_restore_onboarding(
+    institution, credential_client, monkeypatch
+):
+    client = credential_client
+    owner = account()
+    monkeypatch.delenv("OIDC_ALLOWED_DOMAINS")
+    assert _login(client).status_code == 200
+    institution.metadata["prompt_values_supported"] = ["none", "select_account"]
+    assert (
+        _finish(client, _begin(client, link=True, prompt="select_account")) == "/login?oidc=linked"
+    )
+    first = dict(client.cookies)
+    client.cookies.clear()
+    assert _finish(client, _begin(client)) == "/runs"
+    monkeypatch.setattr(sys, "argv", ["bootstrap_admin", "--unlink-oidc", str(owner)])
+    assert account_command() == 0
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.post(REFRESH).status_code == 401
+    client.cookies.update(first)
+    assert client.post(REFRESH).status_code == 401
+    assert _finish(client, _begin(client)) == FAILED
+    assert _login(client).json()["id"] == str(owner)
+
+
+def test_unfinished_link_can_be_reinvited_only_until_linked(
+    institution, credential_client, monkeypatch
+):
+    client = credential_client
+    monkeypatch.setenv("OIDC_ADMIN_PASSWORD_ONLY", "true")
+    monkeypatch.delenv("OIDC_ALLOWED_DOMAINS")
+    owner = account(password=None)
+    account("admin@example.com", platform_roles=("admin",))
+    assert redeem(client, "invite", recovery_token("invite", owner)).status_code == 200
+    client.post(LOGOUT)
+    assert _finish(client, _begin(client)) == FAILED
+    assert _login(client, "admin@example.com").status_code == 200
+    response = client.post(user_path(owner, "/invite"))
+    assert response.status_code == 200, response.text
+    token = parse_qs(urlsplit(response.json()["invite_url"]).query)["token"][0]
+    client.post(LOGOUT)
+    assert redeem(client, "invite", token).status_code == 200
+    assert _finish(client, _begin(client, link=True)) == "/login?oidc=linked"
+    client.post(LOGOUT)
+    assert _login(client, "admin@example.com").status_code == 200
+    assert client.post(user_path(owner, "/invite")).status_code == 409
+
+
+def test_refusal_logs_only_stage_and_reason(institution, credential_client, caplog):
+    client = credential_client
+    assert client.post(START, headers={"Origin": "null"}, follow_redirects=False).status_code == 403
+    assert client.post(START, follow_redirects=False).headers["location"] == FAILED
+    institution.overrides.update(email_verified=False)
+    assert _finish(client, _begin(client)) == FAILED
+    institution.unavailable = True
+    assert (
+        client.post(START, headers={"Origin": ORIGIN}, follow_redirects=False).headers["location"]
+        == FAILED
+    )
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.api.endpoints.oidc"]
+    assert messages == [
+        "OIDC refused stage=start reason=origin_mismatch",
+        "OIDC refused stage=resolve reason=unverified_or_missing_email",
+        "OIDC refused stage=authorize reason=HTTPError",
+    ]

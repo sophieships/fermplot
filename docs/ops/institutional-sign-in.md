@@ -1,16 +1,14 @@
 # Sign in with your institution
 
-Keep a working local platform administrator account. Use a single OpenID Connect
-issuer that supports discovery, authorization codes with S256 PKCE and RS256 ID
-tokens. Use a tenant-specific issuer for Microsoft Entra ID.
+Keep a local platform administrator for outages. Choose one OpenID Connect
+issuer with discovery, authorization codes, S256 PKCE and RS256 ID tokens.
 
-For example, in the [Keycloak administration console](https://www.keycloak.org/docs/latest/server_admin/index.html),
-create an OpenID Connect client named `fermplot` in the `research` realm. Enable
-**Client authentication** and **Standard flow**. Set the one valid redirect URI to
-`https://plots.example.org/api/auth/oidc/callback`. Supply the client secret from
-**Credentials** as `OIDC_CLIENT_SECRET` in the API server's secret store. Keep
-callback queries out of proxy logs. Set these backend variables alongside the
-existing JWT settings, apply migrations and restart the API.
+In [Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html),
+create client `fermplot` in realm `research`. Enable **Client authentication** and
+**Standard flow**. Register only `https://plots.example.org/api/auth/oidc/callback`.
+Keep callback queries out of proxy logs. Store the secret from **Credentials** as
+`OIDC_CLIENT_SECRET` on the API server. Apply migrations, add these settings
+alongside your JWT configuration and restart the API.
 
 ```dotenv
 AUTH_MODE=jwt
@@ -20,19 +18,38 @@ OIDC_ISSUER=https://login.example.org/realms/research
 OIDC_CLIENT_ID=fermplot
 ```
 
-By default, people sign in with their password or accept an approved invitation,
-then select **Link institution account** in their profile menu and authenticate
-with the provider. Matching email addresses never link accounts. Sign out and
-test **Sign in with your institution**. Signing out ends the fermPlot session only.
+Sign in by password or invitation. Choose **Link institution account** in the
+profile menu. Matching emails never link accounts. Sign out of fermPlot and test
+**Sign in with your institution**. Provider sessions remain active after logout.
 
-To admit new people automatically, set `OIDC_ALLOWED_DOMAINS=example.org,lab.example.org`.
-Only list domains whose addresses the provider verifies. The ID token must carry
-`email_verified: true` and an email in an exact listed domain. Pending requests
-stay in review. New accounts have no roles or workspaces. Add each person to a
-workspace separately. Changing the list does not revoke access. Disable departing
-users in fermPlot.
+## Admission
 
-After existing users link their accounts, set `OIDC_ADMIN_PASSWORD_ONLY=true`
-to limit password sign-in and resets to platform administrators. An administrator's
-one-use invitation can still start the first session for linking. Restart the API
-after configuration changes.
+By default, invite people first. To admit new accounts without workspaces or
+roles, set `OIDC_ALLOWED_DOMAINS=example.org,lab.example.org`. Require the provider
+to verify ownership. Only an exact email domain and `email_verified: true` in the
+signed ID token qualify. Pending requests stay in review. If either claim is
+absent, the list admits nobody. Invite people and have them link instead.
+
+- [Google Workspace](https://developers.google.com/identity/openid-connect/openid-connect)
+  uses `https://accounts.google.com`. Restrict the app to your organization.
+  Linking asks users to select an account.
+- [Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference)
+  needs `https://login.microsoftonline.com/<tenant-ID>/v2.0`. Only the directory
+  UUID matches the issuer. Avoid domains and `common`. Default tokens lack `email_verified`.
+- [Okta](https://developer.okta.com/docs/guides/add-an-external-idp/oktatookta/main/)
+  may omit email from ID tokens. fermPlot skips UserInfo. Confirm your tenant
+  enforces [email ownership](https://developer.okta.com/docs/guides/submit-app-overview/).
+
+## Recovery
+
+After linking, optionally set `OIDC_ADMIN_PASSWORD_ONLY=true` and restart the API
+to reserve password login and resets for platform administrators. For unfinished
+linking, choose **Resend invite** on the approved request. Check the API log for
+`OIDC refused`. Disable departing users locally.
+
+Password resets preserve institutional logins. To remove a wrong link or
+change issuers, verify the fermPlot user UUID and run
+`python -m app.db.bootstrap_admin --unlink-oidc USER_ID` in the API container.
+This ends all browser sessions and invalidates invitation and reset links for
+that account. Review delegated credentials separately. Use a password or fresh
+invitation to link again.

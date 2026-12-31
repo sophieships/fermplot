@@ -33,6 +33,7 @@ def _endpoint(url: str) -> str:
 
 def _document(url: str) -> dict[str, Any]:
     response = requests.get(_endpoint(url), timeout=5, allow_redirects=False)
+    response.raise_for_status()
     if response.status_code != 200:
         raise ValueError("OIDC document unavailable")
     return response.json()
@@ -66,6 +67,12 @@ class Provider:
             default_timeout=5,
         )
 
+    def _link_prompt(self, metadata: dict[str, Any]) -> str:
+        prompts = metadata.get("prompt_values_supported")
+        if prompts is None:
+            return "select_account" if self.issuer == "https://accounts.google.com" else "login"
+        return next(prompt for prompt in ("login", "select_account") if prompt in prompts)
+
     def authorize(self, nonce: str, verifier: str, *, link: bool) -> tuple[str, str]:
         metadata = self._discover()
         with self._client(metadata) as client:
@@ -73,7 +80,7 @@ class Provider:
                 _endpoint(metadata["authorization_endpoint"]),
                 nonce=nonce,
                 code_verifier=verifier,
-                **({"prompt": "login"} if link else {}),
+                **({"prompt": self._link_prompt(metadata)} if link else {}),
             )
 
     def exchange(self, code: str, nonce: str, verifier: str) -> CodeIDToken:
@@ -96,10 +103,10 @@ class Provider:
             params={
                 "client_id": self.client_id,
                 "nonce": nonce,
-                "access_token": token["access_token"],
+                "access_token": token.get("access_token"),
             },
         )
-        claims.validate()
+        claims.validate(leeway=60)
         return claims
 
 

@@ -1,5 +1,6 @@
 """Browser-only institutional sign-in and authenticated account linking."""
 
+import logging
 from datetime import timedelta
 from secrets import token_urlsafe
 from uuid import UUID
@@ -28,10 +29,11 @@ from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import OidcAttempt
 from app.services.global_commands import run_global_command
-from app.services.oidc import SignInDenied, link_owner, resolve_identity
-from app.services.sessions import live_session_user, start_session
+from app.services.oidc import SignInDenied, link_owner, ordinary_session, resolve_identity
+from app.services.sessions import start_session
 from app.services.users import lock_identity_writes
 
+logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/auth/oidc",
     responses=refusal_responses(404, "Institutional sign-in is off", coded_refusal("not_found")),
@@ -69,6 +71,11 @@ def _redirect(url: str) -> RedirectResponse:
     )
 
 
+def _failed(stage: str, reason: str) -> RedirectResponse:
+    logger.warning("OIDC refused stage=%s reason=%s", stage, reason)
+    return _redirect(_FAILED)
+
+
 def _digest(config: Provider, state: str, browser: str) -> str:
     return canonical_digest(
         [config.issuer, config.client_id, config.origin, state, browser], ARTIFACT_V1
@@ -82,20 +89,26 @@ def start_oidc(
 ) -> RedirectResponse:
     config = _configured()
     if request.headers.get("origin") != config.origin:
-        return _redirect(_FAILED)
+        return _failed("start", "origin_mismatch")
+    refresh = request.cookies.get(JWT_REFRESH_COOKIE)
+    if (
+        not link
+        and refresh is not None
+        and run_global_command(
+            db, "credential", handler=lambda _: ordinary_session(db, refresh), identity_errors=True
+        )
+    ):
+        return _redirect("/runs")
     nonce, verifier, browser = token_urlsafe(32), token_urlsafe(48), token_urlsafe(32)
     try:
         url, state = config.authorize(nonce, verifier, link=link)
-    except _PROVIDER_ERRORS:
-        return _redirect(_FAILED)
+    except _PROVIDER_ERRORS as exc:
+        return _failed("authorize", type(exc).__name__)
 
     def begin(_deadline: float) -> None:
-        refresh = request.cookies.get(JWT_REFRESH_COOKIE)
         session_id = None
         if link:
             _, session_id = link_owner(db, refresh)
-        elif live_session_user(db, refresh) is not None:
-            raise SignInDenied
         db.execute(delete(OidcAttempt).where(OidcAttempt.expires_at <= statement_time()))
         db.add(
             OidcAttempt(
@@ -109,8 +122,8 @@ def start_oidc(
 
     try:
         run_global_command(db, "credential", handler=begin, identity_errors=True)
-    except SignInDenied:
-        return _redirect(_FAILED)
+    except SignInDenied as exc:
+        return _failed("start", exc.reason)
     response = _redirect(url)
     response.set_cookie(
         _cookie(),
@@ -130,7 +143,7 @@ def finish_oidc(request: Request, db: Session = Depends(get_db)) -> RedirectResp
     query = request.query_params
     state, browser = query.get("state"), request.cookies.get(_cookie())
     if state is None or browser is None or len(query.getlist("state")) != 1:
-        return _redirect(_FAILED)
+        return _failed("callback", "invalid_state")
     digest = _digest(config, state, browser)
 
     def consume(_deadline: float) -> tuple[str, str, UUID | None] | None:
@@ -143,21 +156,23 @@ def finish_oidc(request: Request, db: Session = Depends(get_db)) -> RedirectResp
 
     # Commit consumption before network I/O. Even a failed exchange retires the state.
     attempt = run_global_command(db, "credential", handler=consume, identity_errors=True)
-    if attempt is None or "error" in query or len(query.getlist("code")) != 1 or not query["code"]:
-        return _redirect(_FAILED)
+    if attempt is None:
+        return _failed("callback", "expired_or_unknown_attempt")
+    if "error" in query or len(query.getlist("code")) != 1 or not query["code"]:
+        return _failed("callback", "authorization_failed")
     nonce, verifier, link_session = attempt
     try:
         claims = config.exchange(query["code"], nonce, verifier)
-    except _PROVIDER_ERRORS:
-        return _redirect(_FAILED)
+    except _PROVIDER_ERRORS as exc:
+        return _failed("exchange", type(exc).__name__)
 
     def complete(_deadline: float) -> SignedIn | None:
         refresh = request.cookies.get(JWT_REFRESH_COOKIE)
         owner = None
         if link_session is not None:
             owner, _ = link_owner(db, refresh, link_session)
-        elif live_session_user(db, refresh) is not None:
-            raise SignInDenied
+        elif ordinary_session(db, refresh):
+            raise SignInDenied("session_changed")
         user = resolve_identity(db, request, config, claims, owner)
         if owner is not None:
             return None
@@ -172,8 +187,8 @@ def finish_oidc(request: Request, db: Session = Depends(get_db)) -> RedirectResp
             identity_errors=True,
             serializer=lambda: lock_identity_writes(db),
         )
-    except SignInDenied:
-        return _redirect(_FAILED)
+    except SignInDenied as exc:
+        return _failed("resolve", exc.reason)
     response = _redirect("/runs" if result else "/login?oidc=linked")
     response.delete_cookie(_cookie(), secure=cookies_require_https(), httponly=True)
     if result:

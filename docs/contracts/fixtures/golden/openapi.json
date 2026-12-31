@@ -116119,7 +116119,7 @@
     },
     "/api/users/{user_id}/invite": {
       "post": {
-        "description": "Email an account with no password a fresh link to set one, and return that link.\n\nThe new link retires every earlier invite and reset link of the account.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    Refusal: 409 ``user_has_password``; that account resets its password instead.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "description": "Email a fresh onboarding link to an account without a usable sign-in.\n\nThe new link retires every earlier invite and reset link of the account.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    Refusal: 409 ``user_has_password``; the account already has a sign-in method.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "invite_user_api_users__user_id__invite_post",
         "parameters": [
           {

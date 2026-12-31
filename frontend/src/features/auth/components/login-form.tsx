@@ -32,18 +32,18 @@ function messageForError(error: unknown): string {
 
 export function LoginForm(): React.ReactElement {
   const navigate = useNavigate();
-  const { signIn, isAuthenticated } = useCurrentUser();
+  const { signIn, isAuthenticated, principal } = useCurrentUser();
   const search = loginRoute.useSearch();
   const next = safeNextPath(search.next);
   const institution = oidcMode();
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || (institution && principal?.demo)) return;
     if (institution && search.oidc === 'linked') toast.success('Institution account linked.');
     if (institution && search.oidc === 'failed')
       toast.error('Could not link your account. Try again or contact your administrator.');
     void navigate({ href: next, replace: true });
-  }, [institution, isAuthenticated, next, navigate, search.oidc]);
+  }, [institution, isAuthenticated, principal?.demo, next, navigate, search.oidc]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
