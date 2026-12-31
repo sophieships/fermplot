@@ -35,7 +35,8 @@ export interface RunTimeSeriesSeries {
   connectNulls: false;
   markArea?: {
     silent: true;
-    data: [{ xAxis: number; itemStyle: { color: string } }, { xAxis: number }][];
+    label: { show: false };
+    data: [{ name: string; xAxis: number; itemStyle: { color: string } }, { xAxis: number }][];
   };
 }
 
@@ -318,8 +319,10 @@ export function buildRunTimeSeriesSeries(
         ? {
             markArea: {
               silent: true as const,
+              label: { show: false as const },
               data: presentation.gapSpans.map((gap) => [
                 {
+                  name: 'Data gap',
                   xAxis: gap.from,
                   itemStyle: {
                     color: withAlpha(theme.mutedForeground, GAP_SPAN_ALPHA),

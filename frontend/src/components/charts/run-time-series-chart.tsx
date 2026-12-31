@@ -12,6 +12,7 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
 import { useEffect, useRef, useState } from 'react';
+import { FigureButton, visibleOption } from '@/components/charts/figure-menu';
 import { NotePins } from '@/components/notes/note-pins';
 import type {
   KindedRunEventSummary,
@@ -19,7 +20,7 @@ import type {
   RunDataResponse,
 } from '@/lib/api/endpoints/runs';
 import type { SampleRead } from '@/lib/api/endpoints/samples';
-import { useChartTheme } from '@/lib/chart-theme';
+import { lightChartTheme, useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import { EChart } from './echart';
@@ -48,6 +49,9 @@ echarts.use([
 const WIDTH_STEP_PX = 50;
 
 interface RunTimeSeriesChartProps {
+  inspect?: (instance: EChartsInstance) => React.ReactNode;
+  notes?: readonly string[];
+  figureTitle?: string;
   data: RunDataResponse;
   layout: PlotLayout;
   assayResults?: RunAssayResult[];
@@ -66,12 +70,15 @@ interface RunTimeSeriesChartProps {
 }
 
 export function RunTimeSeriesChart({
+  notes = [],
+  figureTitle,
   data,
   layout,
   assayResults,
   samples,
   runClock,
   events,
+  inspect,
   onZoomChange,
   axisScales,
   showLegend,
@@ -118,21 +125,35 @@ export function RunTimeSeriesChart({
       ? { results: assayResults, samples: samples ?? [] }
       : undefined;
 
-  const option = hasRunTimeSeriesPoints(data, overlay)
-    ? buildRunTimeSeriesOption(data, layout, {
-        theme,
-        width,
-        overlay,
-        events,
-        axisScales,
-        showLegend,
-        xDomain,
-        seriesSlots,
-      })
-    : null;
+  const build = (theme: ReturnType<typeof lightChartTheme>) =>
+    buildRunTimeSeriesOption(data, layout, {
+      theme,
+      width,
+      overlay,
+      events,
+      axisScales,
+      showLegend,
+      xDomain,
+      seriesSlots,
+    });
+  const option = hasRunTimeSeriesPoints(data, overlay) ? build(theme) : null;
 
   return (
     <div ref={containerRef}>
+      {option && (
+        <FigureButton
+          read={() => ({
+            name: figureTitle ?? `run-${data.run_id}-overlay`,
+            panels: [
+              {
+                title: figureTitle ?? 'Run overlay',
+                notes,
+                option: visibleOption(build(lightChartTheme()), instance),
+              },
+            ],
+          })}
+        />
+      )}
       {option ? (
         // On a wrapper: `echarts-for-react` spreads its own `{ height: 300 }` inline style
         // (`lib/core.js`), which beats a class on the chart element.
@@ -157,6 +178,7 @@ export function RunTimeSeriesChart({
           No data points available for this run.
         </div>
       )}
+      {option && instance && inspect?.(instance)}
     </div>
   );
 }

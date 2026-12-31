@@ -30,6 +30,7 @@ from tests.unit_resolution_support import (
     session_user,
     upload,
 )
+from tests.upload_fixtures import _approved_revision, _staged
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 CSV = "Timestamp,pH\n2026-07-01T07:00:00Z,6.8\n2026-07-01T08:00:00Z,6.9\n"
@@ -117,17 +118,21 @@ def test_remove_rebases_remaining_channels_and_restores_original_generation(clie
 
 def test_restore_assay_preserves_id_and_shared_samples(client, scientist):
     run_id = create_run("Assays")
-    header = "sample_code,analyte,value,unit,sample_time_hours\n"
-    shared = "S0,glucose,1.0,g/L,0\n"
-    path = _import(client, scientist, run_id, header + shared + "S1,glucose,2.0,g/L,1\n", "assay")
-    _import(client, scientist, run_id, header + shared, "assay")
+    header = "sample_code,analyte,value,unit,sample_time_hours,sample_volume_ml\n"
+    shared = "S0,glucose,1.0,g/L,0,50\n"
+    path = _import(
+        client, scientist, run_id, header + shared + "S1,glucose,2.0,g/L,1,30\n", "assay"
+    )
+    _import(client, scientist, run_id, header + shared.replace("50", ""), "assay")
     with SessionLocal() as db:
         ids = {result.id for result in db.query(AssayResult)}
     body, impact = _review(client, scientist, path)
     assert (impact["samples"], impact["results"]) == (1, 2)
+    assert (impact["cleared_samples"], impact["cleared_fields"]) == (1, ["volume_ml"])
     _confirm(client, keyed(scientist), path, body)
     with SessionLocal() as db:
         assert db.query(Sample).one().sample_code == "S0"
+        assert db.query(Sample).one().volume_ml is None
         assert db.query(AssayResult).count() == 1
     restore, _ = _review(client, scientist, path, "restore")
     _confirm(client, keyed(scientist), path, restore)
@@ -196,6 +201,15 @@ def test_delegated_credential_cannot_change_a_source(delegated):
         )
 
 
+def _seen_channel():
+    with SessionLocal() as db:
+        channel = db.query(MeasurementChannel).one()
+        return {
+            "measurement_type_id": str(channel.measurement_type_id),
+            "unit": channel.unit_symbol,
+        }
+
+
 def _remap(client, scientist, run_id, path):
     choose_mapping_and_reprocess(
         client,
@@ -218,12 +232,7 @@ def test_compare_growing_export_before_committing(client, scientist, action):
         {"data_source_id": path.split("/")[3], "column_name": "pH", "row_index": row}
         for row in (0, 1)
     ]
-    with SessionLocal() as db:
-        channel = db.query(MeasurementChannel).one()
-        seen = {
-            "measurement_type_id": str(channel.measurement_type_id),
-            "unit": channel.unit_symbol,
-        }
+    seen = _seen_channel()
     for route, payload in (
         ("edit-value", {**seen, "point": points[0], "value_numeric": 6.7, "reason": "Check"}),
         ("deviation-note", {"points": [points[0]], "note": "Probe changed"}),
@@ -241,13 +250,10 @@ def test_compare_growing_export_before_committing(client, scientist, action):
     )
     assert corrected.status_code == 200, corrected.text
     updated = CSV.replace("6.9", "7.0") + "2026-07-01T09:00:00Z,7.1\n"
-    staged = client.post(
-        "/api/source-files",
-        headers=keyed(scientist),
-        files={"file": ("new.csv", updated.encode(), "text/csv")},
-    )
-    assert staged.is_success, staged.text
-    body = {"action": action, "staged_file_id": staged.json()["result"]["id"]}
+    body = {
+        "action": action,
+        "staged_file_id": _staged(client, scientist, "new.csv", updated.encode()),
+    }
     preview = client.post(path + "/preview", headers=scientist, json=body)
     assert preview.status_code == 200, preview.text
     diff = preview.json()["comparison"]
@@ -293,3 +299,73 @@ def test_compare_growing_export_before_committing(client, scientist, action):
         _confirm(client, keyed(scientist), path, restore)
         with SessionLocal() as db:
             assert str(db.query(MeasurementChannel).one().data_source_id) == path.split("/")[3]
+
+
+def test_remapped_edit_stays_with_old_export(client, scientist):
+    run = create_run("Remap")
+    path = _import(client, scientist, run)
+    seen = _seen_channel()
+    point = {"data_source_id": path.split("/")[3], "column_name": "pH", "row_index": 0}
+    _confirm(
+        client,
+        keyed(scientist),
+        "/api/curation/measurements/edit-value",
+        {
+            **seen,
+            "point": point,
+            "value_numeric": 6.7,
+            "reason": "Check",
+            "change_reason": "data_curation",
+        },
+    )
+    _remap(client, scientist, run, path)
+    updated = _staged(client, scientist, "v2.csv", CSV.replace("6.9", "7.0").encode())
+    body = {"action": "replace", "staged_file_id": updated}
+    preview = client.post(path + "/preview", headers=scientist, json=body)
+    assert preview.status_code == 200, preview.text
+    (skipped,) = preview.json()["comparison"]["left_behind"]
+    assert "pH" in skipped and "metric or unit changed" in skipped
+    _confirm(
+        client,
+        keyed(scientist),
+        path,
+        {**body, "review": preview.json()["review"], "change_reason": "correction"},
+    )
+    with SessionLocal() as db:
+        edit = db.query(CurationAction).filter_by(action_type="edit_value").one()
+        assert edit.target_identity
+        assert edit.target_identity[0]["primary"]["data_source_id"] == point["data_source_id"]
+        assert not db.query(MeasurementPointOverride).count()
+
+
+def test_folder_and_direct_upload_follow_replaced_bytes(client, scientist, source_preview_worker):
+    run = create_run("Daily upload")
+    csv = "Time (h),OD 600\n0,0.1\n1,0.2\n"
+    path = _import(client, scientist, run, csv)
+    admin = {"Authorization": ingest_session()}
+    old = _staged(client, admin, "original.csv", csv.encode())
+    _, revision = _approved_revision(client, admin, old)
+    for version in ("3", "4"):
+        updated = _staged(
+            client, scientist, f"v{version}.csv", csv.replace("0.2", "0." + version).encode()
+        )
+        body, _ = _review(client, scientist, path, "replace", staged_file_id=updated)
+        _confirm(client, keyed(scientist), path, body)
+        with SessionLocal() as db:
+            path = f"/api/data-sources/{db.query(MeasurementChannel).one().data_source_id}/change"
+    refused = upload(client, scientist["Authorization"], "daily.csv", csv, run)
+    assert refused.status_code == 409 and "v4.csv" in refused.text, refused.text
+    staged = client.get(f"/api/source-files/{old}", headers=admin).json()
+    assert staged["ingested_source"]["id"] == path.split("/")[3]
+    plan = client.post(
+        "/api/source-file-batches",
+        headers=keyed(admin),
+        json={
+            "source_profile_revision_id": revision,
+            "rows": [{"source_file_id": old, "run_id": run, "timezone": "UTC"}],
+        },
+    )
+    assert plan.status_code == 201, plan.text
+    batch = client.get(f"/api/source-file-batches/{plan.json()['result']['id']}", headers=admin)
+    (item,) = batch.json()["files"]
+    assert (item["status"], item["reason"]["code"]) == ("skipped", "duplicate_ingested")

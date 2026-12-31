@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, DataSource, Run, UploadedFile
 from app.schemas.auth import Principal
+from app.services.import_omissions import import_omissions
 from app.services.source_profile_references import profile_reference, profiled_revisions
 from app.services.upload_storage import resolve_upload_path
 
@@ -55,6 +56,7 @@ class SourceSelection:
 
     included: list[Source]
     omitted: list[dict[str, Any]]
+    reports: list[dict[str, Any]]
 
 
 def resolve_sources(
@@ -62,6 +64,7 @@ def resolve_sources(
     run: Run,
     *,
     member_prefix: str = SOURCES_PREFIX,
+    include_files: bool = True,
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> SourceSelection:
     """Split the run's data sources into files the bundle carries and reasons."""
@@ -69,6 +72,8 @@ def resolve_sources(
     omitted: list[dict[str, Any]] = []
     used: set[str] = set()
     sources = _data_source_uploads(db, run)
+    reported = []
+    reports = import_omissions(db, (source.id for source, _ in sources))
     profiled = _read_under(db, (data_source for data_source, _ in sources))
     shared_outside = _uploads_shared_outside_scope(
         db,
@@ -95,6 +100,18 @@ def resolve_sources(
                     "reason": SHARED_UPLOAD_OUTSIDE_SCOPE,
                 },
             )
+            continue
+        if data_source.id in reports:
+            reported.append(
+                {
+                    "data_source_id": str(data_source.id),
+                    "filename": uploaded.filename
+                    if uploaded is not None
+                    else data_source.source_name,
+                    "omissions": reports[data_source.id],
+                }
+            )
+        if not include_files:
             continue
         path, reason = _source_status(uploaded)
         if uploaded is None or path is None:
@@ -127,7 +144,7 @@ def resolve_sources(
                 checksum=data_source.checksum if data_source.checksum != "" else None,
             )
         )
-    return SourceSelection(included=included, omitted=omitted)
+    return SourceSelection(included=included, omitted=omitted, reports=reported)
 
 
 def delegated_allowed_run_ids(actor: Principal) -> frozenset[UUID] | None:

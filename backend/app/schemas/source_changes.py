@@ -1,7 +1,7 @@
 """Review and confirmation of changes to a run's imported files."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -24,6 +24,8 @@ class SourceImpact(BaseModel):
     revision: str
     readings: int
     samples: int
+    cleared_samples: int = 0
+    cleared_fields: list[str] = []
     results: int
     empty_metrics: list[str]
     notes: int
@@ -39,6 +41,9 @@ class SourceImpact(BaseModel):
     reports: list[str]
     origin_before: datetime | None
     origin_after: datetime | None
+
+    def with_cleared_fields(self, count: int, fields: list[str]) -> Self:
+        return self.model_copy(update={"cleared_samples": count, "cleared_fields": fields})
 
 
 class ChangedReading(BaseModel):

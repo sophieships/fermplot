@@ -27,8 +27,10 @@ export function uploadRefusal(operation: string, messages: Readonly<Record<strin
   return (failure: unknown): CommandRefusal | null => {
     logError(failure, { operation });
     if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure), retain: true };
-    if (!isAPIError(failure) || failure.status >= 500) return null;
+    if (!isAPIError(failure)) return null;
     const code = problemCode(failure.body);
+    if (code === 'source_preview_pending') return { error: importText(code), retain: true };
+    if (failure.status >= 500) return null;
     const message =
       ambrRefusalText(failure.body) ??
       (code && Object.hasOwn(messages, code)
@@ -47,7 +49,7 @@ export function uploadRefusal(operation: string, messages: Readonly<Record<strin
 export const plainUploadRefusal = uploadRefusal('uploadFile');
 
 /** Sends one plain upload at a time; a retry of the same file and fields replays its key. */
-export function usePlainUpload() {
+export function usePlainUpload(runId?: string) {
   const [failedFile, setFailedFile] = useState<string | null>(null);
   const { run, error, conflict } = useReceiptCommand<FileUploadOutcome>({
     invalidate: [],
@@ -57,10 +59,16 @@ export function usePlainUpload() {
 
   function upload(file: File, fileKind: UploadFileKind, timezone: string) {
     setFailedFile(file.name);
-    const signature = commandSignature('uploads.create', [fileIdentity(file), fileKind, timezone]);
+    const signature = commandSignature('uploads.create', [
+      fileIdentity(file),
+      fileKind,
+      timezone,
+      runId,
+    ]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('file', file);
+      if (runId) formData.set('run_id', runId);
       formData.append('timezone', timezone);
       formData.append('file_kind', fileKind);
       return uploadAPI.plain(formData, key);
@@ -68,14 +76,20 @@ export function usePlainUpload() {
   }
 
   function uploadStaged(
-    file: File,
+    file: Pick<File, 'name'>,
     stagedId: string,
     fileKind: UploadFileKind,
     timezone: string,
     fields: StagedUploadFields
   ) {
     setFailedFile(file.name);
-    const signature = commandSignature('uploads.promote', [stagedId, fileKind, timezone, fields]);
+    const signature = commandSignature('uploads.promote', [
+      stagedId,
+      fileKind,
+      timezone,
+      fields,
+      runId,
+    ]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('staged_file_id', stagedId);
@@ -84,12 +98,13 @@ export function usePlainUpload() {
       for (const [name, value] of Object.entries(fields)) {
         formData.append(name, typeof value === 'string' ? value : JSON.stringify(value));
       }
+      if (runId) formData.set('run_id', runId);
       return uploadAPI.plain(formData, key);
     });
   }
 
   const promote = (
-    file: File,
+    file: Pick<File, 'name'>,
     stagedId: string,
     revisionId: string,
     fileKind: FileKind,

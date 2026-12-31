@@ -26,6 +26,7 @@ from app.models.domain import (
     PreviewJob,
     ScientificPreparationAdmission,
     ScientificWorkspaceControl,
+    SourcePreviewJob,
     UserSession,
 )
 from app.services.command_receipts import advisory_lock_key
@@ -235,10 +236,15 @@ def expire_preparations(db: Session) -> int:
     )
     db.execute(
         delete(Job).where(
-            Job.kind == PREVIEW_JOB_KIND,
+            or_(
+                and_(Job.kind == PREVIEW_JOB_KIND, ~awaited.exists()),
+                and_(
+                    Job.kind == "source_preview",
+                    ~select(SourcePreviewJob.id).where(SourcePreviewJob.id == Job.id).exists(),
+                ),
+            ),
             or_(Job.finished_at.is_not(None), Job.state == JobState.QUEUED),
             Job.backend_pid.is_(None),
-            ~awaited.exists(),
         )
     )
     result = db.execute(

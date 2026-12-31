@@ -24,10 +24,6 @@ from app.models.domain import (
 )
 from app.services.event_import import event_protections
 from app.services.run_event_times import project_events
-from app.services.run_origin_sample_hours import (
-    RunOriginHoursDisagree,
-    refuse_disagreeing_sample_hours,
-)
 from app.services.run_temporal_boundaries import (
     project_relative_frame_timestamps,
     rebase_timestamp_measurements,
@@ -39,7 +35,7 @@ from app.services.source_sample_fields import reconcile_imports
 _TABLES = ("samples", "sample_imports", "assay_results", "measurement_channels")
 
 
-def take_out(db: Session, source: DataSource) -> None:
+def take_out(db: Session, source: DataSource) -> tuple[int, list[str]]:
     """Save the actual generation, including corrections, outside all live read paths."""
     args = {"source": source.id, "workspace": source.workspace_id}
     if source.source_kind == DataSourceKind.EVENTS:
@@ -70,8 +66,8 @@ def take_out(db: Session, source: DataSource) -> None:
         )
         source.removed_at = utc_now()
         db.flush()
-        return
-    reconcile_imports(db, source, returning=False)
+        return 0, []
+    changes = reconcile_imports(db, source, returning=False)
     # Two imports may share a physical sample and be restored in either order.
     db.execute(
         text("""
@@ -117,6 +113,10 @@ def take_out(db: Session, source: DataSource) -> None:
     )
     source.removed_at = utc_now()
     db.flush()
+    if not changes:
+        return 0, []
+    remaining = db.scalars(select(Sample.id).where(Sample.id.in_(changes.keys()))).all()
+    return len(remaining), sorted({key for sid in remaining for key in changes[sid]})
 
 
 def put_back(db: Session, source: DataSource) -> None:
@@ -208,11 +208,6 @@ def refresh_frame(db: Session, run: Run) -> None:
     previous = run.origin_ts_utc
     if run.origin_kind != RunOriginKind.DECLARED:
         origin = _earliest(db, run.id)
-        if run.origin_ts_utc is None and origin is not None:
-            try:
-                refuse_disagreeing_sample_hours(db, run.id, origin)
-            except RunOriginHoursDisagree as exc:
-                raise Refusal(RefusalKind.CONFLICT, exc.code, message=str(exc)) from exc
         if origin is None:
             supplied = (
                 select(SampleImport.reported["sample_time_hours"].as_float())

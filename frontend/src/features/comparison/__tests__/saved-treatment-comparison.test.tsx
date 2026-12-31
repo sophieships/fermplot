@@ -117,7 +117,9 @@ describe('a saved treatment comparison', () => {
     await openSaved(frozenTreatments(undefined, { view: 'overlay' }));
     const overlay = within(await screen.findByTestId('compare-overlay'));
     expect(overlay.getAllByTestId('overlay-metric-key')).toHaveLength(2);
-    expect(overlay.queryByRole('button')).not.toBeInTheDocument();
+    expect(overlay.getAllByRole('button')).toEqual([
+      overlay.getByRole('button', { name: 'Export figure' }),
+    ]);
   });
 
   it('shows no hour zero for a run without the event its hours count from', async () => {
@@ -314,7 +316,7 @@ describe('a saved treatment comparison', () => {
         probes.map((probe) => `Product Concentration · probe ${probe}`)
       );
       const overlay = screen.getByTestId('compare-overlay');
-      expect(overlay).toHaveTextContent(`Overlay· ${count}Product`);
+      expect(overlay).toHaveTextContent(`· ${count}Product`);
       expect(
         within(overlay).getByRole('img', { name: new RegExp(`^${count} for 2 treatments`) })
       ).toBeVisible();

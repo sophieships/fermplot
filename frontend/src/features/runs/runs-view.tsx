@@ -2,11 +2,9 @@ import { IconUpload } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { RunsOnboarding } from '@/components/runs-onboarding';
 import { Button } from '@/components/ui/button';
 import { useCommandReplay } from '@/hooks/use-command-replay';
 import { useUnitSymbols } from '@/hooks/use-unit-symbols';
@@ -27,12 +25,14 @@ import { runKeys } from '@/lib/run-query-keys';
 import { DEFAULT_RUNS_SORT } from '@/lib/run-sort';
 import type { GroupingOption, RunsDensity, RunView } from '@/lib/run-types';
 import { readStored, writeStored } from '@/lib/storage';
+import { toast } from '@/lib/toast';
 import { MAX_COMPARISON_RUNS, MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
+import { RunSetupButton } from './components/run-setup-button';
 import { RunsNoMatches } from './components/runs-empty-state';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
@@ -53,6 +53,11 @@ import {
   runWriteErrorMessage,
 } from './lib/run-write';
 import { buildSummaryColumns } from './lib/summary-columns';
+
+const RunsOnboarding = dynamic(
+  () => import('@/components/runs-onboarding').then((m) => m.RunsOnboarding),
+  { loading: () => <RunsSkeleton /> }
+);
 
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   loading: () => <RunsTableSkeleton />,
@@ -522,12 +527,15 @@ function RunsViewContent() {
         titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
         actions={
           !onboarding && (
-            <Button variant="cta" asChild>
-              <Link to="/upload">
-                <IconUpload aria-hidden="true" className="size-4" />
-                Upload
-              </Link>
-            </Button>
+            <>
+              <RunSetupButton reload={reload} />
+              <Button variant="cta" asChild>
+                <Link to="/upload">
+                  <IconUpload aria-hidden="true" className="size-4" />
+                  Upload
+                </Link>
+              </Button>
+            </>
           )
         }
       >
@@ -624,9 +632,8 @@ function RunsViewContent() {
             }}
           />
 
-          {/* min-h-0: without it the flex item's automatic minimum is its content height and the
-              column overflows instead of scrolling. */}
-          <div className="min-h-0 flex-1">
+          {/* Leave room for rows between the sticky header and pagination at high zoom. */}
+          <div className="min-h-56 flex-1">
             <RunsTable
               runs={runs}
               loading={loading}
@@ -659,6 +666,8 @@ function RunsViewContent() {
           <SelectionToolbar
             ref={barRef}
             selectedCount={selectionCount}
+            reload={reload}
+            runIds={[...selectedRunIds]}
             compareLimit={MAX_COMPARISON_RUNS}
             docked={dockedBar}
             onClearSelection={clearSelection}

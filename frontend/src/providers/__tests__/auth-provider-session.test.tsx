@@ -119,7 +119,9 @@ describe('AuthProvider sessions', () => {
       expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
     });
 
-    expect([...tab.keys()]).toEqual([own, 'other-tab-state']);
+    expect(tab.has(own)).toBe(true);
+    expect(tab.has('other-tab-state')).toBe(true);
+    expect(tab.has('fermplot.signed-in.alice:ws-1.command.things.make.t1')).toBe(false);
   });
 
   it('removes every signed-in entry from the tab when the identity load finds no session', async () => {

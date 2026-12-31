@@ -9,6 +9,8 @@ import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type ChannelChoice, choicesFor, rulesOf, unitMissing } from '../lib/channel-choices';
 
+import { type SavedLayout, trackReview, useReplaceReview } from './source-review';
+
 const NO_RULES: ChannelRules = {};
 const NO_EDITS: Readonly<Record<string, ChannelChoice>> = {};
 const EVERY_CHANNEL = () => true;
@@ -25,15 +27,21 @@ export function previewOptions(
     queryFn:
       stagedId === null || layout === null
         ? skipToken
-        : async ({ signal }) => ({
-            profile: layout,
-            channels,
-            preview: await sourceFilesAPI.preview(
-              stagedId,
-              { layout_profile: layout, channels, timezone: zone },
-              { signal }
-            ),
-          }),
+        : async ({ signal, client, queryKey }) => {
+            const read = (offset?: number) =>
+              sourceFilesAPI.preview(
+                stagedId,
+                { layout_profile: layout, channels, timezone: zone, omission_offset: offset },
+                { signal },
+                trackReview(client, scopeKey, stagedId, offset ? [...queryKey, offset] : queryKey)
+              );
+            return {
+              profile: layout,
+              channels,
+              preview: await read(),
+              loadOmissions: async (offset: number) => (await read(offset)).accounting?.omissions,
+            };
+          },
     retry: false,
   });
 }
@@ -51,12 +59,19 @@ export function useRulePreview(
     kept = NO_RULES,
     editable = EVERY_CHANNEL,
     repair = false,
-  }: { kept?: ChannelRules; editable?: (channel: string) => boolean; repair?: boolean } = {}
+    initialEdits,
+  }: {
+    initialEdits?: SavedLayout['edited'];
+    kept?: ChannelRules;
+    editable?: (channel: string) => boolean;
+    repair?: boolean;
+  } = {}
 ) {
   const { scopeKey } = useCurrentUser();
+  const replaceReview = useReplaceReview(scopeKey, stagedId);
   const [edited, setEdited] = useState<
     Readonly<Record<string, Readonly<Record<string, ChannelChoice>>>>
-  >({});
+  >(initialEdits ?? {});
   // A channel name on another sheet or under another header is another column, so edits
   // stay with the table they were made on.
   const table = JSON.stringify([layout?.container, layout?.header]);
@@ -69,7 +84,7 @@ export function useRulePreview(
 
   // The series a person sets rules on come from the preview without them, so a rule never
   // changes which channels are offered.
-  const listing = useQuery(previewUnder(kept));
+  const listing = useQuery({ ...previewUnder(kept), staleTime: Number.POSITIVE_INFINITY });
   const invalidRule =
     repair &&
     isAPIError(listing.error) &&
@@ -111,15 +126,21 @@ export function useRulePreview(
   const changed = repair
     ? new Map([...choices].filter(([channel]) => Object.hasOwn(edits, channel)))
     : choices;
-  const preview = useQuery(previewUnder({ ...kept, ...rulesOf(changed) }));
+  const adjusted = useQuery({
+    ...previewUnder({ ...kept, ...rulesOf(changed) }),
+    enabled: !!shown && changed.size > 0,
+  });
+  const preview = shown && changed.size ? adjusted : read;
   const units = useUnitList();
 
   return {
     preview,
     listing: shown,
+    edited,
     choices,
     unitMissing: unitMissing(changed, new Set(units?.map((unit) => unit.id))),
-    choose: (channel: string, choice: ChannelChoice | null) =>
+    choose: (channel: string, choice: ChannelChoice | null) => {
+      replaceReview();
       setEdited((current) => {
         const mine = current[table] ?? NO_EDITS;
         return {
@@ -129,7 +150,8 @@ export function useRulePreview(
               ? Object.fromEntries(Object.entries(mine).filter(([key]) => key !== channel))
               : { ...mine, [channel]: choice },
         };
-      }),
+      });
+    },
   };
 }
 

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
@@ -27,6 +26,7 @@ import {
   validateChangeReason,
 } from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 import { useOrganisms } from '../hooks/use-organisms';
 import { useRunCommand } from '../hooks/use-run-command';
 import { ORGANISM_DENIED } from '../lib/run-write';

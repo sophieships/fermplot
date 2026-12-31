@@ -10,7 +10,7 @@ from app.api.version_input import Promotion, read_version
 from app.core.digests import payload_digest
 from app.core.run_status import RunStatus
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, DataSourceKind, Run, TargetType
+from app.models.domain import AuditAction, DataSource, DataSourceKind, Run, TargetType
 from app.schemas.source_changes import ConfirmSourceChange, SourceChange, SourceReview
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -23,6 +23,14 @@ from app.services.source_removal import put_back, refresh_frame, take_out
 from app.services.source_versions import compare_source_versions
 
 __all__ = ["publish_change", "stage_change"]
+
+
+def _newer(source: DataSource) -> Refusal:
+    return Refusal(
+        RefusalKind.CONFLICT,
+        "newer_source_exists",
+        message=f"Restore the most recent version of {source.source_name} first.",
+    )
 
 
 def _changed() -> Refusal:
@@ -84,17 +92,13 @@ def stage_change(
             db.refresh(swap, with_for_update=True)
             _idle(db, swap.id)
             if swap.replaced_by_id is not None:
-                raise Refusal(
-                    RefusalKind.CONFLICT,
-                    "newer_source_exists",
-                    message="Restore the most recent version first.",
-                )
+                raise _newer(swap)
 
             if swap.removed_at is None:
                 metrics = live_metrics(db, other)
                 total = sample_count(db, other)
                 lost = source_impact(db, other, swap)
-                take_out(db, swap)
+                lost = lost.with_cleared_fields(*take_out(db, swap))
                 if other is not run:
                     refresh_frame(db, other)
                 displaced.append(
@@ -136,7 +140,7 @@ def stage_change(
             },
         )
     if change.action in ("remove", "replace"):
-        take_out(db, source)
+        impact = impact.with_cleared_fields(*take_out(db, source))
     refresh_frame(db, run)
     impact = impact.model_copy(
         update={

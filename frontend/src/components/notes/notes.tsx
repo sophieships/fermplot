@@ -24,7 +24,7 @@ import * as runData from '@/lib/run-data-query';
 import { textareaClass } from '@/lib/textarea-class';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { emptyDraft, NoteComposer } from './note-composer';
+import { type ChartPin, emptyDraft, NoteComposer } from './note-composer';
 import { NotePinContext } from './note-pins';
 
 function linkedText(text: string) {
@@ -140,6 +140,16 @@ function Discussion({ subject, id, children, run }: NotesProps) {
     setExpanded([]);
     if (subject === 'run') void notes.refetch();
     setOpen(true);
+  }
+  function add(pin: ChartPin) {
+    setDraft({
+      ...emptyDraft,
+      text: draft.text || (pin.point ? '' : pin.channel + ' · '),
+      mode: pin.point ? 'reading' : 'time',
+      hours: String(pin.hours),
+      pin,
+    });
+    show([]);
   }
   function entry(note: Note) {
     const { id, edited_at } = note;
@@ -308,7 +318,16 @@ function Discussion({ subject, id, children, run }: NotesProps) {
           )}
         </DialogContent>
       </Dialog>
-      <NotePinContext value={{ notes: rows, show, source }}>{children}</NotePinContext>
+      <NotePinContext
+        value={{
+          notes: rows,
+          show,
+          source,
+          add: canWrite && subject === 'run' && !write.busy ? add : undefined,
+        }}
+      >
+        {children}
+      </NotePinContext>
     </>
   );
 }

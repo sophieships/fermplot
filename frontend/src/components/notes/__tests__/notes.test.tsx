@@ -109,7 +109,7 @@ it('pins an experiment discussion to a chosen run and lets a second member reply
   await user.type(screen.getByRole('textbox', { name: 'New note' }), 'Was the pump checked?');
   await user.click(screen.getByRole('combobox', { name: 'Pin note' }));
   await user.click(await screen.findByRole('option', { name: 'Pin to time' }));
-  await user.type(screen.getByRole('spinbutton'), '14');
+  await user.type(screen.getByLabelText('Elapsed hours'), '14,5');
   await user.click(await screen.findByText('Load more runs'));
   await user.click(screen.getByRole('combobox', { name: 'Run' }));
   await user.click(await screen.findByRole('option', { name: 'Batch A' }));
@@ -117,7 +117,7 @@ it('pins an experiment discussion to a chosen run and lets a second member reply
   expect(await screen.findByText('Was the pump checked?')).toBeVisible();
   expect(api.lastRequest('post', path).body).toEqual({
     text: original.text,
-    time_hours: 14,
+    time_hours: 14.5,
     run_id: 'run',
   });
   const peer = within(screen.getAllByRole('article')[0]);
@@ -186,7 +186,7 @@ it('sends the chosen source row when readings share an hour and shows the edited
     await user.click(await screen.findByRole('option', { name: choice }));
   }
   await choose('Pin note', /Pin to reading/);
-  await user.type(screen.getByRole('spinbutton'), '20');
+  await user.type(screen.getByLabelText('Elapsed hours'), '20');
   await choose('Metric', /Glucose/);
   await user.click(screen.getByRole('combobox', { name: 'Reading' }));
   const options = await screen.findAllByRole('option');
@@ -272,11 +272,11 @@ it('keeps the draft and pin on Escape and recovers a lost receipt with the same 
   await user.type(screen.getByRole('textbox', { name: 'New note' }), 'Check foam');
   await user.click(screen.getByRole('combobox', { name: 'Pin note' }));
   await user.click(await screen.findByRole('option', { name: 'Pin to time' }));
-  await user.type(screen.getByRole('spinbutton'), '14');
+  await user.type(screen.getByLabelText('Elapsed hours'), '14');
   await user.keyboard('{Escape}');
   await open();
   expect(screen.getByRole('textbox', { name: 'New note' })).toHaveValue('Check foam');
-  expect(screen.getByRole('spinbutton')).toHaveValue(14);
+  expect(screen.getByLabelText('Elapsed hours')).toHaveValue('14');
   await user.click(screen.getByText('Post note'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Retry');
   const first = api.lastRequest('post', path);
@@ -373,11 +373,11 @@ it('leaves the unsent draft behind when switching to another run', async () => {
   await user.type(screen.getByRole('textbox', { name: 'New note' }), 'Only for the first run');
   await user.click(screen.getByRole('combobox', { name: 'Pin note' }));
   await user.click(await screen.findByRole('option', { name: 'Pin to time' }));
-  await user.type(screen.getByRole('spinbutton'), '14');
+  await user.type(screen.getByLabelText('Elapsed hours'), '14');
   await user.keyboard('{Escape}');
   rerender(<Notes subject="run" id="second" />);
   await open();
   expect(screen.getByRole('textbox', { name: 'New note' })).toHaveValue('');
-  expect(screen.queryByRole('spinbutton')).toBeNull();
+  expect(screen.queryByLabelText('Elapsed hours')).toBeNull();
   expect(screen.getByRole('combobox', { name: 'Pin note' })).toHaveTextContent('No pin');
 });

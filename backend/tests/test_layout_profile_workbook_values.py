@@ -3,7 +3,7 @@
 import pytest
 
 from app.services.ingestion_failure_messages import safe_failure_message
-from tests.layout_profile_fixtures import readings
+from tests.layout_profile_fixtures import HOURS, readings, value
 from tests.workbook_fixtures import (
     DATE,
     DURATION,
@@ -19,6 +19,7 @@ from tests.workbook_fixtures import (
     part,
     read_ok,
     refusal,
+    sheet_profile,
     with_part,
     worksheet,
 )
@@ -114,21 +115,24 @@ def test_a_value_split_across_read_chunks_or_a_text_value_with_a_reference_reads
     assert [record[-1] for record in readings(result)] == [7.123456, 7.1]
 
 
-@pytest.mark.parametrize("style", [PERCENT, PERCENT_HUNDREDTHS, PERCENT_CUSTOM, THOUSANDS])
+@pytest.mark.parametrize("style", [PERCENT, PERCENT_HUNDREDTHS, PERCENT_CUSTOM])
 @pytest.mark.parametrize("source", ["row", "column"])
-def test_a_scaling_format_a_cell_takes_from_its_row_or_column_refuses(style, source):
-    fields = {"row_styles": [(2, style)]} if source == "row" else {"column_styles": [(2, 2, style)]}
-    rows = [["Time (h)", "pH"], [Cell(0, PLAIN), 0.45], [1, 0.5]]
-
-    code, context = refusal(one_sheet(rows, **fields), ELAPSED)
-
-    assert (code, context["cell"], context["format"]) == (
-        "layout_display_scaled",
-        "'Vessel 1'!B2",
-        {PERCENT: "0%", PERCENT_HUNDREDTHS: "0.00%", PERCENT_CUSTOM: '0.0" pct"%'}.get(
-            style, '#,##0,"k"'
-        ),
+def test_a_percent_format_a_cell_takes_from_its_row_or_column_reads_percent_points(style, source):
+    header = ["Time (h)", "DO"]
+    rows = [header, [Cell(0, PLAIN), 0.45]]
+    data = (
+        one_sheet(rows, row_styles=[(2, style)])
+        if source == "row"
+        else one_sheet(rows, column_styles=[(2, 2, style)])
     )
+    (record,) = read_ok(data, sheet_profile(header, [HOURS, value()]))["raw_records"]
+    assert (record["value_raw"], record["value_numeric"], record["unit_raw"]) == ("0.45", 45, "%")
+
+
+def test_an_inherited_thousands_scale_still_refuses():
+    data = one_sheet(ROWS, column_styles=[(2, 2, THOUSANDS)])
+    code, context = refusal(data, ELAPSED)
+    assert (code, context["cell"]) == ("layout_display_scaled", "'Vessel 1'!B2")
 
 
 def test_a_cell_s_own_style_wins_over_its_row_s_and_a_row_without_custom_format_has_none():
@@ -160,9 +164,8 @@ def test_a_styles_part_moved_by_its_relationship_still_formats_its_cells():
     plain = _styles("", '<xf numFmtId="0"/>' * 11)
     moved = with_part(with_part(data, "xl/theme/moved.xml", part(data, STYLES)), RELS, rels)
 
-    code, context = refusal(with_part(moved, STYLES, plain), ELAPSED)
-
-    assert (code, context["cell"]) == ("layout_display_scaled", "'Vessel 1'!B2")
+    result = read_ok(with_part(moved, STYLES, plain), ELAPSED)
+    assert readings(result) == [(1, "pH", "%", 0.0, None, 45)]
 
 
 def test_a_part_the_workbook_reads_twice_refuses():
@@ -240,13 +243,8 @@ def test_a_number_format_without_a_code_leaves_its_built_in_format():
     styles = _styles('<numFmt numFmtId="9"/>', '<xf numFmtId="0"/><xf numFmtId="9"/>')
     data = _cells('<row r="2"><c r="A2"><v>0</v></c><c r="B2" s="1"><v>0.45</v></c></row>')
 
-    code, context = refusal(with_part(data, STYLES, styles), ELAPSED)
-
-    assert (code, context["cell"], context["format"]) == (
-        "layout_display_scaled",
-        "'Vessel 1'!B2",
-        "0%",
-    )
+    result = read_ok(with_part(data, STYLES, styles), ELAPSED)
+    assert readings(result) == [(1, "pH", "%", 0.0, None, 45)]
 
 
 def test_two_number_formats_with_one_id_refuse():
