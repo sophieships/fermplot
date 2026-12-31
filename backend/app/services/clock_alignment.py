@@ -28,6 +28,7 @@ from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.channel_rules import stale_rules_by_revision
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.import_omissions import import_omissions, omission_page
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_profile_references import source_profile_references
 
@@ -45,7 +46,13 @@ def visible_data_source(db: Session, workspace_id: UUID, data_source_id: UUID) -
 
 
 def list_run_data_sources(
-    db: Session, workspace_id: UUID, run_id: UUID, *, limit: int, offset: int
+    db: Session,
+    workspace_id: UUID,
+    run_id: UUID,
+    *,
+    limit: int,
+    offset: int,
+    omission_offset: int = 0,
 ) -> RunDataSourceListResponse:
     """Return a page of the run's data sources, oldest first, each with its alignment.
 
@@ -69,6 +76,7 @@ def list_run_data_sources(
         .limit(limit)
         .offset(offset)
     ).all()
+    reports = import_omissions(db, (source.id for source, _, _ in rows))
     profiles = source_profile_references(db, (source for source, _, _ in rows))
     pins = {
         source.channel_rules_revision_id
@@ -115,6 +123,7 @@ def list_run_data_sources(
                 ),
                 source_profile=profiles.get(source.id),
                 channel_rules_revision_id=source.channel_rules_revision_id,
+                omissions=omission_page(reports.get(source.id, []), omission_offset),
                 rules_stale=source.channel_rules_revision_id in stale_pins,
             )
             for source, filename, alignment in rows
@@ -152,14 +161,14 @@ def _locked(
     db: Session, context: CommandContext, data_source_id: UUID
 ) -> tuple[Run, DataSource, SourceClockAlignment | None]:
     source = visible_data_source(db, context.workspace_id, data_source_id)
-    db.refresh(source, with_for_update=True)
-    if source.removed_at is not None:
-        raise NotVisible()
     run = db.scalars(
         select(Run)
         .where(Run.workspace_id == context.workspace_id, Run.id == source.run_id)
         .with_for_update()
     ).one()
+    db.refresh(source, with_for_update=True)
+    if source.removed_at is not None:
+        raise NotVisible()
     return run, source, source_alignment(db, run.id, source.id, lock=True)
 
 

@@ -1,9 +1,9 @@
-import { IconDownload } from '@tabler/icons-react';
+import { IconDeviceDesktop, IconDownload, IconMoon, IconSun } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { useTheme } from '@/components/theme-provider';
+import { THEME_CYCLE } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,12 +12,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { workspaceExportAPI } from '@/lib/api/endpoints/workspace-export';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { canManageAgentCredentials } from '@/lib/credential-management';
 import { downloadFile } from '@/lib/download';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 import { isWorkspaceAdmin } from '@/lib/workspace-admin';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -121,5 +124,37 @@ export function SettingsModal(): React.ReactElement {
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ThemeToggle(): React.ReactElement {
+  const { theme, setTheme } = useTheme();
+
+  return (
+    <div className="space-y-3">
+      <Label>Theme</Label>
+      <ToggleGroup
+        type="single"
+        value={theme}
+        onValueChange={(value) => {
+          const choice = THEME_CYCLE.find((option) => option === value);
+          if (choice) setTheme(choice);
+        }}
+        className="grid w-full grid-cols-3"
+      >
+        <ToggleGroupItem value="light" aria-label="Light theme" layout="stacked">
+          <IconSun className="h-4 w-4" />
+          <span className="text-xs">Light</span>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="dark" aria-label="Dark theme" layout="stacked">
+          <IconMoon className="h-4 w-4" />
+          <span className="text-xs">Dark</span>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="system" aria-label="System theme" layout="stacked">
+          <IconDeviceDesktop className="h-4 w-4" />
+          <span className="text-xs">System</span>
+        </ToggleGroupItem>
+      </ToggleGroup>
+    </div>
   );
 }

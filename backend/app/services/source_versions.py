@@ -13,6 +13,7 @@ from app.models.domain import CurationAction, DataSource, MeasurementChannel
 from app.schemas.source_changes import ChangedReading, VersionComparison
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
+from app.services.curation_errors import CurationConflictError
 from app.services.curation_target_identity import SourceCell, identity_cell
 
 
@@ -93,14 +94,26 @@ def _carry(
             service.add_deviation_note(targets, ctx=audit, note=action.note or "", reason=reason)
         elif action.action_type == "edit_value":
             after = (action.after_state or {})["measurements"][0]
-            service.edit_value(
-                targets[0],
-                ctx=audit,
-                reason=reason,
-                value_numeric=after["value_numeric"],
-                measurement_type_id=UUID(after["measurement_type_id"]),
-                unit=after["unit"],
-            )
+            try:
+                service.edit_value(
+                    targets[0],
+                    ctx=audit,
+                    reason=reason,
+                    value_numeric=after["value_numeric"],
+                    measurement_type_id=UUID(after["measurement_type_id"]),
+                    unit=after["unit"],
+                )
+            except CurationConflictError as exc:
+                if (
+                    not isinstance(exc.detail, dict)
+                    or exc.detail.get("code") != "point_channel_changed"
+                ):
+                    raise
+                original = identity_cell((action.target_identity or [])[0])
+                skipped.append(
+                    f"Value edit · {original.column_name}, row {original.row_index} "
+                    "(metric or unit changed)"
+                )
         elif action.action_type == "restore_quality":
             quality = (action.after_state or {})["measurements"][0]["quality"]
             service.restore_quality(targets, ctx=audit, reason=reason, quality=quality)

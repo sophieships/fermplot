@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { accessRequestKeys } from '@/hooks/use-pending-access-request-count';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
@@ -12,6 +11,7 @@ import { usersAPI } from '@/lib/api/endpoints/users';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { oidcMode } from '@/lib/auth-mode';
+import { toast } from '@/lib/toast';
 import type { ApproveAccessRequestBody } from '@/lib/validation/access-request.schema';
 
 function errorMessage(error: unknown, action: string): string {

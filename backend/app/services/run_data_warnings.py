@@ -106,4 +106,14 @@ def _unresolved_unit_warnings(job_details: Sequence[dict[str, Any]]) -> list[Run
 def run_data_warnings(db: Session, actor: Principal, run_id: str) -> list[RunDataWarning]:
     """Collect every run-level warning about the curated rows behind a data response."""
     job_details = _canonical_job_step_details(db, actor, run_id)
-    return _duplicate_time_warnings(job_details) + _unresolved_unit_warnings(job_details)
+    warnings = _duplicate_time_warnings(job_details) + _unresolved_unit_warnings(job_details)
+    omitted = sum((detail.get("result") or {}).get("omitted_readings", 0) for detail in job_details)
+    if omitted:
+        warnings.append(
+            RunDataWarning(
+                code="import_gap",
+                message=f"{omitted} readings left out during import. See Data sources for details.",
+                count=omitted,
+            )
+        )
+    return warnings

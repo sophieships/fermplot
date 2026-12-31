@@ -43,7 +43,7 @@ def approval(splitting):
     profile_id, revision_id = _approved_revision(client, {}, example, layout)
     with Session(engine) as db:
         reviewed = db.get_one(SourceProfileRevision, UUID(revision_id)).layout_fingerprint
-        job_id = db.scalars(select(Job.id)).one()
+        job_id = db.scalars(select(Job.id).where(Job.kind == "source_profile_tables")).one()
     assert not _recorded(engine, reviewed)
     return client, engine, profile_id, reviewed, job_id, file_ids
 

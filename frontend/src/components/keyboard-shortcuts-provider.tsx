@@ -29,18 +29,33 @@ export function KeyboardShortcutsProvider({
     [openModalId]
   );
 
-  const openModal = React.useCallback((modalId: ModalId) => {
-    setOpenModalId(modalId);
+  const [loadSearch, setLoadSearch] = React.useState(false);
+  const [loadModals, setLoadModals] = React.useState(false);
+  const preloadModal = React.useCallback((modalId: ModalId) => {
+    if (modalId === 'search') setLoadSearch(true);
+    else setLoadModals(true);
   }, []);
+
+  const openModal = React.useCallback(
+    (modalId: ModalId) => {
+      preloadModal(modalId);
+      setOpenModalId(modalId);
+    },
+    [preloadModal]
+  );
 
   // Scoped: a dialog's onOpenChange fires while another dialog replaces it.
   const closeModal = React.useCallback((modalId: ModalId) => {
     setOpenModalId((current) => (current === modalId ? null : current));
   }, []);
 
-  const toggleModal = React.useCallback((modalId: ModalId) => {
-    setOpenModalId((current) => (current === modalId ? null : modalId));
-  }, []);
+  const toggleModal = React.useCallback(
+    (modalId: ModalId) => {
+      preloadModal(modalId);
+      setOpenModalId((current) => (current === modalId ? null : modalId));
+    },
+    [preloadModal]
+  );
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -80,12 +95,15 @@ export function KeyboardShortcutsProvider({
     () => ({
       shortcuts: KEYBOARD_SHORTCUTS,
       isModalOpen,
+      loadSearch,
+      loadModals,
+      preloadModal,
       openModal,
       closeModal,
       toggleModal,
       isMac,
     }),
-    [isModalOpen, openModal, closeModal, toggleModal, isMac]
+    [isModalOpen, loadSearch, loadModals, preloadModal, openModal, closeModal, toggleModal, isMac]
   );
 
   return (

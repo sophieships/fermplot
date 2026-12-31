@@ -45,6 +45,7 @@ from app.services.command_receipts import (
     CommandResult,
     replay_retry,
 )
+from app.services.run_drafts import taken_names
 from app.services.source_profiles import check_upload_revision
 from app.services.staged_source_files import claim_staged_file, new_run_name
 
@@ -218,9 +219,7 @@ def queue_plain_upload(
                 raise workspace_not_found()
             if run.timezone is None and interpretation.timezone is not None:
                 run.timezone = interpretation.timezone
-            duplicate = find_duplicate_datasource(
-                db, str(run.id), checksum, interpretation.fingerprint
-            )
+            duplicate = find_duplicate_datasource(db, run, checksum, interpretation.fingerprint)
             if duplicate is not None:
                 if duplicate.source_kind != staged.source_kind:
                     raise HTTPException(status_code=409, detail=_SOURCE_KIND_CONFLICT)
@@ -237,15 +236,20 @@ def queue_plain_upload(
                     "reusing data source %s for checksum %s (actor=%s)",
                 )
 
+        if staged.new_run_name is not None and taken_names(db, workspace_id, {staged.new_run_name}):
+            raise Refusal(RefusalKind.CONFLICT, "run_name_taken")
         savepoint = db.begin_nested()
         try:
-            run_name = new_run_name(db, safe_name, staged.source_profile_revision_id, claimed)
+            run_name = staged.new_run_name or new_run_name(
+                db, safe_name, staged.source_profile_revision_id, claimed
+            )
             if claimed is not None:
                 db.delete(claimed)
             uploaded = new_uploaded_file(db, staged, workspace_id, timezone)
             if run is None:
                 run, source = create_run_and_datasource(
                     db,
+                    drop_created=staged.new_run_name is not None,
                     safe_name=safe_name,
                     interpretation=interpretation,
                     uploaded_file=uploaded,
@@ -274,9 +278,7 @@ def queue_plain_upload(
             savepoint.rollback()
             if run is None or not is_duplicate_checksum_integrity_error(exc):
                 raise
-            duplicate = find_duplicate_datasource(
-                db, str(run.id), checksum, interpretation.fingerprint
-            )
+            duplicate = find_duplicate_datasource(db, run, checksum, interpretation.fingerprint)
             if duplicate is None:
                 raise Refusal(
                     RefusalKind.CONFLICT,

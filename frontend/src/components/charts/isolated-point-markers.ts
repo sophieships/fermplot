@@ -9,7 +9,7 @@ export function isolatedPointSeries(
   points: readonly [number, number | null][],
   style: Pick<ScatterSeriesOption, 'id' | 'name' | 'symbol' | 'yAxisIndex'> & { color: string },
   flaggedPoints: readonly FlaggedPoint[]
-): ScatterSeriesOption[] {
+): (ScatterSeriesOption & { decoration: true })[] {
   const isolated = isolatedPoints(points);
   if (isolated.length === 0) return [];
   const flagged = new Set(flaggedPoints.map(({ hours, value }) => `${hours}:${value}`));
@@ -19,6 +19,7 @@ export function isolatedPointSeries(
   return [
     {
       type: 'scatter',
+      decoration: true,
       symbol: 'circle',
       ...series,
       data,

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { lazy, Suspense, useState } from 'react';
+import { ImportOmissions } from '@/components/import-omissions';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
@@ -175,6 +176,17 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                           </Badge>
                         )}
                     </div>
+                    <ImportOmissions
+                      groups={source.omissions}
+                      load={async (start) => {
+                        const page = await dataSourcesAPI.listForRun(runId, {
+                          limit: SOURCES_PAGE_SIZE,
+                          offset,
+                          omission_offset: start,
+                        });
+                        return page.data_sources.find((item) => item.id === source.id)?.omissions;
+                      }}
+                    />
                   </TableCell>
                   <TableCell>
                     {source.source_profile && (

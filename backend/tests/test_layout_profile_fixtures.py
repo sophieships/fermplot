@@ -273,10 +273,14 @@ def test_a_declared_origin_measures_timestamp_hours_from_itself():
     assert result["metadata"]["origin_ts_utc"] == origin
 
 
-def test_a_decimal_comma_file_read_with_a_decimal_point_refuses_rather_than_misreads():
+def test_a_decimal_comma_file_read_with_a_decimal_point_keeps_only_unambiguous_values():
     layout = profile(["Time (h)", TEMP, "DO (%)"], [HOURS, value(), value()])
 
     result = execute(stress_bytes("decimal_comma_partial.csv"), layout, timezone=None)
 
-    assert result["raw_records"] == []
-    assert (result["error_code"], result["error_context"]["row"]) == ("value_not_numeric", 2)
+    assert [record["value_numeric"] for record in result["raw_records"]] == [50, 49]
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert [(item["cell"], item["text"]) for item in group["items"]] == [
+        ("R2C2", "37,0"),
+        ("R3C2", "37,5"),
+    ]

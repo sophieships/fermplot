@@ -33,7 +33,13 @@ import {
   replayKey,
   serveProfileCommands,
 } from '../../__tests__/upload-api';
-import { overBound, STAGED, twoChannelInspection, twoChannels } from './layout-review-fixtures';
+import {
+  overBound,
+  STAGED,
+  semicolon,
+  twoChannelInspection,
+  twoChannels,
+} from './layout-review-fixtures';
 import {
   approveButton,
   onUpload,
@@ -72,6 +78,19 @@ beforeEach(() => {
   serveProfileCommands(api, { target: 'samples' });
 });
 
+it('names the saved date order and shows both ends when this file is ambiguous', async () => {
+  serveProfileCommands(api, {
+    target: 'timeseries',
+    columns: [{ role: 'time', time: { format: 'month_first' } }],
+  });
+  openMatched([profileMatch('exact')], semicolon);
+  expect(
+    await screen.findByText(
+      /saved layout uses month first.*1 Nov 2026, 13:00 UTC.*1 Nov 2026, 14:00 UTC/
+    )
+  ).toBeVisible();
+});
+
 it('uploads under the one profile revision a file matches exactly, after preview', async () => {
   const match = profileMatch('exact');
   openMatched([match]);
@@ -94,6 +113,14 @@ it('uploads under the one profile revision a file matches exactly, after preview
     timezone: 'UTC',
   });
   expect(api.requestsTo('post', APPROVE)).toEqual([]);
+});
+
+it('names the series a matching profile will import before upload', async () => {
+  serveProfileCommands(api, { ...LAYOUT, series: { select: 'Bench-02' } });
+  openMatched([profileMatch('exact')]);
+
+  expect(await screen.findByText('Selected series: Bench-02')).toBeVisible();
+  expect(onUpload).not.toHaveBeenCalled();
 });
 
 it('shows the preview limit and uploads an exact match using the loaded revision', async () => {

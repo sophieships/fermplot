@@ -3,6 +3,10 @@ import { defineConfig } from '@playwright/test';
 const frontendOrigin = process.env.BROWSER_FRONTEND_ORIGIN;
 const backendOrigin = process.env.BACKEND_URL;
 const pilot = process.env.FERMPLOT_OPEN_RUN_PILOT === '1';
+const browserName = pilot ? 'chromium' : (process.env.BROWSER_ENGINE ?? 'chromium');
+if (browserName !== 'chromium' && browserName !== 'firefox' && browserName !== 'webkit') {
+  throw new Error('Choose chromium, firefox or webkit');
+}
 const app = pilot ? 'scripts.performance.open_run_server:app' : 'app.main:app';
 const gracefulShutdown = { signal: 'SIGTERM', timeout: 5_000 } as const;
 
@@ -31,7 +35,7 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: frontendOrigin,
-    browserName: 'chromium',
+    browserName,
     trace: 'on-first-retry',
     ...(pilot && {
       viewport: { width: 1440, height: 960 },

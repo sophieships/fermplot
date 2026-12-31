@@ -1,10 +1,11 @@
 """Preview a staged source file under a layout profile without writing."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import groupby, islice
 from pathlib import Path
-from typing import Any, BinaryIO
+from threading import Event
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,12 +14,12 @@ from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile import (
     LAYOUT_BOUND_EXCEEDED,
     LAYOUT_UNIT_CONFLICT,
+    MAX_RECORDS,
     LayoutProfile,
     LayoutRefusal,
     admit_name,
     echo,
     fingerprint_layout,
-    list_series,
     preview_samples,
     profile_digest,
 )
@@ -39,7 +40,9 @@ from app.schemas.source_files import (
     SeriesRead,
     SourceCellRead,
     SourceFilePreview,
+    SourceFilePreviewRequest,
     SourceFileRefusalRead,
+    SpecifiedSchemaRequest,
     UnitRef,
 )
 from app.services.channel_rules import (
@@ -57,8 +60,10 @@ from app.services.empty_ingestion import (
     unparsed_failure,
 )
 from app.services.gas_flow_check import GasProblem
+from app.services.import_omissions import omission_page
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
+from app.services.preview_records import PreviewRecords
 from app.services.scientific_catalog import (
     metric_row_fingerprints,
     unit_evidence_fingerprints,
@@ -67,12 +72,12 @@ from app.services.scientific_catalog import (
 from app.services.scientific_eligibility import UnitFingerprints, channel_ineligibility_reason
 from app.services.species_conversion import load_species_rows
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
+from app.services.upload_storage import MAX_FILE_SIZE
 
 PREVIEW_KIND = "layout_preview"
 PREVIEW_BOUND_EXCEEDED = "preview_bound_exceeded"
-MIB = 1024 * 1024
-PREVIEW_BYTES = {"delimited": 5 * MIB, "workbook": 3 * MIB}
-PREVIEW_RECORDS = 300_000
+PREVIEW_BYTES = {"delimited": MAX_FILE_SIZE, "workbook": MAX_FILE_SIZE}
+PREVIEW_RECORDS = MAX_RECORDS
 _RECORDED = frozenset({"step", "code", "message"})
 
 
@@ -92,25 +97,22 @@ def _past_bound(bound: str, limit: int, found: int) -> Refusal:
     return Refusal(
         RefusalKind.TOO_LARGE,
         PREVIEW_BOUND_EXCEEDED,
-        message=f"The file exceeds the preview's {bound} bound: {found} is over {limit}",
+        message=f"More than {limit:,} {bound}. Split the file into smaller parts and upload again.",
         bound=bound,
         limit=limit,
         found=found,
     )
 
 
-def _admit(size: int, limit: int) -> None:
-    if size > limit:
-        raise _past_bound("bytes", limit, size)
-
-
-def admit_size(row: StagedSourceFile, container: str) -> None:
+def admit_size(row: StagedSourceFile, container: str, *, limit: int = MAX_FILE_SIZE) -> None:
     """Refuse a staged file over the preview's byte bound for its container.
 
     Raises:
         Refusal: ``preview_bound_exceeded`` naming the ``bytes`` bound.
     """
-    _admit(row.size_bytes, PREVIEW_BYTES[container])
+    limit = min(limit, PREVIEW_BYTES[container])
+    if row.size_bytes > limit:
+        raise _past_bound("bytes", limit, row.size_bytes)
 
 
 def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead]:
@@ -145,7 +147,6 @@ class _Channel:
         self.first = self.last = record
 
     def add(self, record: RawRecord) -> None:
-        self.count += 1
         self.unit_raw = record["unit_raw"]
         if record["time_hours"] < self.first["time_hours"]:
             self.first = record
@@ -331,6 +332,7 @@ def _read_preview(
     rules: Rules,
     producer: ProfiledTableProducer,
     result: ParseResult,
+    omission_offset: int,
 ) -> SourceFilePreview:
     def refused(code: str, context: Mapping[str, Any]) -> SourceFilePreview:
         return SourceFilePreview(
@@ -353,6 +355,8 @@ def _read_preview(
         if channel is None:
             channel = gathered[record["column_name"]] = _Channel(record)
         channel.add(record)
+    for name, channel in gathered.items():
+        channel.count = result["metadata"]["accounting"]["records_per_channel"][name]
     units = load_unit_resolver(db)
     bindings, conflicts = _bind(db, rules, producer, units, gathered)
     fingerprints = unit_evidence_fingerprints(db)
@@ -396,13 +400,17 @@ def _read_preview(
         ],
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
+            omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
+            missing_channels=sorted(
+                set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
+            ),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
             selected_sample=_selected_sample(result["raw_records"], metadata["first_column"]),
             **{
                 key: value
                 for key, value in metadata["accounting"].items()
-                if key != "records_per_channel"
+                if key not in {"records_per_channel", "omissions", "omitted_channels"}
             },
         ),
         refusal=refusal,
@@ -421,24 +429,14 @@ class Previewed:
     layout_signature: dict[str, Any] | None
 
 
-def preview_staged_file(
-    db: Session,
-    row: StagedSourceFile,
-    path: Path,
-    profile: LayoutProfile,
-    timezone: str | None,
-    rules: Rules,
-) -> SourceFilePreview:
-    return read_staged_file(db, row, path, profile, timezone, rules).preview
-
-
 def read_staged_file(
     db: Session,
     row: StagedSourceFile,
     path: Path,
     profile: LayoutProfile,
-    timezone: str | None,
+    request: SourceFilePreviewRequest | SpecifiedSchemaRequest,
     rules: Rules,
+    stop: Event | None,
 ) -> Previewed:
     """Parse a staged file in full under ``profile`` and bind channels without writing.
 
@@ -451,11 +449,15 @@ def read_staged_file(
         ScientificReadUnavailable: When the catalog snapshot exhausts its budget.
     """
     admit_size(row, profile.container.kind)
+    timezone = request.timezone
     interpretation = profiled_interpretation(profile, timezone)
     result: ParseResult
+    batch = PreviewRecords(profile, stop, request.omission_offset)
     if profile.target == "samples":
         try:
-            result = preview_samples(path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS)
+            result = preview_samples(
+                path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS, batch=batch
+            )
         except LayoutRefusal as exc:
             result = {
                 "success": False,
@@ -467,12 +469,14 @@ def read_staged_file(
             }
     else:
         result = ProfiledTableProducer(interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
-            str(path)
+            str(path), batch=batch
         )
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])
-    return describe_profile_read(db, row, profile, timezone, rules, result)
+    return describe_profile_read(
+        db, row, profile, timezone, rules, result, omission_offset=request.omission_offset
+    )
 
 
 def describe_profile_read(
@@ -482,26 +486,14 @@ def describe_profile_read(
     timezone: str | None,
     rules: Rules,
     result: ParseResult,
+    *,
+    omission_offset: int = 0,
 ) -> Previewed:
     """Bind channels for a completed parse result inside a read-only catalog snapshot."""
     with scientific_read_session(db.get_bind()) as snapshot:
         producer = ProfiledTableProducer(profiled_interpretation(profile, timezone))
-        preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
+        preview = _read_preview(
+            snapshot, row, profile, timezone, rules, producer, result, omission_offset
+        )
     signature = result["metadata"]["layout_signature"] if result["success"] else None
     return Previewed(preview, signature)
-
-
-def staged_series(
-    size: int, source: BinaryIO, profile: LayoutProfile, read: Collection[str] = ()
-) -> list[tuple[str, int]]:
-    """List ``(series_name, count)`` pairs in file order for an unselected profile.
-
-    Check file structure, row identifiers, and series keys across the file. For workbooks,
-    read controls which series-specific time and value cells are checked.
-
-    Raises:
-        Refusal: ``preview_bound_exceeded`` when ``size`` exceeds the container byte bound.
-        LayoutRefusal: When the file, row identity, series key, or a checked cell is invalid.
-    """
-    _admit(size, PREVIEW_BYTES[profile.container.kind])
-    return list_series(source.read(), profile, read)

@@ -18,3 +18,8 @@ export function sessionCapabilities({
     capabilities: { ...contract.capabilities, ...capabilities },
   };
 }
+
+export const writableArtifacts = {
+  enabled: true,
+  operations: [...contract.capabilities.artifacts.operations, 'artifacts.create'],
+};

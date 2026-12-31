@@ -26,6 +26,14 @@ from app.services.source_versions import compare_source_versions
 __all__ = ["publish_change", "stage_change"]
 
 
+def _newer(source: DataSource) -> Refusal:
+    return Refusal(
+        RefusalKind.CONFLICT,
+        "newer_source_exists",
+        message=f"Restore the most recent version of {source.source_name} first.",
+    )
+
+
 def _changed() -> Refusal:
     return Refusal(
         RefusalKind.CONFLICT,
@@ -152,17 +160,13 @@ def stage_change(
             db.refresh(swap, with_for_update=True)
             _idle(db, swap.id)
             if swap.replaced_by_id is not None:
-                raise Refusal(
-                    RefusalKind.CONFLICT,
-                    "newer_source_exists",
-                    message="Restore the most recent version first.",
-                )
+                raise _newer(swap)
             other = runs[swap.run_id]
             if swap.removed_at is None:
                 metrics = live_metrics(db, other)
                 total = sample_count(db, other)
                 lost = source_impact(db, other, swap)
-                take_out(db, swap)
+                lost = lost.with_cleared_fields(*take_out(db, swap))
                 if other is not run:
                     refresh_frame(db, other)
                 displaced.append(
@@ -208,7 +212,7 @@ def stage_change(
             },
         )
     if change.action in ("remove", "replace", "move"):
-        take_out(db, source)
+        impact = impact.with_cleared_fields(*take_out(db, source))
     refresh_frame(db, run)
     impact = impact.model_copy(
         update={

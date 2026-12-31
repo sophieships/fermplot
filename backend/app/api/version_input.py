@@ -74,7 +74,10 @@ def import_again(
     rules_id: UUID | None = None,
 ) -> DataSource:
     """Stage a fresh immutable interpretation in the caller's transaction."""
-    if find_duplicate_datasource(db, str(run.id), checksum, interpretation.fingerprint) is not None:
+    if (
+        find_duplicate_datasource(db, run, checksum, interpretation.fingerprint, earlier=earlier)
+        is not None
+    ):
         raise Refusal(
             RefusalKind.CONFLICT,
             "source_already_present",

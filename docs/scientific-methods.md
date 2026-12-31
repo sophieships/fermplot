@@ -12,6 +12,12 @@ design-of-experiments methods live in [`docs/statistical-methods.md`](statistica
 Authoritative input schemas, refusal codes, and edge-case rules live in the backend
 services and their `@pytest.mark.reference` tests.
 
+## Incomplete time-series imports
+
+Calculations withhold channels with missing readings identified during layout import.
+See [import methods](import-methods.md) for coverage, number formats, date order,
+elapsed time and how omissions affect reported results.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
