@@ -68,6 +68,7 @@ def brief(lab, folder, truth=None):
         job=lab.job,
         files=[str(folder / name) for name in names],
         vessels=vessels,
+        channels={name: metric.label for name, metric in lab.catalog().items() if metric.code},
         analytes={key: catalog[label].label for key, label in CEDEX.items() if label in catalog},
         requested=requested,
     )

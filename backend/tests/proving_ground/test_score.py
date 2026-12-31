@@ -38,6 +38,41 @@ def test_display_precision_does_not_relax_stored_tolerance(trial):
     assert grade(*trial)["outcome"] == "wrong number"
 
 
+@pytest.mark.parametrize(
+    ("value", "display", "outcome"),
+    [
+        (86.736379, "86.74", "finished"),
+        (86.736379, "86.7", "finished"),
+        (86.736379, "87", "wrong number"),
+        (86.736379, "86.73", "wrong number"),
+        (86.736379, "86.740", "wrong number"),
+        (86.012, "86.00", "wrong number"),
+    ],
+)
+def test_table_rounding_uses_the_displayed_precision(trial, value, display, outcome):
+    truth, attempt, imports, _ = trial
+    truth.answers[0].value = value
+    check = imports["data.csv"]
+    check.selected[0] = check.selected[0].model_copy(update={"value": value})
+    table = attempt.screens[0].table
+    assert table
+    table.value = attempt.answers[0].value = Decimal(display)
+    assert grade(*trial)["outcome"] == outcome
+
+
+def test_halfway_display_uses_the_stored_binary_number(trial):
+    truth, attempt, imports, _ = trial
+    truth.answers[0].value = 78.615016
+    check = imports["data.csv"]
+    check.selected[0] = check.selected[0].model_copy(update={"value": 78.615})
+    table = attempt.screens[0].table
+    assert table
+    table.value = attempt.answers[0].value = Decimal("78.61")
+    assert grade(*trial)["outcome"] == "finished"
+    table.value = attempt.answers[0].value = Decimal("78.62")
+    assert grade(*trial)["outcome"] == "wrong number"
+
+
 def test_only_the_requested_run_table_can_substantiate_an_answer(trial):
     trial[1].screens[0].url = "/runs/first"
     assert grade(*trial)["outcome"] == "wrong number"
@@ -79,7 +114,7 @@ def test_failed_attempts_are_recorded_separately(tmp_path, trial):
     results = json.loads((tmp_path / "scoreboard.json").read_text())["labs"]
     assert [r["outcome"] for r in results.values()] == ["runner error"] * 3
     assert "finite" in results["bad"]["message"]
-    assert "timed out" in results["late"]["message"]
+    assert "did not return" in results["late"]["message"]
     assert "cannot click" in (tmp_path / "scoreboard.html").read_text()
 
 
@@ -172,3 +207,36 @@ def test_omissions_cover_ranges_and_named_sheet_notices(trial):
     assert grade(*trial)["outcome"] == "stuck"
     attempt.screens[0].text += "\nColumn Notes!G not read"
     assert grade(*trial)["outcome"] == "finished"
+
+
+def test_scoreboard_counts_questions_across_deliveries_and_groups_timeouts(trial, tmp_path):
+    (tmp_path / "revision.json").write_text('{"commit":"abc","dirty":false}')
+    truth, attempt, checks, _ = trial
+    names = ["first/1", "first/2", "second/1"]
+    attempt.responses = ["V02"]
+    for name in names:
+        folder = tmp_path / name
+        folder.mkdir(parents=True)
+        if name != "first/1":
+            attempt.timed_out = True
+            attempt.stuck = "Preview timed out"
+        score = dict(
+            **grade(*trial),
+            **attempt.model_dump(mode="json"),
+            job="Harvest",
+            duration=24,
+            expected=[a.model_dump() for a in truth.answers],
+            expected_left_out=[],
+            readers={},
+            imports={k: c.model_dump() for k, c in checks.items()},
+        )
+        (folder / "snapshot.json").write_text(json.dumps(score))
+    assert not report(tmp_path, names, {})
+    result = json.loads((tmp_path / "scoreboard.json").read_text())
+    assert result["summary"]["first"] == {
+        "outcome": "stuck",
+        "question_count": 2,
+        "first_stop": "Preview timed out",
+    }
+    assert result["stops"] == {"Browser timeout": ["first", "second"]}
+    assert "Which flask? → V02" in (tmp_path / "scoreboard.html").read_text()
