@@ -432,5 +432,7 @@ def propose_sheet(sheet: Sheet) -> Proposal:
         return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
     draft = builder.proposal()
     if sheet.across is not None:
-        return across_question(draft, sheet.across, sheet.leading)
+        return across_question(
+            draft, sheet.across, sheet.leading, getattr(sheet.container, "sheet", None)
+        )
     return vessel_choices(draft, sheet)

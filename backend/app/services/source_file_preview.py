@@ -133,7 +133,9 @@ def _selected_sample(
 
 def _reading(record: RawRecord) -> ReadingRead:
     return ReadingRead(
-        row=record["row_index"] + 1,
+        row=int(
+            (record.get("channel_descriptor") or {}).get("source_row") or record["row_index"] + 1
+        ),
         time_hours=record["time_hours"],
         ts_utc=record["ts_utc"],
         value=record["value_numeric"],

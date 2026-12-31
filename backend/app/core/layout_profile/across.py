@@ -39,6 +39,7 @@ class Matrix:
     left: int
     header: tuple[str, ...]
     rows: Sequence[Sequence[Value]]
+    leading: Sequence[Sequence[Value]] = ()
 
     def columns(self) -> Iterator[tuple[int, tuple[Value, ...]]]:
         for column in range(self.left + 1, len(self.rows[0])):
@@ -66,6 +67,8 @@ def matrix(rows: Sequence[Sequence[Value]], top: int, offset: int = 0) -> Matrix
     header = [shown(first[left])]
     group = ""
     for row in rows[top + 1 :]:
+        if time_row(row) is not None:
+            return None
         name = shown(row[left])
         if left and shown(first[0]):
             group = name or group
@@ -80,7 +83,7 @@ def matrix(rows: Sequence[Sequence[Value]], top: int, offset: int = 0) -> Matrix
         header.append(name)
     if len(set(header)) != len(header):
         return None
-    return Matrix(top, left, tuple(header), rows[top:])
+    return Matrix(top, left, tuple(header), rows[top:], rows[:top])
 
 
 def grid_matrix(grid: Grid, top: int) -> Matrix | None:
@@ -107,10 +110,16 @@ class AcrossTable(Table):
         return {"sheet": self.sheet, "source_row": str(self.source.top + position + 1)}
 
     def accounting(self) -> dict[str, object]:
-        return {"sheet": self.sheet}
+        return {
+            "sheet": self.sheet,
+            "header_row": self.source.top + 1,
+            "preamble_rows": self.source.top,
+        }
 
     def preamble(self, limit: int) -> Iterator[tuple[int, int, str]]:
-        return iter(())
+        for row, cells in enumerate(self.source.leading[:limit]):
+            for column, value in enumerate(cells):
+                yield row, column, shown(value)
 
     def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[Cell] | None]]:
         for column, values in self.source.columns():
@@ -168,7 +177,13 @@ def read_across(data: bytes, profile: LayoutProfile) -> AcrossTable:
         rows = [cells or [] for _, cells in data_rows(lines, top, delimiter, width)]
         source = matrix(rows, 0)
         if source:
-            source = Matrix(top, source.left, source.header, rows)
+            source = Matrix(
+                top,
+                source.left,
+                source.header,
+                rows,
+                [loose_cells(line, delimiter) for line in lines[:top]],
+            )
         facts = SheetFacts()
     if source is None or source.header != profile.header.find:
         raise LayoutRefusal(

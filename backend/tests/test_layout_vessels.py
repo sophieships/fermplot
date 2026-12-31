@@ -88,6 +88,30 @@ def test_a_different_units_row_blocks_assignment():
     assert caught.value.context["sheet"] == "R2"
 
 
+def test_measurement_descriptions_do_not_name_vessels():
+    data = b"Time (h),Reactor pH,Reactor temperature,Tank pressure,Vessel volume\n0,7,30,1,5\n1,6,31,2,4"
+    assert not propose(data).questions
+
+
+@pytest.mark.parametrize(("first", "second"), [("V1", "v1"), ("Vessel 1", "Vessel1")])
+def test_alternate_spellings_share_the_first_label(first, second):
+    data = f"Time (h),{first} pH,{second} DO,R2 pH\n0,7,50,6\n1,6,45,5".encode()
+    draft = propose(data)
+    layout = answer(draft, {draft.questions[0].id: "vessels"})
+    assert list_series(data, layout.model_copy(update={"series": None})) == [(first, 2), ("R2", 2)]
+
+
+def test_a_measurements_own_vessel_takes_priority_over_a_shared_clock():
+    data = one_sheet(
+        [["R1", None, "R2", None], ["Time (h)", "pH", "pH", "DO"], [0, 7, 6, 45], [1, 6, 5, 44]],
+        merges=["A1:B1", "C1:D1"],
+    )
+    draft = propose_workbook(data, survey_workbook(data)).proposal
+    layout = answer(draft, {draft.questions[0].id: "vessels"})
+    result = execute(data, select_series(layout, "R2"), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [6, 45, 5, 44]
+
+
 @pytest.mark.parametrize(
     ("header", "a", "b"),
     [("Flask", "F1", "F2"), ("Well", "A1", "A2"), ("Batch ID", "1", "2"), ("Vessel", "R3", "R4")],

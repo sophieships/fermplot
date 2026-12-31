@@ -16,17 +16,12 @@ from app.core.layout_profile.columns import (
     TimestampFormat,
 )
 from app.core.layout_profile.proposal import Cell, QuestionKind
+from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME
 from app.core.layout_profile.sniff import TIMEISH
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
 
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
-_TIME_NAME = re.compile(
-    r"(?<![a-z])(?:time|(?:prozess|lauf|kultur|fermentations)?zeit|tid|temps|tiempo|"
-    r"elapsed|duration|dauer|age|hours?|timepoint|stunden?)(?![a-z])",
-    re.IGNORECASE,
-)
-_STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
 _HMS = re.compile(r"(\d{1,7}):([0-5]\d):([0-5]\d)(?:\.\d+)?", re.ASCII)
 _FORMATS = get_args(TimestampFormat)
 _ORDER_LABELS = {
@@ -201,10 +196,10 @@ def type_time(
     matches = [_HMS.fullmatch(text) for _, text in cells]
     if all(matches):
         return _hms([match for match in matches if match is not None], shown)
-    named = _TIME_NAME.search(header) is not None or (
+    named = TIME_NAME.search(header) is not None or (
         header.casefold().startswith("culture ") and header_unit(header) is not None
     )
-    stamped = _STAMP_NAME.search(header) is not None
+    stamped = STAMP_NAME.search(header) is not None
     if all(is_number(text, decimal) for _, text in cells):
         if named and not stamped:
             return _elapsed(header, unit_cell, cells, decimal, shown)
