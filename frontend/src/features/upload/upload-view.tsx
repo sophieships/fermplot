@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-drop-zone';
 import FileUpload from '@/features/upload/components/file-upload';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { formatFileSize } from '@/lib/format-number';
@@ -133,6 +134,13 @@ export default function UploadView() {
   const queryClient = useQueryClient();
   const capabilities = useSessionCapabilities();
   const search = uploadRoute.useSearch();
+  const runId = search.run_id;
+  const target = useQuery({
+    queryKey: ['upload-run', scopeKey, runId],
+    enabled: runId !== undefined,
+    queryFn: ({ signal }) => runsAPI.get(UuidSchema.parse(runId), { signal }),
+    retry: false,
+  });
   const [initialDestination] = useState(() => initialDestinationFromUrl(search));
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
@@ -162,10 +170,16 @@ export default function UploadView() {
     [queryClient, scopeKey]
   );
 
+  if (runId !== undefined) {
+    if (target.isPending) return <Skeleton className="h-40" />;
+    if (target.isError)
+      return <LoadError error={target.error} onRetry={() => void target.refetch()} />;
+  }
+  const run = target.data;
   return (
     <PageContainer className="space-y-6">
       <PageHeader
-        title="Upload"
+        title={run ? `Upload to ${run.name}` : 'Upload'}
         actions={
           canUpload ? (
             <Button variant="cta" asChild>
@@ -185,12 +199,14 @@ export default function UploadView() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4">
           <FileUpload
+            key={run?.id}
+            run={run}
             scopeKey={scopeKey}
             onUploadQueued={refreshRecentUploads}
             onUploadComplete={refreshRecentUploads}
             onStatusUnavailableChange={setStatusUnavailable}
             destinationAccess={destinationAccess}
-            initialDestination={initialDestination}
+            initialDestination={run ? null : initialDestination}
             onDestinationBound={destinationBound}
             readOnlyReason={canUpload ? null : VIEWER_REASON}
           />

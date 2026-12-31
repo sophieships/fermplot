@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderApp } from '@/__tests__/test-app';
 import {
@@ -14,7 +15,7 @@ import { makeQueryClient } from '@/lib/query-client';
 import { selectFiles } from '../components/__tests__/file-upload-harness';
 import { SourceProfileLine, UploadQueuedAlert } from '../components/upload-ingestion-outcome';
 import UploadView from '../upload-view';
-import { COUNT, JOB, LIMITS, settle, stubUploadApi } from './upload-api';
+import { COUNT, JOB, LIMITS, settle, stubUploadApi, uploads } from './upload-api';
 import { plainUploadAccepted } from './upload-fixtures';
 
 const JOBS = '/api/ingestions';
@@ -66,6 +67,27 @@ describe('upload page by workspace role', () => {
     await selectFiles('data.csv');
     expect(screen.getByText('data.csv')).toBeInTheDocument();
   });
+});
+
+it('lets a technician send a selected file to an existing draft', async () => {
+  const draft = runListItemFixture({
+    id: plainUploadAccepted.run_id,
+    name: 'Pilot draft',
+    status: 'draft',
+    timezone: 'Europe/London',
+  });
+  api.on('get', '/api/runs', { runs: [draft], total: 1, limit: 20, offset: 0 });
+  api.on('get', JOB, () => new Promise(() => {}));
+  await renderView('technician');
+  await selectFiles('data.csv');
+  fireEvent.click(screen.getByRole('button', { name: 'Choose existing run' }));
+  fireEvent.click(await screen.findByRole('radio', { name: 'Pilot draft' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use this run' }));
+  expect(await screen.findByText('Upload to Pilot draft')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  await waitFor(() => expect(uploads(api)).toHaveLength(1));
+  expect(uploads(api)[0].get('run_id')).toBe(draft.id);
+  expect(uploads(api)[0].get('timezone')).toBe('Europe/London');
 });
 
 it('lists the upload extensions and size limit from the server', async () => {

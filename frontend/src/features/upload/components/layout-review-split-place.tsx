@@ -91,7 +91,9 @@ function RunChoice({ onChoose }: { onChoose: (place: SplitPlace) => void }) {
                     name="split-run"
                     className="accent-primary mt-1"
                     checked={chosen?.id === run.id}
-                    onChange={() => setChosen({ id: run.id, name: run.name })}
+                    onChange={() =>
+                      setChosen({ id: run.id, name: run.name, timezone: run.timezone })
+                    }
                   />
                   <span className="min-w-0">
                     <span className="block font-medium break-words">{run.name}</span>

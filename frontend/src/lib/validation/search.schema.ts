@@ -99,6 +99,7 @@ export const ExperimentSearchSchema = z.object({
 });
 
 export const UploadSearchSchema = z.object({
+  run_id: SearchValueSchema,
   experiment_id: SearchValueSchema,
   unit_id: SearchValueSchema,
 });

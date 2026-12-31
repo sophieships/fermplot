@@ -18,11 +18,12 @@ import { usePlainUpload } from '../hooks/use-plain-upload';
 import { isAssayReader, useReadChoices } from '../hooks/use-read-choices';
 import { useStageFiles } from '../hooks/use-stage-files';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
+import type { ChosenRun } from '../lib/layout-split';
 import { fileIdentity } from '../lib/upload-destination';
 import { AmbrStationOptions } from './ambr-station-options';
-import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
+import { ExistingRunChoice } from './existing-run-choice';
 import { FileDropZone } from './file-drop-zone';
 import { LayoutReview } from './layout-review';
 import {
@@ -41,6 +42,11 @@ import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
+const AssayReaderMap = dynamic(
+  () => import('./assay-reader-map').then((module) => module.AssayReaderMap),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
+
 const SpecifiedSchemaReview = dynamic(
   () => import('./specified-schema-review').then((module) => module.SpecifiedSchemaReview),
   { loading: () => <Skeleton className="h-40 w-full" /> }
@@ -50,6 +56,7 @@ const REVIEW_UNIT_REASON =
   'A reviewed layout uploads as a new run on its own, not into a planned unit.';
 
 interface FileUploadProps {
+  run?: ChosenRun;
   onUploadComplete?: (success: boolean, fileName?: string) => void;
   onUploadQueued?: (fileName: string) => void;
   scopeKey?: string;
@@ -68,6 +75,7 @@ type PlainUploadEntry = { key: string; scope: string } & (
 );
 
 export default function FileUpload({
+  run: fixedRun,
   onUploadComplete,
   onUploadQueued,
   onStatusUnavailableChange,
@@ -81,12 +89,16 @@ export default function FileUpload({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
-  const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
-  const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>('loading');
+  const [selectedTimezone, setSelectedTimezone] = useState<string>(fixedRun?.timezone ?? 'UTC');
+  const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>(
+    fixedRun?.timezone ? 'ready' : 'loading'
+  );
   const [timezoneError, setTimezoneError] = useState<unknown>(null);
   const [timezoneAttempt, setTimezoneAttempt] = useState(0);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
-  const plainUpload = usePlainUpload();
+  const [picked, setPicked] = useState<{ scopeKey: string; run: ChosenRun } | null>(null);
+  const run = fixedRun ?? (picked?.scopeKey === scopeKey ? picked.run : null);
+  const plainUpload = usePlainUpload(run?.id);
   const staging = useStageFiles();
   const dismissUploadFailure = plainUpload.dismiss;
   const onUploadCompleteRef = useRef(onUploadComplete);
@@ -119,7 +131,7 @@ export default function FileUpload({
   } = ingestion;
   const destinationState = useDestinationUploadSection({
     scopeKey,
-    destinationAccess,
+    destinationAccess: run ? undefined : destinationAccess,
     initialDestination,
     selectedTimezone,
     ingestion,
@@ -136,6 +148,7 @@ export default function FileUpload({
   } = destinationState;
 
   useEffect(() => {
+    if (run?.timezone) return;
     let cancelled = false;
 
     apiClient
@@ -160,7 +173,7 @@ export default function FileUpload({
     return () => {
       cancelled = true;
     };
-  }, [timezoneAttempt]);
+  }, [timezoneAttempt, run?.timezone]);
 
   const retryTimezone = useCallback(() => {
     setTimezoneStatus('loading');
@@ -171,6 +184,10 @@ export default function FileUpload({
   const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
 
   function addFiles(files: File[]): void {
+    if (run && selectedFiles.length + files.length > 1) {
+      setUploadMessage('Select one file at a time for this run.');
+      return;
+    }
     setSelectedFiles((prev) => [...prev, ...files]);
     setUploadMessage(null);
     dismissUploadFailure();
@@ -286,6 +303,27 @@ export default function FileUpload({
         </div>
       )}
 
+      {!fixedRun &&
+        !readOnlyReason &&
+        !destinationActive &&
+        selectedFiles.length <= 1 &&
+        (run || !isAssayReader(readAs)) && (
+          <ExistingRunChoice
+            key={scopeKey}
+            run={run}
+            disabled={isUploading || destinationLocked}
+            onChange={(next) => {
+              if (next?.timezone) {
+                setSelectedTimezone(next.timezone);
+                setTimezoneStatus('ready');
+              } else if (run?.timezone) {
+                setSelectedTimezone('');
+                setTimezoneStatus('loading');
+              }
+              setPicked(next ? { scopeKey, run: next } : null);
+            }}
+          />
+        )}
       <DestinationUploadSection
         destinationState={destinationState}
         destinationAccess={destinationAccess}
@@ -360,6 +398,7 @@ export default function FileUpload({
 
       {firstFile && isAssayReader(readAs) && (
         <AssayReaderMap
+          fixedRun={!!run}
           key={`${scopeKey}:${fileIdentity(firstFile)}`}
           file={firstFile}
           reader={readAs}

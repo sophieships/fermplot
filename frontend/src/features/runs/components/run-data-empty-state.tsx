@@ -4,9 +4,11 @@ import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 
 export function RunDataEmptyState({
+  draft,
   runId,
   hasVariables,
 }: {
+  draft: boolean;
   runId: string;
   hasVariables: boolean;
 }) {
@@ -18,7 +20,9 @@ export function RunDataEmptyState({
       description={
         hasVariables
           ? 'The reactor export has not been ingested, or every point was curated out.'
-          : 'This run produced no mapped columns.'
+          : draft
+            ? 'Upload a file to add measurements to this draft.'
+            : 'This run produced no mapped columns.'
       }
       action={
         <Button asChild size="sm">
@@ -27,7 +31,9 @@ export function RunDataEmptyState({
               Review column mapping
             </Link>
           ) : (
-            <Link to="/upload">Upload run data</Link>
+            <Link to="/upload" search={{ run_id: runId }}>
+              Upload run data
+            </Link>
           )}
         </Button>
       }
