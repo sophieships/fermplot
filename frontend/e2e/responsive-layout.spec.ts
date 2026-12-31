@@ -71,7 +71,7 @@ test('fits the Experiments search and create controls on desktop and mobile', as
 }) => {
   const experiment = page.getByRole('link', { name: study.name, exact: true });
   await checkResponsiveLayout(page, '/experiments', experiment, [
-    page.getByRole('searchbox', { name: 'Search experiments', exact: true }),
+    page.getByRole('searchbox', { name: 'Search experiments and notes', exact: true }),
     page.getByRole('button', { name: 'New experiment', exact: true }),
   ]);
 });

@@ -18,6 +18,7 @@ import {
   withSuffix,
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
+import { comparisonRunNames } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 
@@ -91,6 +92,9 @@ export interface CohortPanel {
   yDomain: [number, number] | null;
   offline: boolean;
   treatment?: TreatmentPanelData;
+  missingTreatments?: (Pick<CohortRunSeries, 'seriesId' | 'seriesName' | 'slot' | 'dash'> & {
+    total: number;
+  })[];
 }
 
 type CohortPlotSeries = Pick<
@@ -127,6 +131,7 @@ export type CohortPlot = Pick<
   | 'anchorLabel'
   | 'canUseRunAnnotations'
   | 'offline'
+  | 'missingTreatments'
   | 'yDomain'
 > & { series: readonly CohortPlotSeries[] };
 
@@ -214,7 +219,10 @@ export interface CohortPanelInput {
 }
 
 export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
-  const { comparison, metricCodes, runIds, runStyles, runNames, units, mode } = input;
+  const { comparison, metricCodes, runIds, runStyles, units, mode } = input;
+  const runNames = comparisonRunNames({
+    runs: runIds.map((id) => ({ id, name: input.runNames.get(id) ?? id })),
+  });
   const order = new Map(runIds.map((id, index) => [id, index]));
   const plotted = comparisonPlotSeries(comparison);
   const panels = metricCodes.flatMap((code) => {
@@ -346,7 +354,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
     const members = [...new Set(panel.series.map(({ runId }) => runId))];
     const names = members
       .slice(0, 2)
-      .map((runId) => runNames.get(runId) ?? `Run ${runIds.indexOf(runId) + 1}`);
+      .map((runId) => input.runNames.get(runId) ?? `Run ${runIds.indexOf(runId) + 1}`);
     if (members.length > 2) names.push(`${formatCount(members.length - 2)} more`);
     const prefix = coordinateLabel.endsWith(')')
       ? `${coordinateLabel.slice(0, -1)} · `
@@ -423,9 +431,9 @@ export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): s
 export function cohortHoverRows(
   panel: CohortPlot,
   cursorHours: number,
-  rowName: (entry: CohortPlotSeries) => string
+  rowName: (entry: Pick<CohortPlotSeries, 'seriesName'>) => string
 ): MetricHoverRow[] {
-  const rows = panel.series.map((entry) => {
+  const rows: MetricHoverRow[] = panel.series.map((entry) => {
     const match = nearestTemporalObservation(
       entry.samples,
       cursorHours,
@@ -449,6 +457,19 @@ export function cohortHoverRows(
       quality: match.withinTolerance ? sample?.quality : undefined,
     };
   });
+  for (const missing of panel.missingTreatments ?? []) {
+    rows.push({
+      code: missing.seriesId,
+      name: rowName(missing),
+      slot: missing.slot,
+      dash: missing.dash,
+      value: null,
+      unit: panel.unit,
+      observationHours: null,
+      nearby: false,
+      pointNote: `n = 0 of ${missing.total}`,
+    });
+  }
   return sortHoverRows(rows);
 }
 

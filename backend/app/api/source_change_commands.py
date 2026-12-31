@@ -72,7 +72,7 @@ def _change(
         put_back(db, source)
     impact = source_impact(db, run, source)
     if not restoring:
-        take_out(db, source)
+        impact = impact.with_cleared_fields(*take_out(db, source))
     refresh_frame(db, run)
     impact = impact.model_copy(
         update={

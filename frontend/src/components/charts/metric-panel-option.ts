@@ -207,14 +207,22 @@ export function nearestPlottedHours(
   window: readonly [number, number],
   additionalHours: readonly number[] = []
 ): number {
-  const times = [
+  const times = plottedHours(input, window, additionalHours);
+  return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
+}
+
+export function plottedHours(
+  input: MetricPanelSeriesSource,
+  window: readonly [number, number],
+  additionalHours: readonly number[] = []
+) {
+  return [
     ...metricPanelSeriesInputs(input).flatMap((entry) => [
       ...entry.points.filter(([, value]) => value !== null).map(([at]) => at),
       ...(entry.assayPoints ?? []).map((point) => point.hours),
     ]),
     ...additionalHours,
   ].filter((at) => at >= window[0] && at <= window[1]);
-  return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
 }
 
 /** What a log axis would leave out of this panel, and what it would still draw. */
@@ -339,11 +347,20 @@ function panelAnnotationSeries(
   const phase = input.productionBand;
   const gaps = metricPanelSeriesInputs(input).flatMap((entry) => entry.gapSpans);
 
-  const shaded: { from: number; to: number; color: string; alpha: number }[] = [
+  const shaded: { name: string; from: number; to: number; color: string; alpha: number }[] = [
     ...(phase
-      ? [{ from: phase.from, to: phase.to, color: input.theme.event, alpha: PHASE_BAND_ALPHA }]
+      ? [
+          {
+            name: 'Production phase',
+            from: phase.from,
+            to: phase.to,
+            color: input.theme.event,
+            alpha: PHASE_BAND_ALPHA,
+          },
+        ]
       : []),
     ...phases.map((band) => ({
+      name: band.label,
       from: band.from,
       to: band.to,
       color: input.theme.event,
@@ -352,12 +369,14 @@ function panelAnnotationSeries(
     ...bands
       .filter((band) => band.to > band.from)
       .map((band) => ({
+        name: band.label,
         from: band.from,
         to: band.to,
         color: input.theme.event,
         alpha: EVENT_BAND_ALPHA,
       })),
     ...gaps.map((gap) => ({
+      name: 'Data gap',
       from: gap.from,
       to: gap.to,
       color: input.theme.mutedForeground,
@@ -367,12 +386,14 @@ function panelAnnotationSeries(
   // ECharts reads a markArea item style from the pair's first point, which is what lets
   // one markArea hold bands of different alpha.
   const areas: MarkAreaDatum[] = shaded.map((band) => [
-    { xAxis: band.from, itemStyle: bandStyle(band.color, band.alpha) },
+    { name: band.name, xAxis: band.from, itemStyle: bandStyle(band.color, band.alpha) },
     { xAxis: band.to },
   ]);
 
   const markArea: MarkAreaComponentOption | undefined =
-    areas.length > 0 ? { silent: true, animation: CHART_ANIMATION, data: areas } : undefined;
+    areas.length > 0
+      ? { silent: true, label: { show: false }, animation: CHART_ANIMATION, data: areas }
+      : undefined;
 
   return eventAnnotationSeries({
     id: RUN_EVENT_SERIES_ID,

@@ -49,6 +49,7 @@ async function parseResponse<T>(response: Response, schema: RequestConfig['schem
 }
 
 export interface BlobDownload {
+  notice?: string | null;
   blob: Blob;
   filename: string | null;
 }
@@ -87,7 +88,7 @@ function abortError(signal: AbortSignal): Error {
     : new DOMException('Request aborted', 'AbortError');
 }
 
-function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
+export function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(abortError(signal));
   return new Promise((resolve, reject) => {
     const timeoutId = setTimeout(() => {
@@ -240,14 +241,14 @@ class APIClient {
         throw error;
       }
       if (sentNoSession(error) || !(await refreshSession())) {
-        redirectToLogin();
+        redirectToLogin(this.activeWorkspaceId !== null);
         throw error;
       }
       try {
         return await this.attemptRequest(url, config, timeout);
       } catch (retryError) {
         if (retryError instanceof APIError && retryError.status === 401) {
-          redirectToLogin();
+          redirectToLogin(this.activeWorkspaceId !== null);
         }
         throw retryError;
       }
@@ -351,15 +352,16 @@ class APIClient {
   }
 
   /**
-   * GET a file with the workspace header and abort tracking. A zero-byte 2xx is returned as
+   * Download a file with the workspace header and abort tracking. A zero-byte 2xx is returned as
    * such; the caller decides what counts as empty.
    */
   async getBlob(
     endpoint: string,
     config: Omit<RequestConfig, 'schema'> = {}
   ): Promise<BlobDownload> {
-    return this.send<BlobDownload>(endpoint, { ...config, method: 'GET' }, async (response) => ({
+    return this.send<BlobDownload>(endpoint, { method: 'GET', ...config }, async (response) => ({
       blob: await response.blob(),
+      notice: response.headers.get('X-Export-Notice'),
       filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
     }));
   }

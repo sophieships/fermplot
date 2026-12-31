@@ -533,6 +533,7 @@ from app.models.runs import (
 from app.models.runs import (
     RunOriginKind as RunOriginKind,
 )
+from app.models.runs import RunTemplate as RunTemplate
 from app.models.runs import (
     SeedLink as SeedLink,
 )
@@ -568,6 +569,7 @@ from app.models.species import (
 from app.models.species import (
     SpeciesRevision as SpeciesRevision,
 )
+from app.models.staged_sources import SourcePreviewJob as SourcePreviewJob
 from app.models.staged_sources import (
     StagedSourceFile as StagedSourceFile,
 )

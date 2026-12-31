@@ -260,7 +260,10 @@ describe('buildMetricPanelOption', () => {
 
     expect(markArea?.data).toEqual([
       // `--event` at 4%, as rgba: the canvas renderer cannot parse `color-mix()`.
-      [{ xAxis: 12, itemStyle: { color: 'rgba(219, 112, 40, 0.04)' } }, { xAxis: 48 }],
+      [
+        { name: 'Production phase', xAxis: 12, itemStyle: { color: 'rgba(219, 112, 40, 0.04)' } },
+        { xAxis: 48 },
+      ],
     ]);
   });
 
@@ -295,7 +298,10 @@ describe('buildMetricPanelOption', () => {
 
     expect(lineSeries(option).data).toContainEqual([7, null]);
     expect(annotationSeries(option)?.markArea?.data).toEqual([
-      [{ xAxis: 1, itemStyle: { color: 'rgba(87, 100, 111, 0.08)' } }, { xAxis: 7 }],
+      [
+        { name: 'Data gap', xAxis: 1, itemStyle: { color: 'rgba(87, 100, 111, 0.08)' } },
+        { xAxis: 7 },
+      ],
     ]);
   });
 
@@ -914,7 +920,10 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     const annotation = annotationSeries(option);
 
     expect(annotation?.markArea?.data).toEqual([
-      [{ xAxis: 8, itemStyle: { color: 'rgba(219, 112, 40, 0.06)' } }, { xAxis: 14 }],
+      [
+        { name: 'Induction', xAxis: 8, itemStyle: { color: 'rgba(219, 112, 40, 0.06)' } },
+        { xAxis: 14 },
+      ],
     ]);
     expect(annotation?.markLine?.data).toMatchObject([{ xAxis: 8, name: 'Induction' }]);
   });

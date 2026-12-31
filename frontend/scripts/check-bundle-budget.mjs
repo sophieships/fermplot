@@ -25,9 +25,18 @@ function size(files) {
   return total;
 }
 
+// The search budget has always included all shell dialogs and notifications. Count their
+// shared dependencies once even when Vite emits them as separate dynamic entries.
+const search = 'src/components/modals/search-modal.tsx';
+const overlays = new Set(['src/components/modals/workspace-modals.tsx', 'node_modules/sonner/dist/index.mjs']);
 const measured = { [entryKey]: size(staticFiles(entryKey)) };
 for (const route of manifest[entryKey].dynamicImports ?? []) {
-  measured[route] = size(staticFiles(route, staticFiles(entryKey)));
+  if (overlays.has(route)) continue;
+  const files = staticFiles(route, staticFiles(entryKey));
+  if (route === search) {
+    for (const overlay of overlays) staticFiles(overlay, files);
+  }
+  measured[route] = size(files);
 }
 
 const budget = JSON.parse(readFileSync(budgetFile, 'utf8'));

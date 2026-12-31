@@ -181,6 +181,25 @@ class AssayReaderFormat(BaseModel):
     extensions: list[str]
 
 
+class UploadLimits(BaseModel):
+    """What the upload route will accept, for the form that has to say so up front.
+
+    Filled from the route's own constants: a hint that drifts from the check is worse
+    than none.
+    """
+
+    max_file_size_bytes: int = Field(..., ge=1)
+    accepted_extensions: list[str]
+    accepted_media_types: list[str]
+    layout_profile_extensions: list[str]
+    specified_schema_extensions: list[str]
+    layout_profile_media_types: list[str]
+    layout_profile_max_bytes: int = Field(..., ge=1)
+    station_extensions: list[str]
+    assay_readers: list[AssayReaderFormat]
+    reactor_terms: list[str] = Field(default_factory=list)
+
+
 def assay_reader_formats() -> list[AssayReaderFormat]:
     """Return each analyser reader's name and extensions, as its options class declares them."""
     return [
