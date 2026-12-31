@@ -18,7 +18,7 @@ from app.core.layout_profile.cells import (
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
-from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
+from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
@@ -442,7 +442,7 @@ class _Execution:
         }
 
 
-def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
+def read_file(data: bytes, profile: TableLayout) -> Table | SheetTable:
     """Return the table the profile's container finds in the file.
 
     Raises:

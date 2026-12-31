@@ -1,4 +1,4 @@
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import type { PcaResponse, RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { downloadFile } from '@/lib/download';
 import { sanitizeCsvCell } from '@/lib/run-export';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
@@ -243,7 +243,19 @@ function csvFilename(name: string): string {
   return `cohort-${slug(name)}-${new Date().toISOString().slice(0, 10)}.csv`;
 }
 
-function withProvenance(content: string, provenance?: ComparisonProvenance): string {
+export function withProvenance(
+  content: string,
+  provenance?:
+    | ComparisonProvenance
+    | Pick<
+        PcaResponse,
+        | 'calculation_version'
+        | 'input_revisions'
+        | 'catalog_fingerprint'
+        | 'fingerprint'
+        | 'request'
+      >
+): string {
   return provenance
     ? `# fermplot_provenance,${sanitizeCsvCell(JSON.stringify(provenance))}\n${content}`
     : content;
@@ -374,7 +386,7 @@ export function treatmentSummaryCsv(
   );
 }
 
-export function downloadTreatmentCsv(content: string, label: string): void {
+export function downloadComparisonCsv(content: string, label: string): void {
   downloadFile(new Blob([content], CSV_BLOB_OPTIONS), csvFilename(label), CSV_URL_GRACE_MS);
 }
 

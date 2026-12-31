@@ -1,0 +1,20 @@
+story = "Our teaching lab ran two batch shake flasks of S. cerevisiae. We copied glucose, ethanol and stain counts into one sheet by hand. Hours are from inoculation."
+job = "Give me the final ethanol concentration and viability for each flask, V01 and V02, side by side. Flag skipped readings."
+seed = 893
+model = "yeast_ethanol"
+scale_l = 0.25
+duration_h = 24
+vessels = 2
+answers = [
+  { metric = "Ethanol", unit = "g/L", tolerance = 0.001 },
+  { metric = "Viability", unit = "%", tolerance = 0.01 },
+]
+left_out = [
+  { file = "Friday flasks.xlsx", at = "Results!C4", reason = "comment" },
+  { file = "Friday flasks.xlsx", at = "Results!E", reason = "missing time" },
+]
+
+[files."Friday flasks.xlsx"]
+kind = "offline"
+columns = ["Glucose (g/L)", "Ethanol (g/L)", "Viability (%)"]
+faults = ["transposed", "several_vessels", "elapsed_hours", "comment", "percent_cells", "missing_time"]

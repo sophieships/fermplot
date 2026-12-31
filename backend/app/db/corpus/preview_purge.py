@@ -31,8 +31,10 @@ from app.models.domain import (
     Job,
     MeasurementChannel,
     MeasurementPointOverride,
+    Note,
     PreviewJob,
     ProcessPhase,
+    ReferenceMember,
     ResponseJob,
     Run,
     RunCalibration,
@@ -158,6 +160,7 @@ def _check_dependencies(
             ArtifactDependency.manifest_id,
             or_(run(ArtifactDependency.run_id), ArtifactDependency.data_source_id.in_(source_ids)),
         ),
+        (ReferenceMember, ReferenceMember.set_id, run(ReferenceMember.run_id)),
         (ExperimentReferenceRun, ExperimentReferenceRun.id, run(ExperimentReferenceRun.run_id)),
         (
             ExperimentCompletionScalarPin,
@@ -180,6 +183,7 @@ def _check_dependencies(
             DelegatedCredentialRun.credential_id,
             run(DelegatedCredentialRun.run_id),
         ),
+        (Note, Note.id, run(Note.run_id)),
         (RunCalibration, RunCalibration.id, run(RunCalibration.run_id)),
         (RunSolution, RunSolution.id, run(RunSolution.run_id)),
         (

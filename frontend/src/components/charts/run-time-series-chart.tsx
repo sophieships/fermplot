@@ -10,7 +10,9 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
+import type { EChartsInstance } from 'echarts-for-react';
 import { useEffect, useRef, useState } from 'react';
+import { NotePins } from '@/components/notes/note-pins';
 import type {
   KindedRunEventSummary,
   RunAssayResult,
@@ -50,6 +52,7 @@ interface RunTimeSeriesChartProps {
   layout: PlotLayout;
   assayResults?: RunAssayResult[];
   samples?: SampleRead[];
+  runClock?: boolean;
   events?: readonly KindedRunEventSummary[];
   onZoomChange?: (window: ChartWindow | null) => void;
   /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
@@ -67,6 +70,7 @@ export function RunTimeSeriesChart({
   layout,
   assayResults,
   samples,
+  runClock,
   events,
   onZoomChange,
   axisScales,
@@ -75,6 +79,7 @@ export function RunTimeSeriesChart({
   seriesSlots,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
+  const [instance, setInstance] = useState<EChartsInstance | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   const zoomRef = useRef(onZoomChange);
@@ -131,13 +136,20 @@ export function RunTimeSeriesChart({
       {option ? (
         // On a wrapper: `echarts-for-react` spreads its own `{ height: 300 }` inline style
         // (`lib/core.js`), which beats a class on the chart element.
-        <div className={RUN_CHART_HEIGHT_CLASS}>
+        <div className={`relative ${RUN_CHART_HEIGHT_CLASS}`}>
           <EChart
             echarts={echarts}
+            onChartReady={setInstance}
             option={option}
             notMerge={true}
             onEvents={eventsRef.current}
             style={{ height: '100%', width: '100%' }}
+          />
+          <NotePins
+            instance={instance}
+            runClock={runClock}
+            origins={data.variables.flatMap((v) => v.observation_origins)}
+            top={Number(!Array.isArray(option.grid) && option.grid?.top) + 6}
           />
         </div>
       ) : (

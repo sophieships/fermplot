@@ -43,6 +43,7 @@ interface Props {
   id: string;
   filename: string;
   removed?: boolean;
+  events?: boolean;
   timeseries?: boolean;
   onChanged?: (revision: DataRevision) => void;
 }
@@ -63,6 +64,9 @@ function Impact({ data }: { data: SourceImpact }) {
           {formatTimestamp(data.origin_after, 'unset')}
         </div>
       )}
+      <div>
+        {data.events} events from this file · {data.pins} reading pins stay with the run
+      </div>
       <div>
         Saved with this file — {data.corrections} corrected entries · {data.exclusions} quality
         marks · {data.notes} deviation notes
@@ -129,6 +133,7 @@ function Review({
     invalidate: [
       ['run-ingestions', scopeKey],
       ['curation-actions', scopeKey],
+      ['notes', scopeKey],
       ['run-correction-history', scopeKey],
       ['run', scopeKey],
       ['run-data-sources', scopeKey],
@@ -326,7 +331,7 @@ export function SourceActions(props: Props) {
       <Button size="sm" variant="outline" onClick={() => setChange({ action })}>
         {labels[action]}
       </Button>
-      {!props.removed && (
+      {!props.events && !props.removed && (
         <Button size="sm" variant="outline" onClick={() => setMoving(true)}>
           Move file
         </Button>

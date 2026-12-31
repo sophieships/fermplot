@@ -17,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAPIError } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { importText } from '@/lib/import-message';
 import { OPEN_JOB_STATUSES, pollingSuccessDelay } from '@/lib/ingestion-polling';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -66,7 +67,9 @@ export function IngestionDetailDialog({ jobId, onClose }: { jobId: string; onClo
               <IngestionStatus status={job.status} />
               <span>{formatTimestamp(job.completed_at ?? job.created_at, '—')}</span>
             </div>
-            {job.safe_error_message && <p className="text-sm">{job.safe_error_message}</p>}
+            {(job.error_code || job.safe_error_message) && (
+              <p className="text-sm">{importText(job.error_code, job.safe_error_message)}</p>
+            )}
             {job.status === 'completed' && <ExcelTimeNote rows={job.result?.excel_time_rows} />}
             {job.filename && job.status === 'completed' && (
               <Suspense fallback={<Skeleton className="h-8" />}>

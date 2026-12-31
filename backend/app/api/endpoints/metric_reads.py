@@ -78,7 +78,7 @@ def fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricResp
     return [
         SubMetricResponse(
             code=child_metric.code,
-            display_name=child_metric.name,
+            display_name=child_metric.display_name,
             priority=link.priority,
         )
         for link, child_metric in rows
