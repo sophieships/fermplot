@@ -6,8 +6,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 
-from app.core.layout_profile.cells import is_missing, moment, read_time
-from app.core.layout_profile.columns import TimeEncoding
+from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
+from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.proposal import Cell, Option, Question
 
 MAX_CANDIDATES = 12
@@ -47,9 +47,19 @@ def _sequences(
             text = cells[position]
             if is_missing(text, _NO_MARKERS):
                 continue
-            when = read_time(
-                encoding, text, decimal=decimal, zone="UTC", row_number=index + 1, column_name=""
-            )
+            if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
+                text = join_clock(text, cells[encoding.clock_column])
+            try:
+                when = read_time(
+                    encoding,
+                    text,
+                    decimal=decimal,
+                    zone="UTC",
+                    row_number=index + 1,
+                    column_name="",
+                )
+            except CellRejected:
+                continue
             key = (position, None if tag is None else cells[tag].strip())
             sequences.setdefault(key, []).append((index, moment(when), text))
     return sequences

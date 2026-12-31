@@ -9,7 +9,13 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
-from app.core.layout_profile.columns import AnalyteColumn, Column, TimeColumn, ValueColumn
+from app.core.layout_profile.columns import (
+    AnalyteColumn,
+    Column,
+    TimeColumn,
+    Timestamp,
+    ValueColumn,
+)
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
@@ -226,6 +232,11 @@ class LayoutProfile(GrammarModel):
             )
         times = set(self.positions("time"))
         values = self.positions("value")
+        for column in self.columns:
+            if isinstance(column, TimeColumn) and isinstance(column.time, Timestamp):
+                clock = column.time.clock_column
+                if clock is not None and clock not in self.positions("unread"):
+                    raise ValueError("A separate clock must name a companion column")
         if not times:
             raise ValueError("no column has the time role")
         clocks = [

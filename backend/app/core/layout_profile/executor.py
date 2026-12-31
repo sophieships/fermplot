@@ -7,19 +7,20 @@ from datetime import datetime
 from itertools import islice
 from typing import Any
 
-from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
+from app.core.elapsed import elapsed_origin
 from app.core.layout_profile.cells import (
     CellRejected,
     When,
     bare_unit,
     is_missing,
+    join_clock,
     moment,
 )
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
-from app.core.layout_profile.records import raw_record
+from app.core.layout_profile.records import place_records, raw_record
 from app.core.layout_profile.refusal import (
     LAYOUT_DISPLAY_SCALED,
     LAYOUT_IDENTIFIER_CHANGED,
@@ -39,7 +40,6 @@ from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
     TIME_MISSING,
-    TIME_NOT_NUMERIC,
 )
 from app.core.record_producers import OriginKind, ParseResult, RawRecord
 from app.core.strict_timestamp import TIMESTAMP_FORMAT_INVALID, ParsedTimestamp
@@ -135,6 +135,12 @@ class _Execution:
                     "first_value": echo(first[1]),
                 },
             )
+        pairs = {
+            p: encoding.clock_column
+            for p in self.times
+            if isinstance(encoding := self._time_column(p).time, Timestamp)
+            and encoding.clock_column is not None
+        }
         for index, cells in self.table.rows(len(self.find), self.unselected):
             if cells is None:
                 self.counts["blank_rows"] += 1
@@ -142,6 +148,8 @@ class _Execution:
                 self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
                 before, lost = len(self.records), self.omissions.count
+                for day, clock in pairs.items():
+                    cells[day] = join_clock(cell_text(cells[day]), cell_text(cells[clock]))
                 self._read_row(index, cells)
                 if len(self.records) > before:
                     self.omissions.kept_rows += 1
@@ -373,20 +381,6 @@ class _Execution:
             )
         )
 
-    def _projected(self, record: RawRecord, origin: datetime) -> datetime:
-        try:
-            return project_instant(record["time_hours"], origin)
-        except OverflowError as exc:
-            position = record["time_column_position"]
-            raise self._refuse(
-                TIME_NOT_NUMERIC,
-                "is too many hours after the run's origin to name a date",
-                record["row_index"],
-                position,
-                record["time_raw"],
-                self._time_field(position),
-            ) from exc
-
     def result(self, origin_ts_utc: datetime | None, origin_kind: OriginKind | None) -> ParseResult:
         """Place every record on the run's elapsed axis and report the file's accounting."""
         declared = origin_kind == "declared"
@@ -395,16 +389,9 @@ class _Execution:
         relative = not any(
             isinstance(self._time_column(position).time, Timestamp) for position in self.times
         )
-        per_channel: dict[str, int] = {}
-        for record in self.records:
-            per_channel[record["column_name"]] = per_channel.get(record["column_name"], 0) + 1
-            ts_utc = record["ts_utc"]
-            if ts_utc is not None:
-                record["time_hours"] = 0.0 if origin is None else elapsed_hours(ts_utc, origin)
-            elif relative and declared and origin_ts_utc is not None:
-                record["ts_utc"] = self._projected(record, origin_ts_utc)
-                record["time_source"] = "projected"
-                record["raw_metadata"] = {"time_source": "projected"}
+        per_channel = place_records(
+            self.records, self.table, self.find, origin, relative and declared
+        )
         header_index = self.table.header_index
         preamble = (
             {"row": row + 1, "column": column, "text": echo(text)}

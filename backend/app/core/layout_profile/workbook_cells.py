@@ -16,7 +16,13 @@ from app.core.layout_profile.cells import (
     read_time,
     read_value,
 )
-from app.core.layout_profile.columns import Elapsed, ElapsedDate, ElapsedHms, TimeEncoding
+from app.core.layout_profile.columns import (
+    Elapsed,
+    ElapsedDate,
+    ElapsedHms,
+    TimeEncoding,
+    Timestamp,
+)
 from app.core.layout_profile.numbers import NONDETECTS, measurement_token, ungroup
 from app.core.layout_profile.refusal import LAYOUT_CELL_TYPE_MISMATCH, LAYOUT_DISPLAY_SCALED
 from app.core.parse_refusal_codes import NON_FINITE_VALUE
@@ -222,6 +228,9 @@ def cell_time(
         CellRejected: ``layout_cell_type_mismatch`` for a typed cell the encoding does not
             take, or the codes of :func:`read_time`.
     """
+    if isinstance(encoding, Timestamp) and encoding.format in {"excel_1900", "excel_1904"}:
+        if isinstance(cell, Typed) and _number(cell.value) is not None:
+            cell, decimal = cell.raw, "."
     if isinstance(cell, str):
         return read_time(
             encoding,

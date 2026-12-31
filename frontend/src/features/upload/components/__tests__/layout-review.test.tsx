@@ -61,6 +61,7 @@ it('saves the readings shown as an approved profile and uploads under it', async
   await screen.findByRole('heading', { name: 'Review the layout' });
   const approve = approveButton();
   expect(approve).toHaveAccessibleDescription('Answer every question to read the file.');
+  expect(screen.getByText('01.11.2026 13:00:00 · 02.11.2026 13:10:00')).toBeVisible();
   expect(screen.getByText('1 Nov 2026, 13:00:00 · 2 Nov 2026, 13:10:00')).toBeInTheDocument();
   expect(screen.getByText('11 Jan 2026, 13:00:00 · 11 Feb 2026, 13:10:00')).toBeInTheDocument();
 

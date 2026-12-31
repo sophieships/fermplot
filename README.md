@@ -50,6 +50,9 @@ mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.584
 | ambr 250 station export | ZIP built with `scripts/pack_ambr_station.py` with channel and interval selection |
 | Roche Cedex Bio HT, Beckman Vi-CELL XR, ChemoMetec NucleoView NC-200 | Dedicated analyzer readers with per-analyte metric mapping |
 
+Reviewed layouts read decimal commas, grouped digits, percentages, elapsed days and clocks
+longer than 24 hours. They can combine date and time columns and ask which date comes
+first when the file supports both day-first and month-first dates.
 Naive timestamps use the upload timezone and refuse nonexistent or ambiguous local times
 without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upload modes.
 

@@ -13,6 +13,7 @@ from app.core.layout_profile.columns import (
     ElapsedHms,
     ElapsedUnit,
     TimeEncoding,
+    Timestamp,
     TimestampFormat,
 )
 from app.core.layout_profile.numbers import ungroup
@@ -33,14 +34,22 @@ _HOURS_PER_UNIT: dict[ElapsedUnit, tuple[int, int]] = {
     "h": (1, 1),
     "d": (24, 1),
 }
-_HMS = re.compile(r"(\d+):([0-5]\d):([0-5]\d)(\.\d+)?", re.ASCII)
+_HMS = re.compile(r"(\d+):([0-5]\d)(?::([0-5]\d)(\.\d+)?)?", re.ASCII)
 _DAY = r"(?P<day>\d{1,2})"
 _MONTH = r"(?P<month>\d{1,2})"
 _YEAR = r"(?P<year>\d{4})"
 _CLOCK = r" +(?P<hour>\d{1,2}):(?P<minute>\d{2})"
 _SECONDS = r":(?P<second>\d{2})(?P<fraction>\.\d{1,6})?"
 _MERIDIEM = r" (?P<meridiem>[AaPp][Mm])"
+_LOCAL_YEAR = r"(?P<year>\d{4}|\d{2})"
+_SEP = r"(?P<separator>[./-])"
+_TIME = (
+    rf"(?:[ T]+(?P<hour>\d{{1,2}}):(?P<minute>\d{{2}})(?:{_SECONDS})? *(?P<meridiem>[AaPp][Mm])?)?"
+)
 TIMESTAMP_PATTERNS: dict[TimestampFormat, re.Pattern[str]] = {
+    "day_first": re.compile(rf"{_DAY}{_SEP}{_MONTH}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
+    "month_first": re.compile(rf"{_MONTH}{_SEP}{_DAY}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
+    "year_first": re.compile(rf"{_YEAR}{_SEP}{_MONTH}(?P=separator){_DAY}{_TIME}", re.ASCII),
     "dd.mm.yyyy hh:mm:ss": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
     "mm/dd/yyyy hh:mm:ss am/pm": re.compile(
         rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_SECONDS}{_MERIDIEM}", re.ASCII
@@ -152,7 +161,7 @@ def _hms_hours(text: str) -> float:
     if match is None:
         raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "is not elapsed time written h:mm:ss")
     hours, minutes, seconds, fraction = match.groups()
-    total = float(hours) + int(minutes) / 60 + (int(seconds) + float(fraction or 0)) / 3600
+    total = float(hours) + int(minutes) / 60 + (int(seconds or 0) + float(fraction or 0)) / 3600
     if not math.isfinite(total):
         raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "has too many hours to hold as a number")
     return total
@@ -163,7 +172,10 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
     if match is None:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, f"does not match the declared format {form!r}")
     parts = match.groupdict()
-    hour = int(parts["hour"])
+    year = int(parts["year"])
+    if len(parts["year"]) == 2:
+        year += 2000 if year < 30 else 1900
+    hour = int(parts["hour"] or 0)
     meridiem = parts.get("meridiem")
     if meridiem is not None:
         if not 1 <= hour <= 12:
@@ -172,17 +184,33 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
     fraction = parts.get("fraction") or ""
     try:
         stamp = datetime(  # noqa: DTZ001 - a wall time the declared timezone places later
-            int(parts["year"]),
+            year,
             int(parts["month"]),
             int(parts["day"]),
             hour,
-            int(parts["minute"]),
+            int(parts["minute"] or 0),
             int(parts.get("second") or 0),
             int(fraction[1:].ljust(6, "0")) if fraction else 0,
         )
     except ValueError:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, "names no real date and time") from None
     return stamp
+
+
+def _serial_date(raw: str, decimal: str, *, date1904: bool) -> datetime:
+    serial = read_value(raw, decimal)
+    if not 0 <= serial < 2_958_466 or (not date1904 and 60 <= serial < 61):
+        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is not a valid Excel date")
+    # Excel reserves serial 60 for a nonexistent leap day in the 1900 system.
+    epoch = date(1904, 1, 1) if date1904 else date(1899, 12, 31 if serial < 60 else 30)
+    try:
+        return datetime.combine(epoch, time()) + timedelta(days=serial)
+    except OverflowError:
+        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the Excel date range") from None
+
+
+def join_clock(day: str, clock: str) -> str:
+    return f"{day.strip().removesuffix('T00:00:00')} {clock.strip()}"
 
 
 def _since_epoch(stamp: datetime, epoch: date) -> float:
@@ -222,7 +250,11 @@ def read_time(
         return _hms_hours(text)
     raw = text.strip()
     try:
-        if encoding.format == "iso8601":
+        if isinstance(encoding, Timestamp) and encoding.clock_column is not None and ":" not in raw:
+            raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has no time of day")
+        if encoding.format in {"excel_1900", "excel_1904"}:
+            stamp = _serial_date(raw, decimal, date1904=encoding.format == "excel_1904")
+        elif encoding.format == "iso8601":
             stamp = parse_iso(raw, row_number=row_number, column_name=column_name)
         else:
             stamp = _wall_time(raw, encoding.format)

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from pydantic import ValidationError
 
 from app.core.layout_profile.cells import trailing_unit
-from app.core.layout_profile.columns import ElapsedHms, TimeEncoding
+from app.core.layout_profile.columns import ElapsedHms, TimeEncoding, Timestamp
 from app.core.layout_profile.grammar import WorkbookContainer
 from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, Table
@@ -96,7 +97,9 @@ def _decimal(cells: SheetCells, candidate: Candidate, rows: list[int]) -> str:
     return "," if commas > points else "."
 
 
-def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts) -> Sheet:
+def _read(
+    cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts, date1904: bool
+) -> Sheet:
     rows = cells.data_rows(candidate.data_start, candidate.left, candidate.right)[0]
     decimal = _decimal(cells, candidate, rows)
     width = candidate.right - candidate.left + 1
@@ -117,6 +120,17 @@ def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts)
         body.append((row, texts))
     hms = ElapsedHms(kind="elapsed_hms")
     times: dict[int, TimeEncoding] = {p: hms for p, count in enumerate(spans) if count > 0}
+    stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
+    for p, header_name in enumerate(candidate.header):
+        if not re.fullmatch(r"(?:excel[ _])?(?:date|timestamp|serial date)", header_name, re.I):
+            continue
+        if p in stored and all(
+            not text[p] or (i in stored[p] and 1 <= float(text[p].replace(",", ".")) < 100_000)
+            for i, text in body
+        ):
+            times[p] = Timestamp(
+                kind="timestamp", format="excel_1904" if date1904 else "excel_1900"
+            )
     try:
         container = WorkbookContainer(
             kind="workbook", sheet=name, header_rows=candidate.header_rows
@@ -126,7 +140,6 @@ def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts)
         raise invalid("sheet_name", f"Sheet {echo(name)!r}: {reason}", sheet=echo(name)) from exc
     names = candidate.header_row + candidate.header_rows - 1
     header, units = candidate.header, candidate.unit_cells
-    stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
     start = rows[-1] + 1 if rows else candidate.data_start
     past = {row: filled for row in range(start, cells.height) if (filled := cells.filled(row))}
 
@@ -181,7 +194,7 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
-    table = _read(cells, chosen.name, candidate, parts.facts)
+    table = _read(cells, chosen.name, candidate, parts.facts, parts.date1904)
     return candidate, table, list(table.groups or ())
 
 
