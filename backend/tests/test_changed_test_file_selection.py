@@ -152,7 +152,11 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
     assert integration == ["test-integration"]
     assert "test-integration" not in rest
     elsewhere = [
-        lane for lane in all_lanes if lane.startswith("test-tooling") or lane == "ci-backend-unit"
+        lane
+        for lane in all_lanes
+        if lane.startswith("test-tooling")
+        or lane == "ci-backend-unit"
+        or lane in test_changed.METRICS_JOB_CHECKS
     ]
     assert sorted(integration + rest + elsewhere) == sorted(all_lanes)
     assert [lane for lane in rest if "frontend" in lane] == (
@@ -176,6 +180,39 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
     assert integration_env["CI_INTEGRATION_WORKERS"] == "3"
     for plan, lanes in zip(filtered_plans, (integration, rest, backend), strict=True):
         assert plan == all_plan.replace(" ".join(all_lanes), " ".join(lanes))
+
+
+@pytest.mark.parametrize(
+    ("event", "diff_args", "lane_filter", "path", "leaves_them"),
+    [
+        ("pull_request", "--github", "rest", "backend/app/core/units.py", True),
+        ("pull_request", "--github", "backend", "frontend/src/globals.css", True),
+        ("pull_request", "--github", "rest", "docs/architecture.md", True),
+        ("pull_request", "--github", "all", "docs/architecture.md", False),
+        ("pull_request", "--github", "rest", "backend/alembic/versions/0040_example.py", False),
+        ("workflow_dispatch", "--github", "rest", "docs/architecture.md", False),
+        ("pull_request", "--base-ref origin/main", "rest", "docs/architecture.md", False),
+        (None, "--base-ref origin/main", "all", "docs/architecture.md", False),
+        (None, "--base-ref origin/main", "rest", "docs/architecture.md", False),
+    ],
+)
+def test_only_a_split_hosted_pull_request_gate_leaves_checks_to_the_metrics_job(
+    monkeypatch, event, diff_args, lane_filter, path, leaves_them
+):
+    monkeypatch.delenv("EVENT_NAME", raising=False)
+    if event:
+        monkeypatch.setenv("EVENT_NAME", event)
+    commands = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **_: commands.append(command[2:]) or 0)
+    monkeypatch.setattr(test_changed, "core_backend_tests", lambda: ["backend/tests/test_core.py"])
+    monkeypatch.setattr(test_changed, "backend_graph", lambda: OVER_THE_CAP_GRAPH)
+    monkeypatch.setattr(test_changed, "frontend_graph", dict)
+
+    assert test_changed.gate([path], False, lane_filter=lane_filter, diff_args=diff_args) == 0
+
+    (lanes,) = commands
+    left = set(test_changed.PR_CHECKS) - set(lanes)
+    assert left == (test_changed.METRICS_JOB_CHECKS if leaves_them else set())
 
 
 @pytest.mark.parametrize(

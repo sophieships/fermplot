@@ -56,6 +56,14 @@ PR_CHECKS = (
     "ci-scientific-versions",
     "ci-backend-docstyle",
 )
+# The metrics-ratchet job runs these on every pull request, whatever the diff.
+METRICS_JOB_CHECKS = {
+    "lint-session-commits",
+    "lint-http-exceptions",
+    "lint-string-refusals",
+    "lint-review-rules",
+    "ci-scientific-versions",
+}
 GOLDEN = "docs/contracts/fixtures/golden/"
 # Vitest loads these before every test, so no test imports them.
 FRONTEND_GLOBAL_INPUTS = {
@@ -382,6 +390,8 @@ def gate(
             if (lane == "test-integration") == (lane_filter == "integration")
             and not lane.startswith(("test-tooling", "ci-backend-unit"))
         ]
+        if diff_args == "--github" and env.get("EVENT_NAME") == "pull_request":
+            lanes = [lane for lane in lanes if lane not in METRICS_JOB_CHECKS]
     if lane_filter == "backend":
         # The hosted frontend job runs the entire suite, including the build and bundle budget.
         lanes = [lane for lane in lanes if not lane.startswith(("ci-frontend-", "test-frontend"))]
