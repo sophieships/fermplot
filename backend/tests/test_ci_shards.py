@@ -189,6 +189,57 @@ def test_the_shards_run_and_time_every_core_and_selected_test_once(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("workers", [0, 2])
+def test_a_record_counts_the_time_of_a_subtest_once(tmp_path, workers):
+    (tmp_path / "conftest.py").write_text(
+        "import pytest\n"
+        "@pytest.hookimpl(wrapper=True)\n"
+        "def pytest_runtest_makereport(call):\n"
+        "    report = yield\n"
+        "    report.duration = {'setup': 1, 'call': 10, 'teardown': 100}[call.when]\n"
+        "    return report\n"
+    )
+    for name, failing in (("mixed", 1), ("passing", None)):
+        (tmp_path / f"test_{name}.py").write_text(
+            f"def test_{name}(subtests):\n"
+            "    for index in range(3):\n"
+            "        with subtests.test(f'part {index}'):\n"
+            f"            assert index != {failing}\n"
+            "def test_plain(): pass\n"
+        )
+    target = tmp_path / "durations.json"
+
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _pytest(
+            *("-p", "tests.ci_shards", "--rootdir", str(tmp_path), f"-n{workers}", str(tmp_path)),
+            CI_SHARD_DURATIONS_OUT=str(target),
+        )
+
+    assert error.value.returncode == pytest.ExitCode.TESTS_FAILED
+    assert "test_mixed [part 1]" in error.value.stdout
+    assert "5 subtests passed" in error.value.stdout
+    record = json.loads(target.read_text())
+    assert {Path(path).name: entry["seconds"] for path, entry in record.items()} == {
+        "test_mixed.py": 222,
+        "test_passing.py": 222,
+    }
+
+
+@pytest.mark.parametrize("workers", [0, 2])
+def test_a_shard_without_its_weights_fails_instead_of_reporting_no_tests(tmp_path, workers):
+    (tmp_path / "test_only.py").write_text("def test_only(): pass\n")
+
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _pytest(
+            *("-p", "tests.ci_shards", "--rootdir", str(tmp_path), f"-n{workers}", str(tmp_path)),
+            CI_SHARD="2/2",
+            CI_SHARD_DURATIONS_FILE="missing-durations.json",
+        )
+
+    assert error.value.returncode != pytest.ExitCode.NO_TESTS_COLLECTED
+    assert "missing-durations.json" in error.value.stderr
+
+
 def test_the_split_balances_seconds_and_starts_each_shard_with_its_heaviest_file():
     recorded = {
         "tests/test_slow.py": 90.0,

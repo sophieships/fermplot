@@ -69,6 +69,9 @@ class _Recorder:
         self.seconds = defaultdict(float)
 
     def pytest_runtest_logreport(self, report):
+        # The parent test's call already spans the time of its subtests.
+        if isinstance(report, pytest.SubtestReport):
+            return
         self.seconds[report.nodeid.split("::", 1)[0]] += report.duration
 
     def pytest_sessionfinish(self):
