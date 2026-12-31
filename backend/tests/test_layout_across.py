@@ -10,7 +10,7 @@ from app.core.layout_profile import (
     propose_workbook,
     survey_workbook,
 )
-from tests.workbook_fixtures import one_sheet
+from tests.workbook_fixtures import Sheet, one_sheet, workbook
 
 
 def _layout(data):
@@ -112,3 +112,28 @@ def test_numbered_channels_can_be_read_down_the_first_column(xlsx):
         (1, 4),
         (1, 5),
     ]
+
+
+@pytest.mark.parametrize("note", ["Timestamp,2024-05-01,12:30:00", "Zeit,08:00,16:00"])
+def test_a_narrow_clock_note_above_a_wider_table(note):
+    data = (note + "\nTime (h),pH,DO,OD\n0,7,40,1\n1,6,41,2").encode()
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 40, 1, 6, 41, 2]
+
+
+def test_clock_restart_names_the_previous_cell():
+    data = b"notes\nTime (h),1,3,4\npH,7,5,3"
+    result = execute(data.replace(b"1,3,4", b"1,3,2"), _layout(data), timezone=None)
+    assert "earlier than '3' in C2" in result["error"]
+
+
+def test_a_short_turned_summary_does_not_take_priority_over_the_data():
+    data = workbook(
+        {
+            "Summary": Sheet([["Time (h)", 0, 1], ["pH", 7, 6]]),
+            "Data": Sheet([["Time (h)", "DO"], [0, 40], [1, 39], [2, 38], [3, 37]]),
+        }
+    )
+    draft = propose_workbook(data, survey_workbook(data))
+    assert draft.sheet == "Data"
+    assert [q.kind for q in draft.proposal.questions] == ["table"]

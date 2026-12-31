@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from app.core.layout_profile.cells import is_missing, moment, read_time
+from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.proposal import Cell, Option, Question
 
@@ -96,9 +97,23 @@ def series_question(
     breaks = _breaks(sequences, rows, lambda _: None)
     restart = any(b.restart for b in breaks)
     distinct = {c: list(dict.fromkeys(rows[i][c].strip() for i in rows)) for c in candidates}
-    grouping = [c for c in labels if 1 < len(distinct[c]) <= len(rows) // 2]
-    pool = [c for c in candidates if c in grouping or 1 < len(distinct[c]) <= len(breaks) + 1]
-    pool.sort(key=lambda c: -_explains(breaks, rows, [c]))
+    named = {
+        c
+        for c in candidates
+        if VESSEL_NAME.fullmatch(header[c].split(" / ")[-1]) and len(distinct[c]) > 1
+    }
+    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c])}
+    grouping = named.union(c for c in labels if 1 < len(distinct[c]) <= len(rows) // 2)
+    pool = [
+        c
+        for c in candidates
+        if (
+            bool(breaks) and "" not in distinct[c] and len(distinct[c]) > 1
+            if c in samples
+            else c in grouping or 1 < len(distinct[c]) <= len(breaks) + 1
+        )
+    ]
+    pool.sort(key=lambda c: (c not in named, -_explains(breaks, rows, [c])))
     pool = pool[:MAX_CANDIDATES]
 
     def clean(columns: Sequence[int]) -> bool:
@@ -108,10 +123,17 @@ def series_question(
     if not viable and not restart:
         return None
     options: list[Option] = []
+    identifiers = {f"columns.{c}": {"role": "unread", "reason": "text"} for c in named}
     for c in viable:
         explained = _explains(breaks, rows, [c])
         for key in distinct[c]:
-            sets = {f"columns.{c}": {"role": "series_key"}, "series": {"select": key}}
+            if not key:
+                continue
+            sets = {
+                **identifiers,
+                f"columns.{c}": {"role": "series_key"},
+                "series": {"select": key},
+            }
             options.append(Option(f"{c}:{key}", f"{header[c]} = {key}", sets, explained))
     if not viable:
         paired = [pair for pair in combinations(pool[:MAX_PAIRED], 2) if clean(pair)]
@@ -121,7 +143,12 @@ def series_question(
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, _explains(breaks, rows, [c])))
     options.append(
-        Option("none", "No column names the series", {} if restart else {"series": None}, 0)
+        Option(
+            "none",
+            "No column names the series",
+            {} if restart else {**identifiers, "series": None},
+            0,
+        )
     )
     columns = tuple(sorted(viable or pool))
     evidence = tuple(Cell(b.row + 1, b.column, b.text) for b in breaks[:EVIDENCE_BREAKS])

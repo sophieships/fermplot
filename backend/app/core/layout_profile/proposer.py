@@ -6,12 +6,15 @@ import re
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
+from app.core.layout_profile.clock_questions import time_questions
 from app.core.layout_profile.column_names import (
     COMMENT_NAME,
     ROLE_NAME,
+    SAMPLE_NAME,
     TAG_NAME,
     UNIT_NAME,
     VALUE_NAME,
+    VESSEL_NAME,
     metadata,
     possible_key,
 )
@@ -37,6 +40,7 @@ from app.core.layout_profile.time_typing import (
     time_role,
     type_time,
 )
+from app.core.layout_profile.units import header_unit, time_unit
 from app.core.layout_profile.unread_question import unread_question
 from app.core.layout_profile.vessels import vessel_choices
 
@@ -48,7 +52,6 @@ _FRAMES = (
     ("elapsed", "Each elapsed time column, for the columns after it", False),
     ("timestamp", "Each timestamp column, for the columns after it", True),
 )
-_TIME_KINDS: tuple[QuestionKind, ...] = ("time_encoding", "date_order", "elapsed_unit")
 _IDENTIFIER = {"role": "identifier"}
 _TAG = {"role": "tag"}
 _UNREAD_TEXT = {"role": "unread", "reason": "text"}
@@ -173,22 +176,6 @@ class _Draft:
         )
         options = [drafted, Option(other, f"Decimal {other!r}", sets)]
         self._ask("decimal", (), options, self.shown)
-
-    def _time_questions(self, typings: dict[int, TimeTyping]) -> None:
-        for kind in _TIME_KINDS:
-            group = {p: typing for p, typing in typings.items() if typing.ask == kind}
-            if not group:
-                continue
-            choices = [(p, choice) for p, typing in group.items() for choice in typing.choices]
-            options = []
-            for option_id in dict.fromkeys(choice.id for _, choice in choices):
-                same = [(p, choice) for p, choice in choices if choice.id == option_id]
-                sets = {f"columns.{p}": c.column for p, c in same if c.column is not None}
-                counts = [c.explains for _, c in same if c.explains is not None]
-                explains = sum(counts) if counts else None
-                options.append(Option(option_id, same[0][1].label, sets, explains))
-            evidence = tuple(cell for typing in group.values() for cell in typing.evidence)
-            self._ask(kind, tuple(group), options, evidence, per_column=True)
 
     def _clock_option(
         self, option_id: str, label: str, chosen: list[int], values: list[int], clocks: list[int]
@@ -316,6 +303,7 @@ class _Draft:
         numbers: list[int] = []
         texts: list[int] = []
         empty: list[int] = []
+        names: list[int] = []
         for p, header in enumerate(self.find):
             cells = self.filled[p]
             stored = self.sheet.times.get(p)
@@ -327,6 +315,11 @@ class _Draft:
                 else type_time(p, header, cells, self.decimal, None if units is None else units[p])
             )
             if self.sheet.records and p == self.sheet.records.column:
+                self._set(p, _UNREAD_TEXT)
+            elif (
+                VESSEL_NAME.fullmatch(header.split(" / ")[-1]) and not self._constant(p)
+            ) or SAMPLE_NAME.fullmatch(header):
+                names.append(p)
                 self._set(p, _UNREAD_TEXT)
             elif metadata(header):
                 self._set(p, _UNREAD_TEXT)
@@ -344,6 +337,16 @@ class _Draft:
                 numbers.append(p)
             else:
                 texts.append(p)
+        if len(typings) > 1:
+            for p in list(typings):
+                if (
+                    re.match(r"^temps\b", self.find[p], re.I)
+                    and header_unit(self.find[p]) is None
+                    and (units is None or time_unit(units[p]) is None)
+                    and all(is_number(t, self.decimal) for _, t in self.filled[p])
+                ):
+                    del typings[p]
+                    numbers.append(p)
         still = [p for p in typings if self._constant(p)]
         if len(still) < len(typings):
             constants = sorted([*constants, *still])
@@ -352,7 +355,7 @@ class _Draft:
             if typing.time is not None:
                 self._set(p, time_role(typing.time))
                 self.evidence[f"columns.{p}"] = typing.evidence
-        self._time_questions(typings)
+        self.questions.extend(time_questions(typings))
         clocks = {p: typing.clock for p, typing in typings.items() if typing.clock is not None}
         stamped = {p for p, clock in clocks.items() if isinstance(clock, Timestamp)}
         tag, values = self._shape(numbers, texts, empty, sorted(clocks))
@@ -381,7 +384,7 @@ class _Draft:
         if self.mixed:
             self._mixed_decimal(numbers, texts, sorted(clocks))
         complete = len(self.sheet.rows)
-        candidates = [
+        candidates = names + [
             p
             for p in [*(p for p in numbers if self._whole(p)), *texts]
             if p not in keyed
