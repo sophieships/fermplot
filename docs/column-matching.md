@@ -6,7 +6,20 @@ spellings after case, whitespace and subscript normalization. Numbered reactor
 labels, loop tags and explicit reading markers such as PV can qualify a name.
 Every additional bracket or comma field must identify a unit or a recognized
 qualifier. A label such as `Temperature, jacket` stays separate from the
-measured vessel temperature. Similarity ranks suggestions only.
+measured vessel temperature. Unknown annotations are kept for unit review.
+Choosing a metric alone cannot turn an unrecognized unit into its default.
+Similarity ranks suggestions only.
+
+A bare leading number can denote a sample or time. An F-number before a
+concentration, weight or volume can denote a feed. Both need review.
+A trailing F-number or tank number stays part of the name. Only gas fractions
+accept ppm, and values still need a catalogue conversion.
+
+When multiple columns in a source match one metric, the importer keeps a
+single reading that matched without removing a qualifier or number. If none
+or several qualify, all need review. Each question offers that metric.
+Confirmed mappings take precedence. Separate confirmed probes keep separate
+acquisitions.
 
 Name and unit must agree on the species, quantity and role. The unit can
 distinguish pO₂ as dissolved oxygen saturation or partial pressure. Without

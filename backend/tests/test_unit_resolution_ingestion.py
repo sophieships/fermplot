@@ -106,18 +106,26 @@ def test_header_unit_spellings_resolve_without_folding_case(ingest_env, client):
         "Agitation (Rpm)": 150,
         "Agitation (RPM)": 150,
     }
-    run_id = create_run("unit-spellings")
-    detail = ingest(
-        client,
-        ingest_env,
-        "spellings.csv",
-        f"Time (h),{','.join(cells)}\n0,{','.join(map(str, cells.values()))}\n",
-        run_id,
-    )
-    # `metric_mappings.unit_symbol_raw` is varchar(50), so an unclamped header would fail.
-    assert detail["status"] == "completed", detail
-
-    mappings = {header: mapping_for(run_id, header) for header in cells}
+    mappings = {}
+    for index, columns in enumerate(
+        (
+            ["pH [pH]", "OD600 [AU]", "Glucose [mg/L]", "Agitation (RPM)"],
+            [sign, "Agitation (Rpm)", too_long],
+            [mu],
+        )
+    ):
+        run_id = create_run("unit-spellings")
+        detail = ingest(
+            client,
+            ingest_env,
+            f"spellings-{index}.csv",
+            f"Time (h),{','.join(columns)}\n0,{','.join(str(cells[h]) for h in columns)}\n",
+            run_id,
+        )
+        assert detail["status"] == "completed", detail
+        mappings.update({header: mapping_for(run_id, header) for header in columns})
+        for header in set(columns) & {"Glucose [mg/L]", sign, mu}:
+            assert channel_rows(run_id, header)[0].value == [1.0]
     with SessionLocal() as db:
         resolved = {
             header: (
@@ -137,8 +145,6 @@ def test_header_unit_spellings_resolve_without_folding_case(ingest_env, client):
     assert mappings["Agitation (Rpm)"].unit_resolution == "explicit_unresolved"
     assert mappings[sign].unit_resolution == "resolved"
     assert mappings[sign].unit_id == mappings[mu].unit_id
-    for header in ("Glucose [mg/L]", sign, mu):
-        assert channel_rows(run_id, header)[0].value == [1.0]
     truncated = mappings[too_long]
     assert truncated.unit_symbol_raw == symbol[:50]
     assert (truncated.unit_resolution, truncated.unit_id) == ("explicit_unresolved", None)

@@ -158,6 +158,20 @@ def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(previe
         _assert_german_series_as_written(preview["series"])
 
 
+def test_preview_leaves_numbered_probes_for_review_without_a_default_unit(previewing, client):
+    headers = ["Time (h)", "pH 1", "pH 2"]
+    data = one_sheet([headers, [0, 6.8, 7.1], [1, 6.9, 7.2]])
+    layout = sheet_profile(headers, [HOURS, value(), value()])
+    staged = _staged(client, previewing, "probes.xlsx", data)
+    preview = _previewed(client, previewing, staged, layout, "UTC")
+    assert preview["refusal"] is None
+    assert [row["channel"] for row in preview["series"]] == headers[1:]
+    for row in preview["series"]:
+        binding = row["binding"]
+        assert binding["metric"] is None and binding["candidates"] == ["ph"]
+        assert binding["unit"] is None and binding["unit_resolution"] == "absent"
+
+
 def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previewing, client):
     per_sample = "Sample volume (ml)"
     cumulative_alias = "Sampled Volume (L)"

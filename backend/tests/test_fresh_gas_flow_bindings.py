@@ -54,6 +54,14 @@ def test_fresh_airflow_withholds_rows_without_an_exact_measured_reference(
         assert mapping_for(run_id, header).unit_symbol_raw == symbol
     assert curated_codes(run_id) == {"ph"}
 
+    mapping = mapping_for(run_id, hourly)
+    assert mapping.measurement_type_id is None and mapping.candidates_json == ["airflow_lpm"]
+    chosen = client.patch(
+        f"/api/metric-mappings/{mapping.id}",
+        json={"measurement_type_code": "airflow_lpm", "confirm": True},
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
+    )
+    assert chosen.status_code == 200, chosen.text
     mappings = client.get(
         f"/api/runs/{run_id}/metric-mappings", headers=keyed({"Authorization": gas_flow_ingest_env})
     )

@@ -32,7 +32,7 @@ REACTOR_TERMS = (
 
 TRAILING_HEADER_UNIT = re.compile(r"\s*(?:\([^)]*\)|\[[^\]]*\])\s*$")
 _BRACKET = re.compile(r"\[([^\[\]]*)\]|\(([^()]*)\)")
-_LOOSE_UNIT = re.compile(r"\s+(°C|rpm|RPM|%|g/L|mg/L|mM|mL|L)$")
+_LOOSE_UNIT = re.compile(r"(?:\s+(°C|rpm|RPM|%|g/L|mg/L|mM|mL|L)|_(C))$")
 NEUTRAL = frozenset({"offline", "online", "pv", "ist", "actual", "value", "probe", "measured", "-"})
 UNIT_RAW_LIMIT = 50
 
@@ -46,7 +46,7 @@ def stated_unit(text: str | None) -> str | None:
     return (text or "").strip()[:UNIT_RAW_LIMIT] or None
 
 
-def header_parts(header: str) -> tuple[str, list[str]]:
+def header_parts(header: str, *, keep_qualifiers: bool = False) -> tuple[str, list[str]]:
     """Keep every annotation for validation, including consecutive brackets."""
     parts = []
 
@@ -55,20 +55,34 @@ def header_parts(header: str) -> tuple[str, list[str]]:
         return " "
 
     name, *comma = _BRACKET.sub(extract, header).split(",")
-    name = _LOOSE_UNIT.sub(extract, name.strip())
+    name = _LOOSE_UNIT.sub(extract, name.strip()).strip()
     parts.extend(item.strip() for item in comma)
-    return name, [part for part in parts if part and part.casefold() not in NEUTRAL]
+    if name.casefold().endswith("cells/ml"):
+        parts = ["10^6 cells/mL" if part == "x10^6" else part for part in parts]
+    return name, [
+        part for part in parts if part and (keep_qualifiers or part.casefold() not in NEUTRAL)
+    ]
+
+
+def is_wavelength(name: str, part: str) -> bool:
+    return bool(
+        re.fullmatch(r"600\s*(?:nm)?", part, re.I)
+        and re.search(
+            r"(?:^|[ ./_:-])(?:od(?: ?600)?|do|optical density|optische dichte|"
+            r"densidad óptica|absorbance|d\.o\.)$",
+            name,
+            re.I,
+        )
+    )
 
 
 def header_unit(header: str) -> str | None:
     """Read the unit text separately from channel qualifiers and OD wavelengths."""
-    _, parts = header_parts(header)
+    name, parts = header_parts(header)
     if not parts and re.search(r"(?:\[\s*-\s*\]|\(\s*-\s*\)|,\s*-)\s*$", header):
         return "-"
     for part in parts:
-        if re.fullmatch(r"600\s*(?:nm)?", part, re.I):
-            continue
-        if "," in header and re.fullmatch(r"[a-z]{4,}", part) and part not in {"cells", "cell"}:
+        if is_wavelength(name, part):
             continue
         return stated_unit(part)
     return None

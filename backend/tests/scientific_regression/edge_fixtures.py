@@ -9,6 +9,8 @@ from sqlalchemy import select
 from app.models.domain import (
     AssayResult,
     MeasurementChannel,
+    MeasurementType,
+    MetricMapping,
     ProcessPhase,
     RunEvent,
     Unit,
@@ -26,6 +28,30 @@ from tests.scientific_regression.profile import FIXTURES
 
 ABSENT_RUN = UUID("10000000-0000-4000-8000-000000000001")
 ABSENT_ACQUISITION = UUID("10000000-0000-4000-8000-000000000002")
+
+
+def confirm_probes(db, source):
+    """Exercise acquisition selection after the two probes have been identified."""
+    definition = json.loads((FIXTURES / "edge-input.json").read_text())
+    for probe in definition["confirmed_probes"]:
+        metric = db.scalars(
+            select(MeasurementType).where(MeasurementType.code == probe["metric"])
+        ).one()
+        unit = db.scalars(select(Unit).where(Unit.symbol == probe["unit"])).one()
+        db.add(
+            MetricMapping(
+                data_source_id=source.id,
+                column_name=probe["column"],
+                measurement_type_id=metric.id,
+                unit_id=unit.id,
+                unit_origin="header",
+                unit_resolution="resolved",
+                unit_symbol_raw=unit.symbol,
+                resolution_method="manual",
+                is_confirmed=True,
+            )
+        )
+    db.flush()
 
 
 def create_aligned_marks(db, run, clock):

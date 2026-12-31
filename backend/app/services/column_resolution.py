@@ -1,8 +1,8 @@
 """The metric and unit normalisation binds one source channel to, before it writes a mapping."""
 
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from app.core.csv_processor import HEADER_UNIT
@@ -23,7 +23,7 @@ from app.services.gas_flow_check import (
     check_channel_binding,
     check_mapping_binding,
 )
-from app.services.metric_resolver import MetricResolver, ResolveResult
+from app.services.metric_resolver import MetricResolver, ResolveResult, direct_heading
 from app.services.unit_resolution import UnitResolver
 
 PROFILE_METHOD = "profile"
@@ -81,6 +81,48 @@ class ColumnResolution:
     unit_origin: UnitOrigin | None
     ignore_reason: ChannelIgnoreReason | None = None
     gas_flow_stamp: GasFlowStamp | None = None
+
+
+def colliding_columns(codes: Mapping[str, str], label: Callable[[str], str] = str) -> set[str]:
+    """Keep only a unique unqualified reading when several channels name one metric."""
+    groups: dict[str, set[str]] = {}
+    for name, code in codes.items():
+        groups.setdefault(code, set()).add(name)
+    disputed = set()
+    for names in groups.values():
+        if len(names) > 1:
+            direct = {name for name in names if direct_heading(label(name))}
+            disputed.update(names - direct if len(direct) == 1 else names)
+    return disputed
+
+
+def review_collisions(
+    bindings: dict[str, ColumnResolution | None],
+    producer: RecordProducer,
+    retained: set[UUID] | None = None,
+) -> None:
+    """A confirmed or profile binding owns its metric even on reprocessing."""
+    reserved = set(retained or ())
+    automatic = {}
+    for name, bound in bindings.items():
+        if bound is not None and bound.metric is not None:
+            if bound.method == PROFILE_METHOD:
+                reserved.add(bound.metric.id)
+            else:
+                automatic[name] = bound.metric
+    disputed = colliding_columns({k: m.code for k, m in automatic.items()}, producer.column_label)
+    for name, metric in automatic.items():
+        if name not in disputed and metric.id not in reserved:
+            continue
+        bound = bindings[name]
+        assert bound is not None
+        if bound.unit_state == UnitResolutionState.ABSENT_DEFAULT:
+            bound = replace(
+                bound, unit_id=None, unit_origin=None, unit_state=UnitResolutionState.ABSENT
+            )
+        bindings[name] = replace(
+            bound, metric=None, method="unresolved", candidates=[metric.code], gas_flow_stamp=None
+        )
 
 
 def resolve_column(

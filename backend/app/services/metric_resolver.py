@@ -7,10 +7,16 @@ from rapidfuzz import fuzz
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.gas_references import excluded_quantity_kinds, is_gas_volume_rate
+from app.core.gas_references import excluded_quantity_kinds, is_gas_volume_rate, is_setpoint_label
 from app.core.layout_profile import trailing_unit
 from app.core.quantity_kinds import CUMULATIVE_KINDS, GAS_FLOW_KINDS
-from app.core.record_producers import NEUTRAL, REACTOR_TERMS, header_parts
+from app.core.record_producers import (
+    NEUTRAL,
+    REACTOR_TERMS,
+    header_parts,
+    is_wavelength,
+    stated_unit,
+)
 from app.models.domain import MeasurementType, Species, Unit
 from app.services.species_conversion import paired_root
 from app.services.unit_conversion import conversion_root
@@ -166,6 +172,7 @@ _EXPORT_TERMS: dict[str, tuple[str, ...]] = {
         "Offgas O2",
         "Off gas O2",
         "O2 offgas",
+        "O2 out",
         "Exhaust O2",
         "Abgas O2",
         "Abgas-O2",
@@ -176,13 +183,14 @@ _EXPORT_TERMS: dict[str, tuple[str, ...]] = {
         "Offgas CO2",
         "Off gas CO2",
         "CO2 offgas",
+        "CO2 out",
         "Exhaust CO2",
         "Abgas CO2",
         "Abluft CO2",
     ),
     "inlet_o2_percent": ("O2 fraction inlet",),
     "inlet_co2_percent": ("CO2 fraction inlet",),
-    "ammonia_conc": ("NH4+", "Ammonium", "NH4"),
+    "ammonia_conc": ("NH4+", "Ammonium", "NH4", "Amonio"),
     "od_600": (
         "OD600nm",
         "OD 600 nm",
@@ -195,7 +203,8 @@ _EXPORT_TERMS: dict[str, tuple[str, ...]] = {
     "acetate_conc": ("Acetat", "Essigsäure", "Acétate", "Acetato", "Eddikesyre"),
     "ethanol_conc": ("Etanol", "Éthanol"),
     "glycerol_conc": ("Glycerin",),
-    "glutamine_conc": ("Glutamin",),
+    "glutamine_conc": ("Glutamin", "L-Glutamine"),
+    "lactose_conc": ("Laktose", "Lactosa"),
     "product_concentration": ("Titer", "Titre"),
     "cer": ("CPR",),
     "vessel_weight": ("Reactor weight", "Reaktorgewicht"),
@@ -217,8 +226,15 @@ _SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
 
 
 _REACTOR = rf"(?:{'|'.join(REACTOR_TERMS)})\s*\d+"
-_PREFIX = re.compile(rf"^(?:{_REACTOR}|\d+)[ ._:-]+")
-_SUFFIX = re.compile(rf"[ ._:-]+{_REACTOR}$")
+_PREFIX = re.compile(rf"^(?:{_REACTOR}|\d+)[ ./_:-]+")
+_SUFFIX = re.compile(rf"[ ._:-]+(?!f\s*\d|tank){_REACTOR}$")
+_FEED_KINDS = CUMULATIVE_KINDS | {
+    "volume",
+    "vessel_mass",
+    "bottle_mass",
+    "concentration",
+    "density",
+}
 _NEUTRAL = "|".join(NEUTRAL - {"-"})
 _TAG = re.compile(rf"^(?:{_NEUTRAL})[ ./_-]+|[ ._-]+(?:{_NEUTRAL}|act)$")
 _LOOP = re.compile(r"^(ph|do|temp|temperature|fair|t|v|n)[ _]?\d{1,2}$")
@@ -263,6 +279,12 @@ def _name(text: str) -> str:
     return _LOOP.sub(r"\1", base)
 
 
+def direct_heading(header: str) -> bool:
+    """Match without dropping a qualifier."""
+    base, parts = header_parts(header, keep_qualifiers=True)
+    return _name(base) == _fold(base) and not any(p.casefold() in NEUTRAL for p in parts)
+
+
 def _words(text: str) -> str:
     return re.sub(r"[\W_]+", " ", _fold(text)).strip()
 
@@ -278,7 +300,12 @@ def _contradicts(term: str, metric: MeasurementType, species: set[str]) -> bool:
     """An explicit lab synonym may itself describe another species or role."""
     words = _words(term)
     target = _words(f"{metric.code} {metric.name} {metric.species or ''}")
-    if (term, metric.code) in {("ammonium", "ammonia_conc"), ("do 600 nm", "od_600")}:
+    if (term, metric.code) in {
+        ("ammonium", "ammonia_conc"),
+        ("do 600 nm", "od_600"),
+        ("co2 out", "co2_percent"),
+        ("o2 out", "o2_percent"),
+    }:
         return False
     if _gases(words) - _gases(target):
         return True
@@ -369,11 +396,15 @@ class MetricResolver:
         )
 
     def csv_unit(self, header: str, raw: str | None) -> str | None:
-        """Keep raw input in the source, but never offer a qualifier as a unit."""
-        _, parts = header_parts(header)
-        if not parts or (raw is not None and raw not in parts):
-            return raw
-        return next((s for s in parts if self._known_symbol(s)), None)
+        """An unknown annotation must block use of the metric's default scale."""
+        base, parts = header_parts(header)
+        for part in parts:
+            if is_wavelength(base, part) or is_setpoint_label(part):
+                continue
+            if not self._known_symbol(part):
+                return stated_unit(part)
+            raw = stated_unit(part)
+        return raw
 
     def _compatible(self, metric: MeasurementType, name: str, symbol: str) -> bool:
         code = metric.code
@@ -382,13 +413,17 @@ class MetricResolver:
             return False
         if code == "foam_proxy" and symbol:
             return False
+        if symbol == "ppm" and "gas_fraction" not in (metric.quantity_kind or ""):
+            return False
         if name in _REQUIRED:
             return root == _REQUIRED[name]
         if len(name) == 1 and not symbol:
             return False
         if name in _DENSITY or ("count" in name.split() and "count" not in _words(metric.name)):
             return root in {"10^6 cells/mL", "cells/L"}
-        if (name in {"ammonium", "nh4", "nh4+"} or (name == "glu" and symbol)) and root != "mM":
+        if (
+            name in {"ammonium", "amonio", "nh4", "nh4+"} or (name == "glu" and symbol)
+        ) and root != "mM":
             return False
         if (
             (name == "oxygen" and code == "o2_percent")
@@ -440,24 +475,15 @@ class MetricResolver:
             }:
                 return self._question(self._exact.get(name, set()))
             parts.extend(annotations)
-        separate = not parts and unit_symbol is not None
         if unit_symbol is not None and unit_symbol.casefold() not in NEUTRAL:
             parts.append(unit_symbol)
         symbols = set(parts)
-        if name in {
-            "od",
-            "od 600",
-            "od600",
-            "optical density",
-            "optische dichte",
-            "densidad óptica",
-            "absorbance",
-            "d.o.",
-        }:
-            wavelengths = {s for s in symbols if re.fullmatch(r"600\s*(nm)?", s, re.I)}
-            if wavelengths and name in {"absorbance", "d.o."}:
-                name = "od600"
-            symbols -= wavelengths
+        wavelengths = {s for s in symbols if is_wavelength(name, s)}
+        if wavelengths and name in {"absorbance", "d.o.", "do"}:
+            name = "od600"
+        symbols -= wavelengths
+        if name == "od" and not wavelengths and symbols == {"%"}:
+            name = "do"
         if not symbols and name in {"volume", "od"} and _fold(base) != name:
             return ResolveResult()
         matches = self._exact.get(name, set())
@@ -481,9 +507,15 @@ class MetricResolver:
                     }
                 )
             return self._suggest(name)
-        for symbol in symbols:
-            if not self._known_symbol(symbol):
-                return self._question(matches) if separate else ResolveResult()
+        if (
+            re.match(r"^\d+\s+\w", base)
+            or (
+                re.match(r"^f\s*\d+[ ./_:-]", _fold(base))
+                and any(m.quantity_kind in _FEED_KINDS for m in matches)
+            )
+            or any(not self._known_symbol(s) for s in symbols)
+        ):
+            return self._question(matches)
         if len(symbols) > 1:
             # Sharing a dimension does not resolve two different scales for one value.
             supplied = {self._units.resolve_stated(s).unit for s in symbols}
@@ -501,6 +533,10 @@ class MetricResolver:
         )
 
     def _suggest(self, name: str) -> ResolveResult:
+        if name == "weight":
+            return self._question(
+                {m for m in self._terms if m.quantity_kind in {"vessel_mass", "bottle_mass"}}
+            )
         prefix = self._prefix.get(name, set())
         if len(prefix) > 1:
             return self._question(prefix)
@@ -513,7 +549,7 @@ class MetricResolver:
         return ResolveResult()
 
     def ranked(self, column_name: str, limit: int) -> list[tuple[MeasurementType, float]]:
-        """Rank pre-folded suggestions without using similarity to bind."""
+        """Rank suggestions for review."""
         name = _name(header_parts(column_name)[0])
         excluded = excluded_quantity_kinds(column_name)
         exact = self._exact.get(name, set())

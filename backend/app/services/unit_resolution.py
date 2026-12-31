@@ -53,6 +53,10 @@ UNCURATABLE_UNIT_STATES = tuple(UNIT_NOTICE_REASONS)
 _HEADER_ALIASES = {
     "g/l": "g/L",
     "mg/l": "mg/L",
+    "mg/dl": "mg/dL",
+    "µg/mL": "mg/L",
+    "μg/mL": "mg/L",
+    "microns": "um",
     "ml": "mL",
     "cells/ml": "cells/mL",
     "Zellen/ml": "cells/mL",

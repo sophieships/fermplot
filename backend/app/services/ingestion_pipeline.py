@@ -93,7 +93,12 @@ from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.channel_rules import RULES_STALE, Rules, bind_channel, pinned_rules, stale_rules
-from app.services.column_resolution import recheck_retained_gas_flows, resolution_status
+from app.services.column_resolution import (
+    ColumnResolution,
+    recheck_retained_gas_flows,
+    resolution_status,
+    review_collisions,
+)
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
@@ -1082,6 +1087,7 @@ class IngestionPipeline:
             if isinstance(producer, CSVProcessor)
             else {}
         )
+        bindings: dict[str, ColumnResolution | None] = {}
         for col_name in column_names:
             existing = (
                 self._db.query(MetricMapping)
@@ -1105,7 +1111,8 @@ class IngestionPipeline:
             elif isinstance(producer, ProfiledTableProducer):
                 unit_raw = producer.binding_unit(col_name, unit_raw)
             try:
-                resolved = bind_channel(
+                column_units[col_name] = unit_raw
+                bindings[col_name] = bind_channel(
                     self._db,
                     rules,
                     producer,
@@ -1124,8 +1131,15 @@ class IngestionPipeline:
                 raise CodedIngestionInputError(
                     str(exc), code=exc.code, context=exc.context
                 ) from exc
+        review_collisions(
+            bindings,
+            producer,
+            {m.measurement_type_id for m in retained_mappings.values() if m.measurement_type_id},
+        )
+        for col_name, resolved in bindings.items():
             if resolved is None:
                 continue
+            unit_raw = column_units[col_name]
             candidates = resolved.candidates
             prior = answers.get((col_name, unit_raw))
             if resolved.metric is None and prior is not None:
@@ -1265,16 +1279,13 @@ class IngestionPipeline:
             for column_name, mapping in mapping_cache.items()
             if mapping.measurement_type_id is None and mapping.ignore_reason is None
         )
+        dismissed = [name for name in unresolved_columns if mapping_cache[name].is_confirmed]
         self._record_step(
             job,
             step,
             t0,
             {
-                "dismissed_columns": [
-                    name
-                    for name, mapping in mapping_cache.items()
-                    if mapping.is_confirmed and mapping.measurement_type_id is None
-                ],
+                **({"dismissed_columns": dismissed} if dismissed else {}),
                 "columns_resolved": len(mapping_cache),
                 "columns_matched": (
                     len(mapping_cache) - len(unresolved_columns) - len(ignored_columns)

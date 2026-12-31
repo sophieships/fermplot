@@ -182,7 +182,7 @@ ambr	7 - RQ		rq
 ambr	7 - Sampling events		none
 ambr	7 - Volume		none
 ambr	7 - Volume - sampled		none
-ambr	Volume (ml, adjusted for evaporation)		none
+ambr	Volume (ml, adjusted for evaporation)		ask
 ambr	Sample volume (ml)		none
 ambr	Feed volume (ml)		none
 ambr	Galacturonate (g/L, residual)		none
@@ -364,16 +364,16 @@ conflict	Dissolved CO2 (%)		ask
 conflict	Dissolved CO₂ [%]		ask
 conflict	Live Cell Count		ask
 conflict	Live Cell Count (cells)		ask
-conflict	DO (setpoint)		none
-conflict	Temperature (Output)		none
-conflict	Viability (SD)		none
-conflict	Glucose [Std Dev]		none
-conflict	pH (controller state)		none
-conflict	Temperature (SP)		none
-conflict	Agitation (mode)		none
-conflict	Dissolved Oxygen (raw)		none
-conflict	OD (450nm)		none
-conflict	OD 600 (700nm)		none
+conflict	DO (setpoint)		ask
+conflict	Temperature (Output)		ask
+conflict	Viability (SD)		ask
+conflict	Glucose [Std Dev]		ask
+conflict	pH (controller state)		ask
+conflict	Temperature (SP)		ask
+conflict	Agitation (mode)		ask
+conflict	Dissolved Oxygen (raw)		ask
+conflict	OD (450nm)		ask
+conflict	OD 600 (700nm)		ask
 conflict	Glutathione		none
 conflict	Glutamine SD		none
 conflict	Glucose output		none

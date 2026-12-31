@@ -49,7 +49,7 @@ from app.services.channel_rules import (
     rules_document,
     stale_rules,
 )
-from app.services.column_resolution import ColumnResolution
+from app.services.column_resolution import ColumnResolution, review_collisions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
     empty_ingestion_code,
@@ -320,6 +320,7 @@ def _bind(
                 and exc.context.get("reason") != GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW
                 else None
             )
+    review_collisions(bindings, producer)
     return bindings, conflicts
 
 

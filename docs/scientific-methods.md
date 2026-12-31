@@ -10,6 +10,7 @@ services and their `@pytest.mark.reference` tests.
 
 [Column matching](column-matching.md) checks a header and its unit before
 assigning a metric. A disputed column stays unbound while clear columns import.
+Unknown units prevent use of a default even after the metric is confirmed.
 Changing the matcher leaves stored bindings, values and the retained scientific
 resolver version unchanged.
 

@@ -1,0 +1,19 @@
+scale	Temperature [°F]|Glucose [mg/dl]|Average Diameter (nm)|Temperature, fahrenheit|Temperature (°C) [°F]		ask
+scale	Titer (µg/mL)		product_concentration
+feed	Volume F1 (mL)|Glucose F1 (g/L)|Glucose tank 1 (g/L)		none
+feed	F1 volume [mL]|F1 weight (kg)|F1 Glucose (g/L)|F2 Reactor weight [kg]|F4 Base weight [kg]		ask
+fraction	DO [ppm]|Viability [ppm]|Yield [ppm]|pO2 [ppm]		ask
+fraction	Offgas O2 [ppm]		o2_percent
+vessel	R03 / DO [%]|F3 DO		do
+vessel	R03 / pH|F3 pH		ph
+sample	24 Glucose (g/L)|100 Temperature|10 DO		ask
+counter	Total cells/ml (x10^6)		total_cell_density
+counter	Viable cells/ml (x10^6)		viable_cell_density
+counter	Average diameter (microns)		cell_diameter
+export	Temp_C		temperature
+export	CO2 out (%)		co2_percent
+export	L-Glutamine (mM)		glutamine_conc
+export	Laktose [g/l]|Lactosa (g/L)		lactose_conc
+export	Amonio (mM)		ammonia_conc
+export	OD (%)		do
+export	DO (600 nm)		od_600

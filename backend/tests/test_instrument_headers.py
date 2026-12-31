@@ -17,8 +17,16 @@ from tests.unit_resolution_support import adopt_default_units
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("fixture", ["instrument-headers", "review-headers", "holdout-headers"])
-def test_instrument_headers(requires_postgres, fixture):
+@pytest.mark.parametrize(
+    ("fixture", "cases", "question_limit"),
+    [
+        ("instrument-headers", 699, 43),
+        ("review-headers", 578, 180),
+        ("holdout-headers", 100, 30),
+        ("annotation-headers", 37, 17),
+    ],
+)
+def test_instrument_headers(requires_postgres, fixture, cases, question_limit):
     defaults = {}
     for path in CANONICAL_UNIT_PLANS:
         defaults.update(CanonicalUnitPlan.model_validate_json(path.read_bytes()).units)
@@ -26,7 +34,7 @@ def test_instrument_headers(requires_postgres, fixture):
     producer = CSVProcessor()
     errors = []
     seen = set()
-    correct = asked = wanted = 0
+    correct = asked = wanted = disputed_targets = 0
     path = Path(__file__).parent / "fixtures" / f"{fixture}.tsv"
     with SessionLocal() as db, path.open(encoding="utf-8") as stream:
         units = load_unit_resolver(db)
@@ -43,15 +51,16 @@ def test_instrument_headers(requires_postgres, fixture):
                 )
                 asked += actual == "ask"
                 wanted += expected not in {"ask", "none"}
+                disputed_targets += actual == "ask" and expected not in {"ask", "none"}
                 correct += actual == expected and result.metric is not None
                 if actual != expected and (
-                    fixture == "instrument-headers" or result.metric is not None
+                    fixture in {"instrument-headers", "annotation-headers"}
+                    or result.metric is not None
                 ):
                     errors.append((group, header, symbol, expected, actual))
-    assert (
-        len(seen)
-        == {"instrument-headers": 699, "review-headers": 578, "holdout-headers": 100}[fixture]
-    )
+    assert len(seen) == cases
     assert not errors, "\n".join(map(str, errors))
     assert correct >= 0.85 * wanted
-    assert asked <= 0.10 * len(seen)
+    assert disputed_targets <= 0.10 * wanted
+    # Unknown annotations now require a question even on deliberate negative controls.
+    assert asked <= question_limit
