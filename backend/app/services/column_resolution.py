@@ -229,7 +229,5 @@ def reusable_layout_mappings(
     by_layout: dict[str, MetricMapping | None] = {}
     for choice in choices:
         if choice.column_layout is not None:
-            by_layout[choice.column_layout] = (
-                None if choice.column_layout in by_layout else choice
-            )
+            by_layout[choice.column_layout] = None if choice.column_layout in by_layout else choice
     return keys, by_layout
