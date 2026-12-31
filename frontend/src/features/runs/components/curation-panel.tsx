@@ -42,6 +42,7 @@ import {
   validateChangeReason,
 } from '@/lib/change-reason';
 import { countLabel } from '@/lib/count-label';
+import { parseElapsedHours } from '@/lib/elapsed-hours-input';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { runKeys } from '@/lib/run-query-keys';
@@ -95,10 +96,6 @@ function mutationRevision(
   return response.run_data_revisions?.find((entry) => entry.run_id === runId)?.data_revision;
 }
 
-function parseHours(value: string): number | null {
-  return value.trim() === '' ? null : Number(value);
-}
-
 export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const { principal, scopeKey } = useCurrentUser();
   const canCurate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
@@ -134,15 +131,18 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     enabled: canCurate,
     staleTime: 0,
   });
+  const start = parseElapsedHours(startHours);
+  const end = parseElapsedHours(endHours);
+  const validHours = start !== undefined && end !== undefined;
   const rowWindow = {
     measurementTypeId: metricId,
-    startHours: parseHours(startHours),
-    endHours: parseHours(endHours),
+    startHours: start ?? null,
+    endHours: end ?? null,
   };
   const rows = useQuery({
     queryKey: runKeys.curationRows(scopeKey, runId, rowWindow),
     queryFn: async () => (await curationAPI.listMetricMeasurements(runId, rowWindow)).measurements,
-    enabled: canCurate && metricId !== '',
+    enabled: canCurate && metricId !== '' && validHours,
     staleTime: 0,
   });
   const { refetch: refetchHistory } = history;
@@ -150,7 +150,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const { refetch: refetchRows } = rows;
   const actions = history.data?.actions ?? NO_ACTIONS;
   const metrics = metricList.data?.metrics ?? NO_METRICS;
-  const selected = rows.data ?? NO_POINTS;
+  const selected = validHours ? (rows.data ?? NO_POINTS) : NO_POINTS;
   const readError = history.error ?? metricList.error ?? rows.error;
   const shownError = error ?? command.error;
 
@@ -170,7 +170,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         await Promise.all([
           refetchHistory({ throwOnError: true }),
           refetchMetrics({ throwOnError: true }),
-          ...(metricId ? [refetchRows({ throwOnError: true })] : []),
+          ...(metricId && validHours ? [refetchRows({ throwOnError: true })] : []),
         ]);
         if (refreshRun) onRunDataChanged(dataRevision);
       } catch (refetchError) {
@@ -178,7 +178,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         setError('Data may be stale; please refresh.');
       }
     },
-    [refetchHistory, refetchMetrics, refetchRows, metricId, onRunDataChanged]
+    [refetchHistory, refetchMetrics, refetchRows, metricId, validHours, onRunDataChanged]
   );
   const reverseJob = useReversalJob(runId, settleReverseJob);
 
@@ -208,8 +208,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     setChangeReasonError(null);
     const selectionQuery = {
       measurement_type_id: metricId,
-      start_hours: parseHours(startHours),
-      end_hours: parseHours(endHours),
+      start_hours: rowWindow.startHours,
+      end_hours: rowWindow.endHours,
     };
     const payload = {
       points,
@@ -345,7 +345,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 <Label htmlFor="curation-start-hours">From (h)</Label>
                 <Input
                   id="curation-start-hours"
-                  type="number"
+                  inputMode="decimal"
+                  aria-invalid={start === undefined}
                   value={startHours}
                   onChange={(event) => setStartHours(event.target.value)}
                 />
@@ -354,7 +355,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 <Label htmlFor="curation-end-hours">To (h)</Label>
                 <Input
                   id="curation-end-hours"
-                  type="number"
+                  inputMode="decimal"
+                  aria-invalid={end === undefined}
                   value={endHours}
                   onChange={(event) => setEndHours(event.target.value)}
                 />
@@ -381,7 +383,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     onClick={() => {
                       submitSelectionAction().catch(handleActionFailure);
                     }}
-                    disabled={submitting || rows.isFetching}
+                    disabled={submitting || rows.isFetching || !validHours}
                   >
                     <IconDeviceFloppy className="mr-2 size-4" />
                     Apply
@@ -430,7 +432,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           {writeBlockedReason && (
             <p className="text-sm text-muted-foreground">{writeBlockedReason}</p>
           )}
-          {metricId ? (
+          {!validHours ? (
+            <p role="alert" className="text-sm text-destructive">
+              Enter hours as a number, such as 1.5 or 1,5.
+            </p>
+          ) : metricId ? (
             <p className="text-sm text-muted-foreground">
               {countLabel(selected.length, 'measurement')} selected
             </p>

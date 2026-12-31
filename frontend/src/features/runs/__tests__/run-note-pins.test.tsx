@@ -125,7 +125,7 @@ it('opens an elapsed-hour pin on a single CSV clock without a run origin', async
   await user.type(screen.getByRole('textbox', { name: 'New note' }), note.text ?? '');
   await user.click(screen.getByRole('combobox', { name: 'Pin note' }));
   await user.click(await screen.findByRole('option', { name: 'Pin to time' }));
-  await user.type(screen.getByRole('spinbutton'), '14');
+  await user.type(screen.getByLabelText('Elapsed hours'), '14');
   await user.click(screen.getByText('Post note'));
   expect(await screen.findByText('Foam')).toBeVisible();
   expect(api.lastRequest('post', path).body).toEqual({ text: 'Foam', time_hours: 14 });

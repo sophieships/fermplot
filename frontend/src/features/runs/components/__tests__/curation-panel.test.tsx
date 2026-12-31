@@ -213,6 +213,24 @@ describe('a quality action', () => {
     );
   });
 
+  it('uses decimal hours for both preview and submission and blocks a malformed bound', async () => {
+    await renderCuration();
+    await choose('Metric', 'OD 600 (AU)');
+    const upper = screen.getByLabelText('To (h)');
+    await userEvent.type(upper, '1,5,2');
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await userEvent.clear(upper);
+    await userEvent.type(upper, '1,5');
+    await waitFor(() =>
+      expect(api.lastRequest('get', MEASUREMENTS).query.get('end_hours')).toBe('1.5')
+    );
+    await applyWith({ Reason: 'Sample before feed' });
+    expect(api.lastRequest('post', MARK_SUSPECT).body).toMatchObject({
+      selection_query: { end_hours: 1.5 },
+      points: [pointAt(0)],
+    });
+  });
+
   it("reads only the chosen metric's rows in the window, and shows history meanwhile", async () => {
     serve(markSuspect);
     api.on('get', MEASUREMENTS, deferredReply<Schemas['StoredPointsResponse']>().promise);
