@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signIn, submitPasswords } from '@/__tests__/auth-form';
 import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { principalFixture } from '@/__tests__/fixtures/principal';
@@ -11,6 +11,8 @@ import { INVALID_RESET_MESSAGE, ResetPasswordForm } from '../components/reset-pa
 const STRONG = 'a-perfectly-long-password';
 
 let api: ReturnType<typeof stubApiFetch>;
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(() => {
   signIn.mockReset();
@@ -34,7 +36,8 @@ describe('AcceptInviteForm', () => {
 
   it('previews the invite, sets the password, seeds the provider and goes to /runs', async () => {
     api.on('post', '/api/auth/accept-invite', principal);
-    const { router } = await open();
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+    await open();
 
     expect(await screen.findByText('Welcome, New Person')).toBeInTheDocument();
     expect(api.lastRequest('get', '/api/auth/invite').query.get('token')).toBe('abc.def');
@@ -42,13 +45,12 @@ describe('AcceptInviteForm', () => {
 
     await setPasswords(STRONG);
 
-    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/runs'));
     expect(api.lastRequest('post', '/api/auth/accept-invite').body).toEqual({
       token: 'abc.def',
       password: STRONG,
     });
     expect(signIn).toHaveBeenCalledWith(principal);
-    expect(router.history.length).toBe(1);
   });
 
   it('shows both recovery paths for a 400 preview', async () => {
@@ -124,7 +126,8 @@ describe('ResetPasswordForm', () => {
   it('previews the link, sets the password, seeds the provider and goes to /runs', async () => {
     api.on('get', '/api/auth/password-reset', preview);
     api.on('post', '/api/auth/password-reset', principal);
-    const { router } = await open();
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
+    await open();
 
     expect(await screen.findByText('Choose a new password, Ada')).toBeInTheDocument();
     expect(api.lastRequest('get', '/api/auth/password-reset').query.get('token')).toBe('abc.def');
@@ -132,13 +135,12 @@ describe('ResetPasswordForm', () => {
 
     await submitPasswords('Set new password and sign in', STRONG);
 
-    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/runs'));
     expect(api.lastRequest('post', '/api/auth/password-reset').body).toEqual({
       token: 'abc.def',
       password: STRONG,
     });
     expect(signIn).toHaveBeenCalledWith(principal);
-    expect(router.history.length).toBe(1);
   });
 
   it('shows the invalid state for a 400 preview with a way to ask for a new link', async () => {

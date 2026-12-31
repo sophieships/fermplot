@@ -48,7 +48,7 @@ def _is_limit_decorator(node: ast.expr) -> bool:
         and isinstance(node.func, ast.Attribute)
         and isinstance(node.func.value, ast.Name)
         and node.func.value.id == "limiter"
-        and node.func.attr == "limit"
+        and node.func.attr in {"limit", "shared_limit"}
     )
 
 
@@ -91,7 +91,7 @@ def test_all_api_routes_use_named_rate_limit_constants():
                 decorator for decorator in node.decorator_list if _is_limit_decorator(decorator)
             ]
             if not limit_decorators:
-                failures.append(f"{path.name}:{node.name} is missing @limiter.limit(...)")
+                failures.append(f"{path.name}:{node.name} is missing a rate limit")
                 continue
 
             if len(limit_decorators) > 1:

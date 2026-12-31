@@ -15,6 +15,7 @@ import {
   SELECT_CLASS,
   StageFiles,
 } from '@/features/upload';
+import { importText } from '@/lib/import-message';
 import { useExperimentDrop } from '../hooks/use-experiment-drop';
 import type { DropItem } from '../lib/drop';
 import { readingLabel } from '../lib/drop-reading';
@@ -137,7 +138,7 @@ export function ExperimentDrop({
                   <div className="min-w-0 [overflow-wrap:anywhere]">
                     <strong>{item.path}</strong>
                     {file && staging.failure === file && (
-                      <p role="alert">Could not remove the staged file. Try again.</p>
+                      <p role="alert">{importText('drop_remove_failed')}</p>
                     )}
                     {problem ? (
                       <p className="text-destructive">Not readable · {problem}</p>
@@ -150,7 +151,7 @@ export function ExperimentDrop({
                         {read.kind && <span>{label}</span>}
                         {read.rejected && (
                           <span role="alert" className="text-destructive">
-                            Import failed. Check the run and drop the file again.
+                            {importText('ingestion_failed')}
                           </span>
                         )}
                         {read.jobId && <DropJob id={read.jobId} />}
@@ -233,7 +234,7 @@ export function ExperimentDrop({
                     {read.kind === 'layout' &&
                       !read.method &&
                       read.inspection?.has_resolved_metric === false && (
-                        <p>No column matches a metric. Review the layout to map the columns.</p>
+                        <p>{importText('no_columns_matched_metric_catalog')}</p>
                       )}
                     {multiple && (
                       <p role="alert">

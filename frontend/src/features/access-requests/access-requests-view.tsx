@@ -152,7 +152,19 @@ export default function AccessRequestsView(): React.ReactElement {
       ) : query.isPending ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : requests.length === 0 ? (
-        <EmptyState icon={IconUserPlus} title={`No ${status} requests`} />
+        <EmptyState
+          icon={IconUserPlus}
+          title={`No ${status} requests`}
+          action={
+            <Button
+              variant="outline"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              Refresh requests
+            </Button>
+          }
+        />
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <Table>

@@ -970,15 +970,19 @@ describe('buildRunTimeSeriesOption — a logarithmic axis (#803)', () => {
     ]);
   });
 
-  it('names the omitted reading in the tooltip instead of the no-value dash', () => {
-    const option = optionFor(mixedRun, { axisScales: LOG_AXIS_2 });
+  it('keeps each omitted reading and a true gap distinct at the same hour', () => {
+    const run = twoAxisRun([7, 0, null, -1]);
+    run.variables[1].times = [0, 1, 1, 1];
+    const option = optionFor(run, { axisScales: LOG_AXIS_2 });
     const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
 
-    const html = formatter([
-      { axisValue: 1, seriesId: 'pH', seriesName: PH_SERIES, value: [1, null] },
+    const point = { axisValue: 1, seriesId: 'pH', seriesName: PH_SERIES, value: [1, null] };
+    const html = formatter([1, 2, 3].map((dataIndex) => ({ ...point, dataIndex })));
+    expect(html.split('<br/>').slice(1)).toEqual([
+      `${PH_SERIES}: 0 pH · not drawn on log axis`,
+      `${PH_SERIES}: ${NO_VALUE}`,
+      `${PH_SERIES}: -1 pH · not drawn on log axis`,
     ]);
-    expect(html).toContain('0 pH · not drawn on log axis');
-    expect(html).not.toContain(`${PH_SERIES}: ${NO_VALUE}`);
   });
 
   it('renders an all-nonpositive log axis on a safe extent, with no console error', () => {

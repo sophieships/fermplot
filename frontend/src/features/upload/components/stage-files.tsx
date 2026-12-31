@@ -23,7 +23,11 @@ export function StageFiles({
           disabled={busy || staged === files.length}
           onClick={() => void stage(files)}
         >
-          {busy ? 'Staging…' : `Stage ${files.length} files`}
+          {busy
+            ? 'Staging…'
+            : automatic
+              ? `Retry ${failed.length} ${failed.length === 1 ? 'file' : 'files'}`
+              : `Stage ${files.length} files`}
         </Button>
       )}
       <p role="status" className="text-sm">

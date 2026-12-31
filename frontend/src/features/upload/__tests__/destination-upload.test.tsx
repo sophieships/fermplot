@@ -156,7 +156,7 @@ describe('Upload into a planned unit', () => {
 
     await poll();
 
-    expect(screen.getByText('Ingestion could not be completed')).toBeInTheDocument();
+    expect(screen.getByText(/^Could not import /)).toBeInTheDocument();
     expect(screen.getByTestId('destination-not-bound')).toHaveTextContent('was not bound');
     expect(screen.queryByRole('button', { name: 'Retry ingestion' })).toBeNull();
   });

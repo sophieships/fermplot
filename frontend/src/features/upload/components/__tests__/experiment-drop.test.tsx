@@ -442,7 +442,7 @@ it('reprocesses a failed file and shows failure', async () => {
   await screen.findByText('1 of 1 staged');
   await press('Add to existing R1 · 2026-01-01');
   await press('Confirm runs and import 1 file');
-  expect(await screen.findByText(/Import failed/)).toBeVisible();
+  expect(await screen.findByText(/The import failed/)).toBeVisible();
   expect(uploads(api)[0].get('force_reprocess')).toBe('true');
 });
 

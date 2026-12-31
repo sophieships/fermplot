@@ -60,6 +60,7 @@ BATCH_GUARD_HIDDEN_CODES = {
     "GET /api/experiments/{experiment_id}/responses/{response_id}/history": "not_found",
     "GET /api/experiments/{experiment_id}/responses/{response_id}/diff": "not_found",
     "POST /api/runs/compare": "comparison_runs_not_found",
+    "POST /api/runs/compare/pca": "comparison_runs_not_found",
     "POST /api/scientific-queries": "not_found",
     "POST /api/scientific-queries/estimate": "not_found",
     "POST /api/artifacts/preview": "not_found",
@@ -97,6 +98,7 @@ def test_every_read_operation_has_one_scope_classification():
         # POST paths that read: the body carries the selection, and nothing is written.
         "POST /api/upload/file-kind",
         "POST /api/runs/compare",
+        "POST /api/runs/compare/pca",
         "POST /api/experiments/{experiment_id}/effects/equipment",
         "POST /api/experiments/{experiment_id}/analysis-plan/control-preview",
         "POST /api/experiments/{experiment_id}/design-proposals/preview",

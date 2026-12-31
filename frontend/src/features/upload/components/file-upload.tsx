@@ -334,12 +334,14 @@ export default function FileUpload({
         </div>
       )}
 
-      <DestinationUploadSection
-        destinationState={destinationState}
-        destinationAccess={destinationAccess}
-        isUploading={isUploading}
-        setUploadMessage={setUploadMessage}
-      />
+      {!drop.length && (
+        <DestinationUploadSection
+          destinationState={destinationState}
+          destinationAccess={destinationAccess}
+          isUploading={isUploading}
+          setUploadMessage={setUploadMessage}
+        />
+      )}
 
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">

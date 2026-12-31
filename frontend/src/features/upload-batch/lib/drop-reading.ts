@@ -9,6 +9,7 @@ import { type FileKind, uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 
 export type Method = {
   kind: FileKind;
@@ -64,10 +65,11 @@ export function readingLabel(read: Reading) {
 }
 
 export function fileProblem(error: unknown) {
-  if (isAPIError(error) && problemCode(error.body) === 'run_name_taken')
-    return 'This run name is in use. Pick the existing run or change the name.';
-  if (isAPIError(error) && error.status === 413)
-    return 'Too large to read. Split the file and try again.';
+  if (isAPIError(error)) {
+    const code = problemCode(error.body);
+    if (code) return importText(code);
+    if (error.status === 413) return importText('upload_too_large');
+  }
   return getApiErrorMessage(error);
 }
 
@@ -97,8 +99,7 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
     digest: detail.sha256,
     failedRun: previous?.status === 'failed' ? previous.run_id : undefined,
   };
-  if (/\.zip$/i.test(file.name))
-    return { ...row, error: 'Upload this ambr station package separately to confirm its clock.' };
+  if (/\.zip$/i.test(file.name)) return { ...row, error: importText('drop_ambr_clock') };
   if (previous && previous.status !== 'failed')
     return { ...row, duplicate: previous.run_id, processing: previous.status === 'processing' };
   const header = /\.(txt|csv)$/i.test(file.name)
@@ -122,6 +123,9 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
   const matched = inspection.matches.length || inspection.library?.length;
   const unmapped = plain === 'timeseries' && inspection.has_resolved_metric === false;
   const kind = matched || unmapped || header?.suggestion ? 'layout' : (plain ?? 'layout');
-  const error = !matched && !header?.suggestion && !plain ? inspection.refusal?.message : undefined;
+  const error =
+    !matched && !header?.suggestion && !plain && inspection.refusal
+      ? importText(inspection.refusal.code)
+      : undefined;
   return { ...row, inspection, kind, suggestion: header?.suggestion ?? undefined, error };
 }

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { IngestionStatus } from '@/components/ingestion-status';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { importText } from '@/lib/import-message';
 import { OPEN_JOB_STATUSES, pollingFailureMessage } from '@/lib/ingestion-polling';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -17,8 +18,10 @@ export function DropJob({ id }: { id: string }) {
   return (
     <>
       <IngestionStatus status={job.data.status} />
-      {job.data.safe_error_message && (
-        <span className="text-destructive">{job.data.safe_error_message}</span>
+      {(job.data.error_code || job.data.safe_error_message) && (
+        <span className="text-destructive">
+          {importText(job.data.error_code, job.data.safe_error_message)}
+        </span>
       )}
     </>
   );

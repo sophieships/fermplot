@@ -5,6 +5,7 @@ import { commandSignature, useCommandReplay } from '@/hooks/use-command-replay';
 import { type AssayReaderOptions, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 import { removeStored, writeStored, writeStoredJson } from '@/lib/storage';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { loadRunIndex } from '../lib/batch-rows';
@@ -110,7 +111,7 @@ export function useExperimentDrop(
       'error' in item
         ? item.error
         : duplicates.has(item.file)
-          ? 'Already in this drop.'
+          ? importText('duplicate_staged')
           : (staging.outcomeOf(item.file) ?? read?.error);
     return {
       item,
@@ -191,6 +192,7 @@ export function useExperimentDrop(
   }
   function splitDone(file: File, splitId: string) {
     update(file, { splitId });
+    onQueued?.(file.name);
     setEditing(null);
     void client.invalidateQueries({ queryKey: ['drop-runs', scopeKey] });
   }
@@ -293,7 +295,7 @@ export function useExperimentDrop(
         update(file, {
           inspection: initial,
           method: undefined,
-          failure: 'Layout changed. Review it again.',
+          failure: importText('layout_not_matched'),
         });
         return;
       }
