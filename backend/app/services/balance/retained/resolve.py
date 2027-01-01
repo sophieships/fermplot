@@ -5,6 +5,7 @@ from __future__ import annotations
 import platform
 from collections.abc import Callable, Collection
 from dataclasses import replace
+from math import inf
 from pathlib import Path
 from typing import cast
 from uuid import UUID
@@ -36,7 +37,6 @@ from app.schemas.retained_inputs import (
     ScalarSourceEvidence,
 )
 from app.schemas.run_gas import GAS_SOURCE_MISSING
-from app.schemas.series import CollectionOrigin
 from app.services import retained_records
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plans import current_analysis_plan
@@ -45,6 +45,7 @@ from app.services.balance.evaluator import (
     REPORTED_IVCD_INPUT,
     RUN_FACT_METRIC_UNAPPROVED,
     BalanceResult,
+    balance_window,
     effective_spec,
     gas_source_conflict,
     retain_balance_result,
@@ -96,7 +97,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-BALANCE_RESOLVER_VERSION = 7
+BALANCE_RESOLVER_VERSION = 10
 
 
 def balance_resolver_digest() -> str:
@@ -113,7 +114,7 @@ def stream_balance(
     storage_root: Path,
     checkpoint: Callable[[], None],
     *,
-    experiment_id: UUID,
+    experiment_id: UUID | None,
     writer: _ChunkWriter | None = None,
     version_id: UUID | None = None,
 ) -> tuple[
@@ -135,8 +136,11 @@ def stream_balance(
     approvals = {entry.metric_id: entry for entry in plan.metrics}
     metric_facts = {entry["id"]: entry for entry in report["definitions"]["measurement_types"]}
     fingerprints = unit_evidence_fingerprints(db)
-    experiment = visible_experiment(db, workspace_id, experiment_id)
-    pin = current_analysis_plan(db, experiment)
+    pin = (
+        current_analysis_plan(db, visible_experiment(db, workspace_id, experiment_id))
+        if experiment_id is not None
+        else None
+    )
     convention = (
         db.get_one(AnalysisConventionVersion, pin.convention_version_id)
         if pin is not None
@@ -206,11 +210,7 @@ def stream_balance(
         basis, factor = balance_basis(
             db, metric, approval, units, cell_basis=key in (count_role, REPORTED_IVCD_INPUT)
         )
-        allow_censored = (
-            definition.censored_role is not None
-            and definition.censored_role(spec, facts.opening, {key: metric.species}) == key
-        )
-        view = RetainedInputView(key, given, spec.selection, basis, factor, allow_censored)
+        view = RetainedInputView(key, given, spec.selection, basis, factor)
         reader = (
             ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
             if given.source_kind == "measurements"
@@ -321,19 +321,11 @@ def stream_balance(
     quality = frozenset(spec.selection.quality)
     for key, (view, reader, _, approval, metric) in pending.items():
         acquisition, acq_reason, eligible = acquisitions[key]
-        frame = acquisition.native_origin if acquisition else None
         alignment = alignments.get(key)
-        window_acquisition = acquisition
-        if acquisition is not None and frame is not None and frame.kind == "manual_entry":
-            window_acquisition = acquisition.model_copy(
-                update={
-                    "native_origin": CollectionOrigin(kind="sample_collection", schema_version=1)
-                }
-            )
-        window = resolve_window(db, run, window_acquisition, spec.selection.window)
+        window = resolve_window(db, run, acquisition, spec.selection.window)
         harvest = (
-            resolve_window(db, run, window_acquisition, HARVEST_TITER.window)
-            if spec.calculation.method == "volumetric_productivity:v1" and key == "concentration"
+            resolve_window(db, run, acquisition, HARVEST_TITER.window)
+            if spec.calculation.method == "volumetric_productivity:v1"
             else None
         )
         unit_reason = output_reason(view, approval, units, metric=metric)
@@ -360,12 +352,32 @@ def stream_balance(
             eligible_acquisition_count=eligible,
             output_unit_reason=unit_reason,
             window=window,
-            harvest=harvest,
+            harvest=harvest if key == "concentration" else None,
             selected_count=0,
             resolver_exclusions={},
             clock_alignment=alignment_evidence(alignment) if alignment is not None else None,
             reason=reason,
         )
+        if isinstance(reader, ChannelInputs):
+            selected = (
+                window.start_hours if window.start_hours is not None else -inf,
+                window.end_hours if window.end_hours is not None else inf,
+            )
+            last = (
+                facts.withdrawals_for(None).final_harvest_hours
+                if spec.calculation.method
+                not in {
+                    "volumetric_productivity:v1",
+                    "viable_cell_integrals:v1",
+                    "closure:v1",
+                    "mass_closure:v1",
+                }
+                else None
+            )
+            admission = balance_window(
+                spec, selected, opening_hours, harvest.event_hours if harvest else None, last
+            )
+            reader.apply_clock_gaps(*admission.for_role(key))
         records = reader.records(
             RecordContext(acquisition, reason is not None, view, units, run, checkpoint)
         )
@@ -416,7 +428,7 @@ def preview_balance(
     run_id: UUID,
     spec: ScientificSpecV2,
     *,
-    experiment_id: UUID,
+    experiment_id: UUID | None,
     catalogue_plan: UUID,
     storage_root: Path,
     checkpoint: Callable[[], None],

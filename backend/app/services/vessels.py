@@ -9,7 +9,7 @@ from app.auth import assert_record_revision
 from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, Run, RunTemplate, TargetType, Vessel
-from app.schemas.vessels import VesselFields, VesselPage, VesselRead
+from app.schemas.vessels import RunVesselSet, VesselFields, VesselPage, VesselRead
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run
@@ -138,9 +138,10 @@ def set_run_vessel(
     db: Session,
     ctx: CommandContext,
     run_id: UUID,
-    vessel_id: UUID | None,
+    assignment: RunVesselSet,
 ) -> CommandResult:
-    """Assign or clear the run's workspace vessel and return its data revision."""
+    """Assign a vessel and bind the reviewed reporting interval to that equipment."""
+    vessel_id = assignment.vessel_id
     if vessel_id is not None:
         # Take the vessel lock first to match the order used by equipment edits.
         visible_vessel(db, ctx.workspace_id, vessel_id, lock=True, share=True)
@@ -148,8 +149,15 @@ def set_run_vessel(
     db.refresh(run)
     before = run.vessel_id
     revision = run.data_revision
-    if before != vessel_id:
+    prior = run.scale_window
+    window = prior if before == vessel_id else None
+    if "scale_window" in assignment.model_fields_set:
+        window = (
+            assignment.scale_window.model_dump(mode="json") if assignment.scale_window else None
+        )
+    if before != vessel_id or prior != window:
         run.vessel_id = vessel_id
+        run.scale_window = window
         db.flush()
         (changed,) = bump_run_data_revisions(db, workspace_id=ctx.workspace_id, run_ids=[run.id])
         revision = changed.data_revision
@@ -159,8 +167,14 @@ def set_run_vessel(
             action=AuditAction.UPDATE,
             target_type=TargetType.RUN,
             target_id=str(run.id),
-            before={"vessel_id": str(before) if before is not None else None},
-            after={"vessel_id": str(vessel_id) if vessel_id is not None else None},
+            before={
+                "vessel_id": str(before) if before is not None else None,
+                "scale_window": prior,
+            },
+            after={
+                "vessel_id": str(vessel_id) if vessel_id is not None else None,
+                "scale_window": window,
+            },
             workspace_id=ctx.workspace_id,
         )
     return CommandResult(200, "run", run.id, revision, None)

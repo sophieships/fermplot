@@ -9,7 +9,7 @@ import {
 } from '@/lib/validation/response-preview.schema';
 import { DIMENSIONLESS_UNSUPPORTED } from './response-drafts';
 
-export type PreviewRefusal = { text: string; reload: boolean };
+export type PreviewRefusal = { text: string; reload: boolean; metricCode?: string };
 export type PreviewRefusalDetail = z.infer<typeof PreviewRefusalSchema>['detail'];
 
 export const PREVIEW_CANCELLED = 'The preview was canceled. Nothing was computed.';
@@ -55,6 +55,12 @@ export function previewRefusal(
   status: number,
   detail: PreviewRefusalDetail | null
 ): PreviewRefusal {
+  if (detail?.metric_code)
+    return {
+      text: `${detail.metric_code} needs calculation approval from an installation administrator.`,
+      metricCode: detail.metric_code,
+      reload: false,
+    };
   if (status === 429)
     return {
       text:

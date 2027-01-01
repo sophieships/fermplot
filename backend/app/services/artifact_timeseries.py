@@ -45,6 +45,7 @@ def _series_edges(
     metrics_by_run: dict[UUID, set[UUID]] = defaultdict(set)
     for series in prepared.series:
         metric_id = series.descriptor.metric_id
+        assert metric_id is not None
         metrics_by_run[UUID(series.run_id)].add(metric_id)
         units = metric_units[metric_id]
         units.update(series.source_unit_ids)

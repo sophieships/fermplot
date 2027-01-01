@@ -36,7 +36,6 @@ const experimentPage = (experiments: ExperimentDetail[], total = experiments.len
 
 preloadRunsTable();
 
-// One run, not none: an empty workspace is the onboarding state, which has no filter bar.
 function serve() {
   const api = serveRuns(runNamed('Filterable Run'));
   api.on('get', EXPERIMENTS, experimentPage([experiment]));
@@ -213,6 +212,8 @@ describe('runs filter builder', () => {
     expect(options.map((option) => option.textContent)).toEqual([
       'Status',
       'Experiment',
+      'Strain',
+      'Medium',
       'Seed source',
       'Started',
       'Flagged points',
@@ -459,7 +460,6 @@ describe('experiment names', () => {
   const OLDER_ID = 'eeeeeeee-1111-4222-8333-444444444444';
   const older = { ...experiment, id: OLDER_ID, name: 'Older seed train' };
 
-  /** Serves a run of an experiment that the first page of names leaves out. */
   function serveOlder() {
     const api = serve();
     const recent = Array.from({ length: 200 }, (_, index) => ({
@@ -513,7 +513,7 @@ describe('experiment names', () => {
   });
 
   it('names the group of an experiment past the first page', async () => {
-    serveOlder();
+    serveRuns(runNamed('Batch', { experiment_id: OLDER_ID, experiment_name: older.name }));
     await renderRuns();
 
     await userEvent.click(await screen.findByRole('button', { name: 'No grouping' }));

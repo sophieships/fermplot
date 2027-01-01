@@ -1,12 +1,12 @@
 """Read the run list and facet query parameters into validated discovery filters."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Query
 
 from app.core.run_status import RunStatus
-from app.schemas.runs import MAX_SEED, MIN_SEED
+from app.schemas.runs import MAX_SEED, MIN_SEED, DiscoveryText
 from app.services.run_discovery import RunDiscoveryFilters, validate_run_discovery_filters
 
 
@@ -24,6 +24,9 @@ def run_discovery_filters(
     program: str | None = Query(None, min_length=1),
     site: str | None = Query(None, min_length=1),
     organism: str | None = Query(None, min_length=1),
+    strain: Annotated[list[DiscoveryText] | None, Query()] = None,
+    medium: Annotated[list[DiscoveryText] | None, Query()] = None,
+    strain_medium_match: Literal["and", "or"] = "and",
     product: str | None = Query(None, min_length=1),
     model_key: str | None = Query(None, min_length=1),
     operation_mode: str | None = Query(None, min_length=1),
@@ -47,6 +50,9 @@ def run_discovery_filters(
         program=program,
         site=site,
         organism=organism,
+        strain=strain,
+        medium=medium,
+        strain_medium_match=strain_medium_match,
         product=product,
         model_key=model_key,
         operation_mode=operation_mode,

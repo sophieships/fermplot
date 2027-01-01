@@ -155,6 +155,7 @@ def summary_mappings_to_review(
         )
         .join(MetricMapping, MetricMapping.data_source_id == DataSource.id)
         .filter(
+            DataSource.removed_at.is_(None),
             DataSource.run_id.in_(run_ids),
             MetricMapping.is_confirmed.is_(False),
         )
@@ -178,6 +179,7 @@ class MetricSummary:
     mean: float | None = None
     last: float | None = None
     last_tie_count: int | None = None
+    skipped_readings: int = 0
     sparkline: RunSummarySparkline | None = None
 
 
@@ -243,6 +245,8 @@ def _point_summary(
     trend: bool,
 ) -> MetricSummary:
     excluded = 0
+    skipped = 0
+    last_unread = -np.inf
     series: set[ChannelSeriesKey[UUID]] = set()
     parts = []
     for part in chunks:
@@ -250,13 +254,18 @@ def _point_summary(
             excluded += part.channel.point_count
             continue
         item = stored[part.channel.id]
-        mask = ~item.unavailable & ~np.isnan(item.value) & (item.quality != _BAD)
+        mask = item.quality != _BAD
         if part.eligibility.reviewed:
             admitted = point_reasons(item, fingerprints) == None  # noqa: E711 - elementwise
             excluded += int((~admitted).sum())
             if not admitted.any():
                 continue
             mask &= admitted
+        unread = mask & np.isnan(item.value)
+        if unread.any():
+            skipped += int(unread.sum())
+            last_unread = max(last_unread, float(item.time_hours[unread].max()))
+        mask &= ~item.unavailable & ~unread
         series.add(_series_key(part))
         if mask.any():
             parts.append((item, mask))
@@ -282,7 +291,7 @@ def _point_summary(
         rows = np.concatenate([item.row_index[mask] for item, mask in parts])
         order = np.lexsort((column, rows, source, times))
         times, values = times[order], values[order]
-    result = summarize_readings(times, values)
+    result = summarize_readings(times, values, last_unread=last_unread)
     assert result is not None
     sparkline = None
     if trend:
@@ -303,6 +312,7 @@ def _point_summary(
         mean=result.mean,
         last=result.last,
         last_tie_count=result.last_tie_count,
+        skipped_readings=skipped,
         sparkline=sparkline,
     )
 
@@ -424,6 +434,7 @@ def summarize_runs(
                     series_count=summary.series_count,
                     unavailable_reason=summary.unavailable_reason,
                     excluded_observation_count=summary.excluded_observation_count,
+                    skipped_readings=summary.skipped_readings,
                     tie_count=summary.last_tie_count if aggregation == "last" else None,
                 )
             )

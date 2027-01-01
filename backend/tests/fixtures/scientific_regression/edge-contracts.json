@@ -382,7 +382,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -545,7 +545,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -700,7 +700,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -869,7 +869,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -1038,7 +1038,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -1172,7 +1172,7 @@
       "selected_count": 1,
       "resolver_exclusions": {},
       "censoring_bounds": {
-        "left_count": 0,
+        "left_count": 1,
         "largest_left_limit": null,
         "right_count": 0,
         "smallest_right_limit": null
@@ -1196,7 +1196,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -1343,7 +1343,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -1531,7 +1531,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -1727,7 +1727,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0000000000000p-2"
         },
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -1904,7 +1904,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -2103,7 +2103,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0000000000000p-1"
         },
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "plan": {
         "schema_version": 2,
@@ -2170,7 +2170,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2226,7 +2226,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2292,7 +2292,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2355,7 +2355,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2421,7 +2421,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2457,7 +2457,7 @@
           "selected_count": 1,
           "resolver_exclusions": {},
           "censoring_bounds": {
-            "left_count": 0,
+            "left_count": 1,
             "largest_left_limit": null,
             "right_count": 0,
             "smallest_right_limit": null
@@ -2487,7 +2487,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2552,7 +2552,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2653,7 +2653,7 @@
             "kind": "finite",
             "hexadecimal": "0x1.0000000000000p-2"
           },
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2721,7 +2721,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2811,7 +2811,7 @@
             "kind": "finite",
             "hexadecimal": "0x1.0000000000000p-1"
           },
-          "evaluator_version": 3
+          "evaluator_version": 7
         },
         "evidence": {
           "output": {
@@ -2895,7 +2895,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "unit-incompatible": {
         "run_id": "run:edge-contracts",
@@ -2916,7 +2916,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "phase-mean": {
         "run_id": "run:edge-contracts",
@@ -2940,7 +2940,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "event-nearest": {
         "run_id": "run:edge-contracts",
@@ -2980,7 +2980,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0000000000000p-2"
         },
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "event-missing": {
         "run_id": "run:edge-contracts",
@@ -3001,7 +3001,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 3
+        "evaluator_version": 7
       },
       "event-tie": {
         "run_id": "run:edge-contracts",
@@ -3044,7 +3044,7 @@
           "kind": "finite",
           "hexadecimal": "0x1.0000000000000p-1"
         },
-        "evaluator_version": 3
+        "evaluator_version": 7
       }
     }
   }

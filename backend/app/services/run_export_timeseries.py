@@ -23,14 +23,20 @@ from app.portable.fermplot.workspace_bundle_models import (
 )
 from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
-from app.services.channel_fetch import StoredChannel, fetch_stored_channels
+from app.services.channel_fetch import (
+    CHANNEL_CODE,
+    StoredChannel,
+    fetch_stored_channels,
+)
 from app.services.channel_series import point_reasons
 from app.services.csv_safety import SafeCsvWriter
 from app.services.measurement_channels import CHUNK_POINTS
+from app.services.reported_values import reported_values
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
+from app.services.scientific_eligibility import REPORTABLE_REASONS
 
 ROW_BATCH = 1000
 # Bound metadata prefetch even when a run has many short channels.
@@ -74,11 +80,12 @@ def _csv_fields(*fields: object) -> str:
 
 def _metric_groups(db: Session, run: Run) -> Iterator[list[str]]:
     counts = db.execute(
-        select(MeasurementType.code, func.sum(MeasurementChannel.point_count))
-        .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        select(CHANNEL_CODE, func.sum(MeasurementChannel.point_count))
+        .select_from(MeasurementChannel)
+        .outerjoin(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
         .where(MeasurementChannel.run_id == run.id)
-        .group_by(MeasurementType.code)
-        .order_by(MeasurementType.code)
+        .group_by(CHANNEL_CODE)
+        .order_by(CHANNEL_CODE)
     )
     # Sorting interleaved acquisitions needs the whole metric. A larger metric
     # still travels alone so batching small ones never adds to its peak memory.
@@ -129,7 +136,7 @@ def iter_timeseries_batches(
     for codes in _metric_groups(db, run):
         by_code: dict[str, list[StoredChannel]] = defaultdict(list)
         for channel in fetch_stored_channels(
-            db, workspace_id, run_ids=[run.id], metric_codes=codes, include_source_value=False
+            db, workspace_id, run_ids=[run.id], metric_codes=codes, include_unmapped=True
         ):
             by_code[channel.metric_code].append(channel)
         for code in codes:
@@ -184,10 +191,9 @@ def _metric_batches(
         stored = channels[0]
         if stored.row_index.size == 0:
             return
-        yield from _single_channel_batches(
-            stored, unit_fingerprints, catalog, view, span, register_series, reason_csv
-        )
-        return
+        if not point_reasons(stored, unit_fingerprints).any():
+            yield from _single_channel_batches(stored, catalog, view, span, register_series)
+            return
 
     sizes = [stored.row_index.size for stored in channels]
     if not any(sizes):
@@ -210,14 +216,19 @@ def _metric_batches(
     all_times = np.concatenate([stored.time_hours for stored in channels])
     all_rows = np.concatenate([stored.row_index for stored in channels])
     order = np.lexsort((rank[:, 2], all_rows, rank[:, 1], all_times, rank[:, 0]))
-    all_values = np.concatenate([stored.value for stored in channels])
+    reasons_by_channel = [point_reasons(stored, unit_fingerprints) for stored in channels]
+    all_values = np.concatenate(
+        [
+            _export_values(stored, reasons)
+            for stored, reasons in zip(channels, reasons_by_channel, strict=True)
+        ]
+    )
     all_qualities = np.concatenate([stored.quality for stored in channels])
-    all_reasons = np.concatenate([point_reasons(stored, unit_fingerprints) for stored in channels])
+    all_reasons = np.concatenate(reasons_by_channel)
     all_unavailable = (
         np.concatenate([stored.unavailable for stored in channels]) if span is not None else None
     )
-    metadata = [_channel_series_metadata(stored, catalog, view) for stored in channels]
-    prefixes: list[str | None] = [None] * len(channels)
+    prefixes: dict[tuple[int, bool], str] = {}
     quality_codes = CHANNEL_QUALITY_CODES
 
     total = order.size
@@ -234,11 +245,13 @@ def _metric_batches(
         for pos, (ch_index, t, v, q, ridx, reason) in enumerate(
             zip(owners, t_list, v_list, q_list, r_list, reason_list, strict=True)
         ):
-            prefix = prefixes[ch_index]
-            if prefix is None:
-                identity, entry = metadata[ch_index]
-                prefix = register_series(identity, entry)
-                prefixes[ch_index] = prefix
+            reported = reason in REPORTABLE_REASONS
+            key = (ch_index, reported)
+            if key not in prefixes:
+                prefixes[key] = register_series(
+                    *_channel_series_metadata(channels[ch_index], catalog, view, reported=reported)
+                )
+            prefix = prefixes[key]
             t_str = _format_float(t)
             if reason is None:
                 v_str = _format_float(v)
@@ -250,7 +263,7 @@ def _metric_batches(
                 note_str = _csv_fields(f"[{note.model_dump_json()}]") if note is not None else ""
                 r_str = ""
             else:
-                v_str = ""
+                v_str = _format_float(v) if reason in REPORTABLE_REASONS and np.isfinite(v) else ""
                 note_str = ""
                 r_str = _format_reason(reason, reason_csv)
             batch.append(
@@ -261,16 +274,12 @@ def _metric_batches(
 
 def _single_channel_batches(
     stored: StoredChannel,
-    unit_fingerprints: dict[str, str],
     catalog: str,
     view: SeriesView,
     span: tuple[Decimal, Decimal] | None,
     register_series: Callable[[_SeriesIdentity, _SeriesEntry], str],
-    reason_csv: dict[str | None, str],
 ) -> Iterator[str]:
-    identity, entry = _channel_series_metadata(stored, catalog, view)
-    prefix = register_series(identity, entry)
-    reasons_arr = point_reasons(stored, unit_fingerprints)
+    prefix = register_series(*_channel_series_metadata(stored, catalog, view))
     times = stored.time_hours
     values = stored.value
     qualities = stored.quality
@@ -282,7 +291,6 @@ def _single_channel_batches(
         values = values[order]
         qualities = qualities[order]
         rows = rows[order]
-        reasons_arr = reasons_arr[order]
         if unavailable is not None:
             unavailable = unavailable[order]
 
@@ -294,8 +302,7 @@ def _single_channel_batches(
         v_list = values[start:stop].tolist()
         q_list = qualities[start:stop].tolist()
         r_list = rows[start:stop].tolist()
-        reason_list = reasons_arr[start:stop].tolist()
-        if span is None and not any(reason_list):
+        if span is None:
             if np.isneginf(times[start:stop]).any() or np.isneginf(values[start:stop]).any():
                 yield "".join(
                     f"{prefix},{_format_float(t)},{_format_float(v)},{quality_codes[q]},{ridx},,\r\n"
@@ -308,41 +315,40 @@ def _single_channel_batches(
                 )
             continue
 
-        unavail_list = unavailable[start:stop].tolist() if unavailable is not None else None
         lines: list[str] = []
-        for idx, (t, v, q, ridx, reason) in enumerate(
-            zip(t_list, v_list, q_list, r_list, reason_list, strict=True)
+        for idx, (t, v, q, ridx) in enumerate(
+            zip(t_list, v_list, q_list, r_list, strict=True), start
         ):
-            t_str = _format_float(t)
-            if reason is None:
-                v_str = _format_float(v)
-                note = (
-                    outside_calibrated_span(v, span)
-                    if span is not None and unavail_list is not None and not unavail_list[idx]
-                    else None
-                )
-                note_str = _csv_fields(f"[{note.model_dump_json()}]") if note is not None else ""
-                r_str = ""
-            else:
-                v_str = ""
-                note_str = ""
-                r_str = _format_reason(reason, reason_csv)
+            note = (
+                outside_calibrated_span(v, span)
+                if unavailable is not None and not unavailable[idx]
+                else None
+            )
+            note_str = _csv_fields(f"[{note.model_dump_json()}]") if note is not None else ""
             lines.append(
-                f"{prefix},{t_str},{v_str},{quality_codes[q]},{ridx},{r_str},{note_str}\r\n"
+                f"{prefix},{_format_float(t)},{_format_float(v)},{quality_codes[q]},{ridx},,{note_str}\r\n"
             )
         yield "".join(lines)
 
 
+def _export_values(stored: StoredChannel, reasons: np.ndarray) -> np.ndarray:
+    if not REPORTABLE_REASONS.intersection(reasons.tolist()):
+        return stored.value
+    raw = reported_values(stored)
+    return np.where(reasons == None, stored.value, np.nan if raw is None else raw)  # noqa: E711 - elementwise
+
+
 def _channel_series_metadata(
-    stored: StoredChannel, catalog: str, view: SeriesView
+    stored: StoredChannel, catalog: str, view: SeriesView, *, reported: bool = False
 ) -> tuple[_SeriesIdentity, _SeriesEntry]:
     channel = stored.channel
     descriptor = SeriesDescriptor(
         acquisition=AcquisitionRead.model_validate(stored.acquisition),
         metric_id=channel.measurement_type_id,
         metric_version=channel.measurement_type_version,
-        unit_id=channel.unit_id,
-        unit_symbol=stored.unit,
+        reported_segment_id=channel.acquisition_source_segment_id if reported else None,
+        unit_id=channel.source_unit_id if reported else channel.unit_id,
+        unit_symbol=stored.reported_unit if reported else stored.unit,
         method=stored.method,
         basis=stored.basis,
         catalog_fingerprint=catalog,
@@ -359,7 +365,7 @@ def _channel_series_metadata(
     entry: _SeriesEntry = (
         stored.metric_code,
         display,
-        stored.unit,
+        descriptor.unit_symbol,
         channel.acquisition_id,
         series_id,
         channel.data_source_id,

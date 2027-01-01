@@ -8,11 +8,13 @@ from sqlalchemy import String, and_, case, cast, func, literal, null, select
 from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
+from sqlalchemy.sql.selectable import Exists
 
 from app.core.gas_references import GAS_CHECK_VERSION
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.models.domain import (
     AssayResult,
+    IngestionJob,
     MeasurementChannel,
     MeasurementType,
     MetricMapping,
@@ -32,6 +34,19 @@ MAPPING_UNCONFIRMED = "mapping_unconfirmed"
 RESULT_CENSORED = "result_censored"
 GAS_FLOW_CHECK_KEY = "gas_flow_check"
 GAS_FLOW_UNCHECKED = "gas_flow_unchecked"
+
+# Only the single-run plot and reported-value exports use this set. An explicit
+# withholding, incompatible dimension or missing gas check still blocks display.
+REPORTABLE_REASONS = frozenset(
+    {
+        MAPPING_UNCONFIRMED,
+        "reported_unit_missing",
+        "reported_unit_unresolved",
+        "canonical_unit_missing",
+        "unit_evidence_unreviewed",
+        "evidence_unresolved",
+    }
+)
 
 
 class UnitFingerprints(dict[str, str]):
@@ -189,6 +204,22 @@ def assay_ineligibility_reason(
         (result.unit_id.is_(None), "reported_unit_missing"),
         (recorded | reviewed, null()),
         else_="unit_evidence_unreviewed",
+    )
+
+
+def assay_import_gap() -> Exists:
+    """Did import omit readings for this assay metric in its own file?"""
+    return (
+        select(IngestionJob.id)
+        .join(MeasurementType, MeasurementType.id == AssayResult.measurement_type_id)
+        .correlate(AssayResult)
+        .where(
+            IngestionJob.id == AssayResult.ingestion_job_id,
+            IngestionJob.step_details["assay_ingest"]["omitted_metrics"].bool_op("?")(
+                MeasurementType.code
+            ),
+        )
+        .exists()
     )
 
 

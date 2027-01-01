@@ -48,7 +48,7 @@ def file_path(folder: Path, name: str) -> Path:
     return folder.parent / step / "files" / file
 
 
-def read_key(folder: Path) -> Truth:
+def read_key(folder: Path, *, completed: set[str] | None = None) -> Truth:
     """Earlier readings remain active until a later delivery replaces their coordinates."""
     root = folder if (folder / "lab.toml").is_file() else folder.parent
     steps = deliveries(root)
@@ -70,19 +70,26 @@ def read_key(folder: Path) -> Truth:
             raise ValueError(f"Key references files absent from this delivery: {sorted(unknown)}")
         prefix = "" if root == step else step.name + "/"
         delivered.update({name: prefix + name for name in files})
-        if readings and not key.questions:
+        waiting = step == folder and bool(key.questions)
+        if key.withdrawn:
+            for name, prior in readings.items():
+                readings[name] = [p for p in prior if p.sample not in key.withdrawn]
+        if readings and not waiting:
             replaced = {
                 (p.vessel, p.metric, p.time)
-                for points in key.readings.values()
+                for file, points in key.readings.items()
+                if completed is None or prefix + file in completed
                 for p in points
                 if not p.replicate
             }
             for name, prior in readings.items():
                 readings[name] = [p for p in prior if (p.vessel, p.metric, p.time) not in replaced]
         for name, points in key.readings.items():
-            readings[prefix + name] = points
-            if key.questions:
+            if waiting and (not key.defer or name in key.defer):
                 pending.add(prefix + name)
+                if rows := key.defer.get(name):
+                    points = [p for p in points if p.row not in rows]
+            readings[prefix + name] = points
         draws.update(key.draws)
         for item in key.left_out:
             name = item.file

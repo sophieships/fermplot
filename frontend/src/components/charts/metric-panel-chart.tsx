@@ -28,7 +28,12 @@ import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import { showChartCursor } from './chart-cursor';
-import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
+import {
+  type ChartWindow,
+  type DataZoomEvent,
+  dataZoomWindow,
+  keyboardWindow,
+} from './chart-window';
 import { EChart } from './echart';
 import { PANEL_RIGHT_PX } from './event-label-placement';
 import { FigureItems, type PanelContext, useGridFigure, visibleOption } from './figure-menu';
@@ -40,6 +45,7 @@ import {
   nearestPlottedHours,
   panelEventMarkers,
   panelSlotColor,
+  plottedHours,
   type YAxisScale,
 } from './metric-panel-option';
 import { PANEL_CHART_HEIGHT_PX, PANEL_TOP_PX } from './panel-style';
@@ -60,6 +66,7 @@ echarts.use([
 ]);
 
 export interface MetricPanelProps {
+  inspect?: (instance: EChartsInstance) => React.ReactNode;
   chart: Omit<MetricPanelInput, 'theme'>;
   pins?: Pick<React.ComponentProps<typeof NotePins>, 'origins' | 'runClock'>;
   extraSeries?: MetricPanelExtraSeries;
@@ -70,7 +77,9 @@ export interface MetricPanelProps {
   /** The linked group's cursor time, drawn on this panel whichever panel the pointer is over. */
   cursorHours: number | null;
   cursorStops?: readonly number[];
+  onInspect?: (anchor: { x: number; y: number; keyboard?: boolean }) => void;
   onCursorChange?: (hours: number | null) => void;
+  visibleWindow?: ChartWindow | null;
   onZoomChange?: (window: ChartWindow | null) => void;
   figure?: PanelContext;
   figureIndex?: number;
@@ -103,7 +112,10 @@ export function MetricPanel({
   cursorHours,
   cursorStops,
   onCursorChange,
+  onInspect,
+  inspect,
   onZoomChange,
+  visibleWindow,
   figure,
   figureIndex = 0,
   onViewAsTable,
@@ -119,6 +131,7 @@ export function MetricPanel({
 }: MetricPanelProps) {
   const theme = useChartTheme();
   const headingId = useId();
+  const controlsId = useId();
   const logReasonId = useId();
   const unit = formatUnitSymbol(chart.unit);
   // Memoised: `echarts-for-react` deep-compares `option` and a differing one costs the
@@ -181,7 +194,7 @@ export function MetricPanel({
     if (instance) fade(instance);
   }, [option, fade, instance]);
 
-  useChartZoom(instance, option, chart.xDomain);
+  useChartZoom(instance, option, chart.xDomain, visibleWindow);
 
   // Fades here as well as in the effect: the wrapper paints the chart it keeps before the
   // re-render `setInstance` schedules.
@@ -234,6 +247,77 @@ export function MetricPanel({
     },
     [chart, option, instance, cursorStops]
   );
+
+  const tap = useRef<{ x: number; y: number } | null>(null);
+  function readTap(event: React.PointerEvent<HTMLDivElement>) {
+    const start = tap.current;
+    tap.current = null;
+    if (!start || !onInspect || event.pointerType !== 'touch') return;
+    if (Math.hypot(start.x - event.clientX, start.y - event.clientY) > 8) return;
+    event.currentTarget.focus({ preventScroll: true });
+    onInspect({ x: event.clientX, y: event.clientY });
+    trackCursor(event);
+  }
+
+  const plotRef = useRef<HTMLDivElement>(null);
+  const inspecting = cursorHours !== null && !!onInspect;
+  useLayoutEffect(() => {
+    const plot = plotRef.current;
+    if (!inspecting || !plot) return;
+    // Focus can scroll the plot into view before Home, then deliver the scroll event afterward.
+    const anchor = plot.getBoundingClientRect();
+    const clear = () => {
+      const box = plot.getBoundingClientRect();
+      if (box.left !== anchor.left || box.top !== anchor.top) cursorRef.current?.(null);
+    };
+    window.addEventListener('scroll', clear, true);
+    return () => window.removeEventListener('scroll', clear, true);
+  }, [inspecting]);
+
+  function readKey(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (!instance || !onInspect || event.altKey || event.ctrlKey || event.metaKey) return;
+    const { key, currentTarget } = event;
+    if (key === 'Escape') {
+      cursorRef.current?.(null);
+      return;
+    }
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', '+', '=', '-'].includes(key)) return;
+    event.preventDefault();
+    const box = currentTarget.getBoundingClientRect();
+    const at = (x: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, x));
+    const [start, end] = visibleWindow ?? [at(option.grid.left), at(box.width - PANEL_RIGHT_PX)];
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+    const nextWindow = keyboardWindow(event, chart.xDomain, [start, end], cursorHours);
+    if (nextWindow) {
+      instance.dispatchAction({
+        type: 'dataZoom',
+        startValue: nextWindow[0],
+        endValue: nextWindow[1],
+      });
+      return;
+    }
+    const times = plottedHours(chart, [start, end], cursorStops).sort((a, b) => a - b);
+    const previous = key === 'ArrowLeft';
+    const first = times[0];
+    const last = times.at(-1);
+    const next =
+      key === 'Home'
+        ? first
+        : key === 'End'
+          ? last
+          : key === 'Enter'
+            ? (cursorHours ?? first)
+            : previous
+              ? (times.findLast((t) => cursorHours === null || t < cursorHours) ?? first)
+              : (times.find((t) => cursorHours === null || t > cursorHours) ?? last);
+    if (next === undefined) return;
+    onInspect({
+      x: box.left + Number(instance.convertToPixel({ xAxisIndex: 0 }, next)),
+      y: box.top + box.height / 2,
+      keyboard: true,
+    });
+    cursorRef.current?.(next);
+  }
 
   // After the chart component applies a rebuilt option, which drops the pointer, and before
   // the frame is painted.
@@ -324,9 +408,20 @@ export function MetricPanel({
         </DropdownMenu>
       </header>
       <div className="relative">
+        {onInspect && (
+          <span id={controlsId} className="sr-only">
+            Left and right arrows read points. Plus and minus zoom. Shift with left or right arrow
+            pans. Escape hides the reading.
+          </span>
+        )}
         <div
-          className="mt-1"
+          className="mt-1 focus-visible:ring-2 focus-visible:ring-ring"
+          ref={plotRef}
           role="img"
+          tabIndex={onInspect ? 0 : undefined}
+          aria-describedby={onInspect ? controlsId : undefined}
+          onKeyDown={readKey}
+          onBlur={() => cursorRef.current?.(null)}
           aria-label={plotLabelWithRange(
             plotLabel ?? `${chart.metricName} against elapsed hours`,
             option.yAxis
@@ -334,7 +429,16 @@ export function MetricPanel({
           style={{ height: PANEL_CHART_HEIGHT_PX }}
           // Capture: ECharts' pan handler stops the move event at the canvas while dragging.
           onPointerMoveCapture={trackCursor}
-          onPointerLeave={() => cursorRef.current?.(null)}
+          onPointerDownCapture={(event) => {
+            tap.current =
+              event.isPrimary && event.pointerType === 'touch'
+                ? { x: event.clientX, y: event.clientY }
+                : null;
+          }}
+          onPointerUpCapture={readTap}
+          onPointerLeave={(event) => {
+            if (event.pointerType !== 'touch') cursorRef.current?.(null);
+          }}
         >
           <EChart
             echarts={echarts}
@@ -355,7 +459,10 @@ export function MetricPanel({
         )}
       </div>
       {logNote && <p className="mt-1.5 text-xs text-muted-foreground">{logNote}</p>}
-      {footnote ? <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p> : null}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
+        {footnote && <p>{footnote}</p>}
+        {instance && inspect?.(instance)}
+      </div>
     </section>
   );
 }

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, NoReturn
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -32,6 +32,7 @@ from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VA
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.quality import ValidationFlag, build_validation_flag
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.core.record_producer_registry import (
     is_current,
     record_producer,
@@ -87,15 +88,18 @@ from app.services.assay_sample_metadata import ResolvedSampleMetadata, resolve_s
 from app.services.assay_samples import (
     AssaySampleRefused,
     create_imported_sample,
+    group_endpoint_readings,
     reconcile_assay_sample,
+    reported_sample_fields,
     sample_metadata_snapshot,
+    stage_sample_import,
 )
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.channel_rules import RULES_STALE, Rules, bind_channel, pinned_rules, stale_rules
-from app.services.column_resolution import recheck_retained_gas_flows
+from app.services.column_resolution import recheck_retained_gas_flows, reusable_layout_mappings
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
@@ -104,6 +108,7 @@ from app.services.empty_ingestion import (
     unparsed_failure,
 )
 from app.services.gas_flow_check import GasFlowStamp
+from app.services.import_windows import clock_gaps
 from app.services.ingestion_artifacts import (
     demote_empty_ingestion_artifacts,
     restore_demoted_ingestion_artifacts,
@@ -135,7 +140,6 @@ from app.services.unit_conversion import (
     NonFiniteValueError,
 )
 from app.services.unit_resolution import (
-    UNCURATABLE_UNIT_STATES,
     UNIT_INCOMPATIBLE_CODE,
     UNIT_NOTICE_REASONS,
     UNIT_VALUE_NOT_FINITE_CODE,
@@ -185,7 +189,7 @@ class NormalizedPoint:
     acquisition_source_segment_id: UUID
     row_index: int
     column_name: str
-    measurement_type_id: UUID
+    measurement_type_id: UUID | None
     measurement_type_version: int | None
     metric_mapping_id: UUID | None
     time_hours: float
@@ -651,12 +655,11 @@ class IngestionPipeline:
         self,
         raw: ParsedPoint,
         mapping: MetricMapping,
-        measurement_type: MeasurementType,
+        measurement_type: MeasurementType | None,
     ) -> NormalizedPoint:
-        """Build a suspect normalized point with no unit when the supplied symbol did not resolve.
+        """Preserve the source reading when the metric or its unit did not resolve.
 
-        Never adopt the metric's default unit here (#634); the curate step excludes
-        ``EXPLICIT_UNRESOLVED`` points from stored channels.
+        An unknown symbol cannot use the metric default, even for display.
         """
         supplied = mapping.unit_symbol_raw or raw.unit_raw
         return NormalizedPoint(
@@ -666,8 +669,10 @@ class IngestionPipeline:
             acquisition_source_segment_id=raw.acquisition_source_segment_id,
             row_index=raw.row_index,
             column_name=raw.column_name,
-            measurement_type_id=measurement_type.id,
-            measurement_type_version=measurement_type.current_version,
+            measurement_type_id=measurement_type.id if measurement_type is not None else None,
+            measurement_type_version=measurement_type.current_version
+            if measurement_type is not None
+            else None,
             metric_mapping_id=mapping.id,
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
@@ -676,7 +681,9 @@ class IngestionPipeline:
             if raw.ts_utc is not None
             else None,
             unit_id=None,
-            unit_resolution=UnitResolutionState.EXPLICIT_UNRESOLVED.value,
+            unit_resolution=UnitResolutionState.EXPLICIT_UNRESOLVED.value
+            if measurement_type is not None
+            else mapping.unit_resolution,
             original_unit_id=None,
             value_numeric=raw.value_numeric,
             original_value=raw.value_numeric,
@@ -684,7 +691,9 @@ class IngestionPipeline:
             quality="suspect",
             norm_metadata={
                 "unit_normalized": False,
-                "unit_normalization_error": f"unresolved unit symbol {supplied!r}",
+                "unit_normalization_error": f"unresolved unit symbol {supplied!r}"
+                if measurement_type is not None
+                else "unassigned metric",
                 "source_unit_symbol": supplied,
             },
         )
@@ -1001,26 +1010,13 @@ class IngestionPipeline:
 
         accounting = result["metadata"].get("accounting", {})
         variables = result["metadata"].get("variables", [])
-        omitted = accounting.get("omitted_channels", [])
-        missing_metrics: set[str] = set()
-        if omitted:
-            resolver = MetricResolver(self._db)
-            missing_metrics = {
-                metric.code
-                for name in omitted
-                if (metric := resolver.resolve(name).metric) is not None
-            }
         self._record_step(
             job,
             step,
             t0,
             {
                 "rows_parsed": len(raw_records),
-                **(
-                    {"omitted_channels": omitted, "omitted_metrics": sorted(missing_metrics)}
-                    if omitted
-                    else {}
-                ),
+                **clock_gaps(self._db, accounting),
                 **{
                     k: accounting[k]
                     for k in ("excel_time_rows", "omissions", "source_marks", "clock_review")
@@ -1090,6 +1086,8 @@ class IngestionPipeline:
         gas_flow_stamps: dict[str, GasFlowStamp | None] = {}
         retained_mappings: dict[str, MetricMapping] = {}
 
+        keys, by_layout = reusable_layout_mappings(self._db, data_source, job, column_units)
+        refused = set()
         for col_name in column_names:
             existing = (
                 self._db.query(MetricMapping)
@@ -1103,6 +1101,7 @@ class IngestionPipeline:
                 .first()
             )
             if existing is not None:
+                existing.column_layout = keys[col_name]
                 mapping_cache[col_name] = existing
                 retained_mappings[col_name] = existing
                 continue
@@ -1132,21 +1131,14 @@ class IngestionPipeline:
                 ) from exc
             if resolved is None:
                 continue
-            mapping = MetricMapping(
-                id=uuid4(),
-                data_source_id=data_source_id,
-                column_name=col_name,
-                measurement_type_id=resolved.metric.id if resolved.metric is not None else None,
-                unit_id=resolved.unit_id,
-                unit_origin=resolved.unit_origin,
-                unit_resolution=resolved.unit_state.value,
-                unit_symbol_raw=unit_raw,
-                resolution_method=resolved.method,
-                confidence=resolved.confidence,
-                candidates_json=resolved.candidates,
-                is_confirmed=False,
-                ignore_reason=resolved.ignore_reason,
+            if resolved.binding_refused:
+                refused.add(col_name)
+            layout_key = keys[col_name]
+            mapping = resolved.mapping(
+                data_source_id, col_name, unit_raw, layout_key, by_layout.get(layout_key)
             )
+            if mapping.is_confirmed:
+                retained_mappings[col_name] = mapping
             self._db.add(mapping)
             mapping_cache[col_name] = mapping
             gas_flow_stamps[col_name] = resolved.gas_flow_stamp
@@ -1182,6 +1174,11 @@ class IngestionPipeline:
             )
         )
 
+        refused.update(
+            name
+            for name, mapping in retained_mappings.items()
+            if name in gas_flow_stamps and mapping.measurement_type_id is None
+        )
         unit_fingerprints = unit_evidence_fingerprints(self._db)
         normalized_batch: list[NormalizedPoint] = []
         conversions: dict[str, ColumnConversion] = {}
@@ -1195,6 +1192,9 @@ class IngestionPipeline:
             mapping = mapping_cache.get(raw.column_name)
             if mapping is None or mapping.ignore_reason is not None:
                 rows_skipped += 1
+                continue
+            if mapping.measurement_type_id is None and raw.column_name not in refused:
+                normalized_batch.append(self._unresolved_normalized_point(raw, mapping, None))
                 continue
             measurement_type = measurement_type_map.get(mapping.measurement_type_id)
             if measurement_type is None:
@@ -1375,7 +1375,10 @@ class IngestionPipeline:
         type_map = {t.id: t for t in types}
         groups: dict[tuple[object, object, object, str], list[NormalizedPoint]] = {}
         for norm in norm_rows:
-            if norm.value_numeric is None:
+            if (
+                norm.value_numeric is None
+                or norm.unit_resolution == UnitResolutionState.EXPLICIT_UNRESOLVED
+            ):
                 continue
             if norm.acquisition_id is None:
                 raise ValueError("A new quality evaluation requires a recorded acquisition")
@@ -1496,10 +1499,8 @@ class IngestionPipeline:
         if workspace_id is None:
             raise ValueError("Workspace snapshot is required for curation")
 
-        # A unit that did not resolve, and a unit on another dimension, never enter a
-        # stored plot channel (docs/contracts/metric-identity.md, "Unit resolution").
         curatable = [
-            norm for norm in norm_rows if norm.unit_resolution not in UNCURATABLE_UNIT_STATES
+            norm for norm in norm_rows if norm.unit_resolution != UnitResolutionState.INCOMPATIBLE
         ]
 
         type_ids = {n.measurement_type_id for n in curatable}
@@ -1516,9 +1517,18 @@ class IngestionPipeline:
 
         run_uuid = UUID(str(run_id))
         channel_points: list[ChannelPoint] = []
+        resolver = None
         for norm in curatable:
             mt = type_map.get(norm.measurement_type_id)
-            unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
+            unit_symbol = (
+                unit_map.get(norm.unit_id)
+                if norm.unit_id
+                else (norm.norm_metadata or {}).get("source_unit_symbol")
+            )
+            if norm.unit_resolution == UnitResolutionState.EXPLICIT_UNRESOLVED and mt is not None:
+                resolver = resolver or load_unit_resolver(self._db)
+                if mt.quantity_kind in GAS_FLOW_KINDS or resolver.is_gas_unit(mt.default_unit_id):
+                    continue
             channel_points.append(
                 ChannelPoint(
                     workspace_id=workspace_id,
@@ -1530,7 +1540,9 @@ class IngestionPipeline:
                     column_name=norm.column_name,
                     measurement_type_id=norm.measurement_type_id,
                     measurement_type_version=norm.measurement_type_version,
-                    variable_name=mt.code if mt is not None else "",
+                    variable_name=mt.code
+                    if mt is not None
+                    else f"unmapped_{norm.acquisition_source_segment_id.hex}",
                     variable_display_name=self._column_labels.get(
                         norm.column_name, norm.column_name
                     ),
@@ -1641,7 +1653,59 @@ class IngestionPipeline:
         samples_by_code: dict[str, Sample] = {}
         samples_created = 0
         result_count = 0
+        endpoints = group_endpoint_readings(rows)
         for row in rows:
+            sample = samples_by_code.get(row.sample_code)
+            if sample is None:
+                sample_metadata = sample_metadata_by_code[row.sample_code]
+                sample = (
+                    self._db.query(Sample)
+                    .options(undefer(Sample.correction_history))
+                    .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
+                    .one_or_none()
+                )
+                reported = reported_sample_fields(self._db, sample, sample_metadata)
+                try:
+                    if sample is not None:
+                        self._reconcile_assay_sample(
+                            sample,
+                            sample_metadata,
+                            row.row_number,
+                            data_source_id,
+                            job,
+                            ctx,
+                            origin,
+                            origin_declared,
+                        )
+                    else:
+                        sample = create_imported_sample(
+                            self._db,
+                            run_id,
+                            sample_metadata,
+                            row.row_number,
+                            origin,
+                            origin_declared=origin_declared,
+                            actor=ctx.actor_name,
+                        )
+                        samples_created += 1
+                except AssaySampleRefused as exc:
+                    self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+                    raise AssayRowResolutionError(
+                        str(exc), code=exc.code, context=exc.context
+                    ) from exc
+                stage_sample_import(
+                    self._db,
+                    sample,
+                    job.id,
+                    data_source_id,
+                    reported,
+                    endpoints.get(row.sample_code),
+                )
+                samples_by_code[row.sample_code] = sample
+
+            if row.is_endpoint:
+                continue
+
             metric = metrics_by_code.get(row.analyte)
             if metric is None:
                 message = f"Row {row.row_number}: unknown analyte code {row.analyte!r}"
@@ -1672,46 +1736,6 @@ class IngestionPipeline:
                     code="unknown_unit",
                     context={"row": row.row_number, "unit": row.unit},
                 )
-
-            sample = samples_by_code.get(row.sample_code)
-            if sample is None:
-                sample_metadata = sample_metadata_by_code[row.sample_code]
-                sample = (
-                    self._db.query(Sample)
-                    .options(undefer(Sample.correction_history))
-                    .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
-                    .one_or_none()
-                )
-                try:
-                    if sample is not None:
-                        self._reconcile_assay_sample(
-                            sample,
-                            sample_metadata,
-                            row.row_number,
-                            data_source_id,
-                            job,
-                            ctx,
-                            origin,
-                            origin_declared,
-                        )
-                    else:
-                        sample = create_imported_sample(
-                            self._db,
-                            run_id,
-                            sample_metadata,
-                            row.row_number,
-                            origin,
-                            origin_declared=origin_declared,
-                            actor=ctx.actor_name,
-                        )
-                        samples_created += 1
-                except AssaySampleRefused as exc:
-                    self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
-                    raise AssayRowResolutionError(
-                        str(exc), code=exc.code, context=exc.context
-                    ) from exc
-                self._stage_sample_import(sample, job, data_source_id)
-                samples_by_code[row.sample_code] = sample
 
             correction = corrected.get((sample.id, metric.id, row.repeat_identity))
             if correction is not None:
@@ -1772,6 +1796,9 @@ class IngestionPipeline:
             context = {"corrected_results": conflicts}
             self._fail_step(job, step, message, code=code, context=context)
             raise AssayRowResolutionError(message, code=code, context=context)
+        endpoint_counts = (
+            {"endpoint_readings": sum(map(len, endpoints.values()))} if endpoints else {}
+        )
         self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         stage_required_audit(
             self._db,
@@ -1784,6 +1811,7 @@ class IngestionPipeline:
                 "run_id": str(run_id),
                 "samples_created": samples_created,
                 "assay_results_created": result_count,
+                **endpoint_counts,
             },
             workspace_id=workspace_id,
             idempotency_key=self._worker_event_key(job, "assay_generation"),
@@ -1794,21 +1822,7 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(rows),
-                **(
-                    {
-                        "omissions": parsed.omissions,
-                        "omitted_metrics": sorted(
-                            {
-                                item["channel"]
-                                for group in parsed.omissions
-                                if group["code"] not in {"duplicate_sample", "sample_choice"}
-                                for item in group["items"]
-                            }
-                        ),
-                    }
-                    if parsed.omissions
-                    else {}
-                ),
+                **({"omissions": parsed.omissions} if parsed.omissions else {}),
                 **(
                     {"excel_time_rows": parsed.excel_time_rows}
                     if parsed.excel_time_rows is not None
@@ -1816,21 +1830,11 @@ class IngestionPipeline:
                 ),
                 "samples_created": samples_created,
                 "assay_results_created": result_count,
+                **endpoint_counts,
                 "original_columns": summary["original_columns"],
                 "source_checksum": parsed.checksum,
             },
         )
-
-    def _stage_sample_import(self, sample: Sample, job: IngestionJob, data_source_id: str) -> None:
-        """Persist the association without transferring ownership of the physical sample."""
-        self._db.add(
-            SampleImport(
-                sample_id=sample.id,
-                data_source_id=data_source_id,
-                ingestion_job_id=job.id,
-            )
-        )
-        self._db.flush()
 
     def _reconcile_assay_sample(
         self,

@@ -37,6 +37,7 @@ from app.models.domain import (
 from app.models.run_events import event_order
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
+    ENDPOINTS_HEADER,
     EVENTS_HEADER,
     MANIFEST_MEMBER,
     PHASES_HEADER,
@@ -45,6 +46,7 @@ from app.portable.fermplot.workspace_bundle_models import (
 )
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
+from app.services import endpoint_readings
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
@@ -56,8 +58,8 @@ from app.services.run_detail import export_run_detail
 from app.services.run_export_sources import (
     Source,
     SourceSelection,
-    curation_action_in_scope,
     delegated_allowed_run_ids,
+    live_curation_actions,
     resolve_sources,
 )
 from app.services.run_export_timeseries import (
@@ -66,6 +68,7 @@ from app.services.run_export_timeseries import (
     iter_timeseries_batches,
     metric_versions,
 )
+from app.services.run_quantities import read_quantities
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
@@ -303,6 +306,19 @@ def iter_run_bundle(
         raise
 
 
+def run_document(
+    db: Session, actor: Principal, run: Run, *, catalog_fingerprint: str | None = None
+) -> dict[str, object]:
+    """Keep the same reviewed quantities in individual and workspace run documents."""
+    detail = export_run_detail(db, actor, run, catalog_fingerprint=catalog_fingerprint)
+    document = detail.model_dump(mode="json", by_alias=True)
+    if actor.delegated is None:
+        document["quantities"] = [
+            item.model_dump(mode="json") for item in read_quantities(db, run.workspace_id, run.id)
+        ]
+    return document
+
+
 def _iter_members(
     db: Session,
     actor: Principal,
@@ -315,15 +331,17 @@ def _iter_members(
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
     with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
-        _write_json(
-            archive,
-            MANIFEST_MEMBER,
-            _manifest(db, run, include, sources=sources, audit_included=audit_included),
+        manifest = _manifest(db, run, include, sources=sources, audit_included=audit_included)
+        endpoints = (
+            "assays" in include and next(endpoint_readings.readings(db, run.id), None) is not None
         )
+        if endpoints:
+            manifest["components"]["assays"]["members"].append("endpoints.csv")
+        _write_json(archive, MANIFEST_MEMBER, manifest)
         yield from _drain(buffer)
 
         if "metadata" in include:
-            detail = export_run_detail(db, actor, run).model_dump(mode="json", by_alias=True)
+            detail = run_document(db, actor, run)
             if actor.delegated is None and (
                 notes := list(export_notes(db, run.workspace_id, run.id))
             ):
@@ -344,6 +362,14 @@ def _iter_members(
             yield from _write_csv(
                 archive, buffer, "assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
             )
+            if endpoints:
+                yield from _write_csv(
+                    archive,
+                    buffer,
+                    "endpoints.csv",
+                    ENDPOINTS_HEADER,
+                    endpoint_readings.csv_rows(db, run.id),
+                )
         if "events" in include:
             yield from _write_csv(
                 archive, buffer, "events.csv", EVENTS_HEADER, _event_rows(db, run)
@@ -501,7 +527,7 @@ def _manifest(
             "qualities": list(QUALITY_VALUES),
             "resolution": "full",
             "frame": "run_relative",
-            "ineligible_values": "withheld",
+            "ineligible_values": "reported_with_reason_when_available",
         },
         "generated_at": utc_now().isoformat(),
         "run": {"id": str(run.id), "name": run.name},
@@ -778,9 +804,8 @@ def _curation_actions(
         CurationAction.workspace_id == run.workspace_id,
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
     )
-    for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
-        if not curation_action_in_scope(action, allowed_run_ids):
-            continue
+    actions = _keyset_rows(query, CurationAction.created_at, CurationAction.id)
+    for action in live_curation_actions(db, run, actions, allowed_run_ids):
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
 
 

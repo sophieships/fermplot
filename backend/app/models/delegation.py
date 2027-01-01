@@ -29,6 +29,7 @@ DelegatedScopeName = Literal[
     "artifacts:draft",
     "templates:read",
     "export:read",
+    "files:stage",
 ]
 
 
@@ -40,7 +41,7 @@ class DelegatedResourceMode(StrEnum):
 
 
 class DelegatedScope(StrEnum):
-    """Read and draft grants a delegated credential may carry."""
+    """Grants a delegated credential may carry."""
 
     DATA_READ = "data:read"
     EXPERIMENTS_READ = "experiments:read"
@@ -48,6 +49,7 @@ class DelegatedScope(StrEnum):
     ARTIFACTS_READ = "artifacts:read"
     ARTIFACTS_DRAFT = "artifacts:draft"
     TEMPLATES_READ = "templates:read"
+    FILES_STAGE = "files:stage"
     EXPORT_READ = "export:read"
 
 

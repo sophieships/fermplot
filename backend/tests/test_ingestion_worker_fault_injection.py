@@ -34,6 +34,7 @@ from app.models.domain import (
     SampleImport,
     UploadedFile,
 )
+from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation.points import read_points
@@ -112,13 +113,11 @@ def _run_worker_at_pipeline_barrier(
     """
     assert control is not None
     engine = create_engine(database_url, connect_args={"application_name": worker_id})
-    owner = (
-        IngestionWorker
-        if method_name == "_publish_terminal_result"
-        else job_queue
-        if method_name == "finish"
-        else IngestionPipeline
-    )
+    owner = {
+        "_publish_terminal_result": IngestionWorker,
+        "finish": job_queue,
+        "stage_sample_import": ingestion_pipeline,
+    }.get(method_name, IngestionPipeline)
     original = getattr(owner, method_name)
 
     def barrier(target, *args, **kwargs):
@@ -583,7 +582,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
 
         # The replacement file matches no metric in the catalog, so the attempt
         # normalizes nothing and stops short of the replacement barrier.
-        csv_path.write_text("Time (h),Zzyzx Flux (zz)\n0,1.0\n2,2.0\n")
+        csv_path.write_text("Time (h),Zzyzx Flux (zz)\n0,n/a\n2,n/a\n")
         with Session(engine) as db:
             db.get_one(DataSource, source_id).checksum = hashlib.sha256(
                 csv_path.read_bytes()
@@ -615,9 +614,10 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
         assert recovered.status == "dead_letter"
         assert recovered.failure_kind == "permanent"
         assert recovered.job_attempt == 2
-        assert recovered.error_detail["code"] == "no_columns_matched_metric_catalog"
-        assert recovered.error_detail["step"] == "normalize"
-        assert recovered.error_detail["unresolved_columns"] == ["Zzyzx Flux (zz)"]
+        assert recovered.error_detail is not None
+        assert recovered.error_detail["code"] == "no_rows_parsed"
+        assert recovered.error_detail["step"] == "parse"
+        assert recovered.error_detail["rows_parsed"] == 0
 
         with Session(engine) as db:
             initial = db.get(IngestionJob, initial_job_id)
@@ -930,7 +930,7 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
     [
         (kind, reprocess, barrier)
         for kind, barriers in (
-            ("assay", ("_stage_sample_import", "_step_assay_ingest")),
+            ("assay", ("stage_sample_import", "_step_assay_ingest")),
             (
                 "timeseries",
                 (

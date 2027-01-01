@@ -22,6 +22,7 @@ from app.core.layout_profile import (
     Omissions,
     echo,
     read_result,
+    trailing_unit,
     unique_assay_rows,
 )
 from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
@@ -43,47 +44,18 @@ from app.core.withdrawal_kinds import (
 )
 from app.kernel.refusals import CodedError
 from app.schemas.sample_storage import STORAGE_LABEL_LIMIT, StorageLabel, StorageTemperature
+from app.services.assay_csv_header import endpoint_key, read_assay_rows, require_timed_columns
 from app.services.assay_failure_messages import (
     duplicate_assay_message,
     invalid_assay_repeat_message,
 )
 from app.services.assay_sample_metadata import validate_sample_metadata
-from app.services.csv_reader import CsvStructureError, read_csv_document
-
-REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
-TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
 
 
 def _optional(value: str) -> str | None:
     """Return a stripped string, or None when the cell is blank."""
     stripped = value.strip()
     return stripped or None
-
-
-def _missing_required_columns(columns: Collection[str]) -> list[str]:
-    """Return the required columns the header lacks, in their declared order."""
-    return [name for name in REQUIRED_COLUMNS if name not in columns]
-
-
-def _has_time_anchor(columns: Collection[str]) -> bool:
-    """Return whether the header carries a sample time column."""
-    return any(name in columns for name in TIME_COLUMNS)
-
-
-def header_has_assay_columns(normalized_columns: Collection[str]) -> bool:
-    """Return whether a normalized header has every column an assay parse requires."""
-    return not _missing_required_columns(normalized_columns) and _has_time_anchor(
-        normalized_columns
-    )
-
-
-def _require_columns(columns: set[str]) -> None:
-    """Validate that required and time-anchor columns are present."""
-    missing = _missing_required_columns(columns)
-    if missing:
-        raise AssayCSVError(f"Assay CSV missing required columns: {missing}")
-    if not _has_time_anchor(columns):
-        raise AssayCSVError("Assay CSV requires a sample_time_hours or sample_timestamp column")
 
 
 _REFUSED_CELL = {
@@ -144,8 +116,6 @@ def _parse_time_anchor(
             timestamp_timezone = parsed.timezone
             source_offset = parsed.source_offset
 
-    if sample_time_hours is None and sample_ts_utc is None:
-        raise AssayCSVError(f"Row {row_number}: provide sample_time_hours or sample_timestamp")
     return (
         sample_time_hours,
         sample_ts_utc,
@@ -276,11 +246,21 @@ def _parse_row(
     if not analyte:
         raise AssayCSVError(f"Row {row_number}: analyte is required")
     unit = row["unit"].strip()
-    if not unit:
+    (
+        sample_time_hours,
+        sample_ts_utc,
+        sample_ts_raw,
+        timestamp_timezone,
+        source_offset,
+    ) = _parse_time_anchor(row, columns, row_number, interpretation)
+
+    if not unit and (sample_time_hours is not None or sample_ts_utc is not None):
         raise AssayCSVError(f"Row {row_number}: unit is required")
     value_raw = row["value"].strip()
     censoring = None
-    if value_raw.casefold() in NONDETECTS or value_raw.casefold() in MISSING_MARKERS:
+    if sample_time_hours is None and sample_ts_utc is None:
+        value = _parse_float(value_raw, row_number=row_number, field="value")
+    elif value_raw.casefold() in NONDETECTS or value_raw.casefold() in MISSING_MARKERS:
         value = None
     elif value_raw.startswith(("<", ">", "≤", "≥")):
         try:
@@ -289,14 +269,6 @@ def _parse_row(
             raise AssayCSVError(f"Row {row_number}: value {exc.rule}") from exc
     else:
         value = _parse_float(value_raw, row_number=row_number, field="value")
-
-    (
-        sample_time_hours,
-        sample_ts_utc,
-        sample_ts_raw,
-        timestamp_timezone,
-        source_offset,
-    ) = _parse_time_anchor(row, columns, row_number, interpretation)
 
     aliquot, injection, ordinal = _parse_repeat(row, row_number)
     return ParsedAssayRow(
@@ -328,57 +300,46 @@ def _parse_row(
     )
 
 
-def _decoded(payload: bytes) -> str:
-    try:
-        return payload.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise AssayCSVError(
-            "Assay CSV is not valid UTF-8",
-            code="assay_csv_encoding_invalid",
-            context={"byte_offset": exc.start},
-        ) from exc
-
-
-def _structure_error(exc: CsvStructureError) -> AssayCSVError:
-    message = f"Assay CSV: {exc}"
-    if exc.code == "header_duplicate":
-        return AssayCSVError(
-            message,
-            code="assay_header_duplicate",
-            context={
-                "normalized_name": exc.name,
-                "first_position": exc.first_position,
-                "duplicate_position": exc.position,
-            },
-        )
-    if exc.code == "header_empty":
-        return AssayCSVError(message, code="assay_header_empty", context={"position": exc.position})
-    if exc.code in {"quote_unterminated", "quote_misplaced"}:
-        return AssayCSVError(message, context={"row": exc.row, "reason": exc.code})
-    return AssayCSVError(message, context={"row": exc.row} if exc.row is not None else {})
-
-
-def _read_assay_rows(
-    text: str,
-) -> tuple[list[str], list[str], list[tuple[int, dict[str, str]]]]:
-    """Positionally parse decoded CSV after validating its entire header.
-
-    Raises:
-        AssayCSVError: The header or a record cannot be read, or a row is wider than
-            the header, so its cells cannot be named.
-    """
-    try:
-        document = read_csv_document(text)
-    except CsvStructureError as exc:
-        raise _structure_error(exc) from exc
-    columns = list(document.normalized_columns)
-    records: list[tuple[int, dict[str, str]]] = []
-    for line_number, cells in document.records:
-        if len(cells) > len(columns):
-            raise AssayCSVError(f"Row {line_number}: has more columns than the header")
-        padded_cells = [*cells, *([""] * (len(columns) - len(cells)))]
-        records.append((line_number, dict(zip(columns, padded_cells, strict=True))))
-    return list(document.original_columns), columns, records
+def _untimed_rows(
+    key: str,
+    names: dict[str, str],
+    records: list[tuple[int, dict[str, str]]],
+    interpretation: SourceInterpretation,
+) -> list[ParsedAssayRow]:
+    if {"analyte", "value"} <= names.keys():
+        return [
+            _parse_row(
+                {"unit": "", **record, "sample_code": record[key]}, set(names), line, interpretation
+            )
+            for line, record in records
+        ]
+    rows = []
+    for line, record in records:
+        sample = record[key].strip()
+        if not sample:
+            raise AssayCSVError(f"Row {line}: {names[key]} is required")
+        for column, original in names.items():
+            if column in {key, "sample_name", "sample name"} or not record[column].strip():
+                continue
+            original = original.strip()
+            unit = trailing_unit(original)
+            label = (
+                original[: original.rindex("(" if original.endswith(")") else "[")].strip()
+                if unit is not None
+                else original
+            )
+            rows.append(
+                ParsedAssayRow(
+                    row_number=line,
+                    sample_code=sample,
+                    analyte=label or original,
+                    value=_parse_float(record[column], row_number=line, field=original),
+                    sample_name=_optional(record.get("sample_name", record.get("sample name", ""))),
+                    unit=unit or "",
+                    source_field=original,
+                )
+            )
+    return rows
 
 
 def _rows_from_records(
@@ -388,7 +349,7 @@ def _rows_from_records(
 ) -> list[ParsedAssayRow]:
     """Validate read records into typed rows using their physical line numbers."""
     column_set = set(columns)
-    _require_columns(column_set)
+    require_timed_columns(column_set)
     rows = [
         _parse_row(record, column_set, row_number=line_number, interpretation=interpretation)
         for line_number, record in records
@@ -409,6 +370,8 @@ def _validate_results(rows: Sequence[ParsedAssayRow], repeat_fields: Collection[
         raise AssayCSVError("Assay CSV contains no data rows")
     seen_results: dict[tuple[str, str, RepeatIdentity], int] = {}
     for row in rows:
+        if row.is_endpoint:
+            continue
         identity = (row.sample_code, row.analyte, row.repeat_identity)
         if identity in seen_results:
             context: dict[str, object] = {
@@ -466,8 +429,13 @@ def parse_assay_csv(
                     "timestamp_policy": profile.timestamp_policy,
                 },
             )
-        original_columns, columns, records = _read_assay_rows(_decoded(payload))
-        rows = _rows_from_records(columns, records, profile)
+        original_columns, columns, records = read_assay_rows(payload)
+        key = endpoint_key(columns)
+        rows = (
+            _untimed_rows(key, dict(zip(columns, original_columns, strict=True)), records, profile)
+            if key is not None
+            else _rows_from_records(columns, records, profile)
+        )
         repeat_fields = columns
         original = dict(records)
     else:

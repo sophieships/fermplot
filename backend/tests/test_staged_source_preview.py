@@ -65,7 +65,7 @@ EMPTY = {
         "unmatched.csv",
         b"Time (h),Qzx widget,Vrk gauge\n0,1,2\n1,2,3\n",
         parse_profile(json.dumps(document(UNMATCHED, [HOURS, value(), value()]))),
-        "no_columns_matched_metric_catalog",
+        None,
     ),
     "no reading": (
         "blank.csv",
@@ -219,8 +219,8 @@ def test_partial_preview_is_published_with_the_run_and_export(previewing, client
     )
     assert compare.status_code == 200, compare.text
     assert [entry["variable_name"] for entry in compare.json()["series"]] == ["temperature"]
-    gap = next(w for w in compare.json()["warnings"] if w["code"] == "import_gap")
-    assert (gap["detail"]["run_id"], gap["detail"]["variable_name"]) == (run_id, "ph")
+    skipped = next(w for w in compare.json()["warnings"] if w["code"] == "non_numeric_skipped")
+    assert (skipped["detail"]["run_id"], skipped["detail"]["variable_name"]) == (run_id, "ph")
     sources = client.get(f"/api/runs/{run_id}/data-sources", headers=previewing).json()
     assert sources["data_sources"][0]["omissions"] == [group]
     bundle = client.get(f"/api/runs/{run_id}/export?include=timeseries", headers=previewing)
@@ -248,9 +248,7 @@ def test_a_missing_time_cannot_silently_lower_a_maximum(previewing, client):
 
 
 @pytest.mark.parametrize("case", sorted(EMPTY))
-def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_preview_alike(
-    previewing, client, case
-):
+def test_preview_and_ingestion_agree_when_no_column_matches(previewing, client, case):
     filename, content, profile, code = EMPTY[case]
     staged_id = _staged(client, previewing, filename, content)
 
@@ -258,20 +256,21 @@ def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_previ
     run_id = create_run(f"empty {case}")
     job_id = _promoted(client, previewing, staged_id, profile, "UTC", run_id)
     _ingest()
-
+    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
+    if not code:
+        assert preview["refusal"] is None
+        assert [item["withheld"] for item in preview["series"]] == ["mapping_unconfirmed"] * 2
+        assert job["status"] == "completed"
+        return
     with Session(engine) as db:
         error_detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
         assert error_detail is not None
         detail = dict(error_detail)
-    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
-    assert (detail.pop("step"), detail.pop("code")) == (
-        "parse" if code == "no_rows_parsed" else "normalize",
-        code,
-    )
+    assert (detail.pop("step"), detail.pop("code")) == ("parse", code)
     del detail["message"], detail["worker_failure"]
     unbound = [series["binding"]["metric"] for series in preview["series"]]
     assert (job["error_code"], unbound) == (code, [None] * len(unbound))
-    assert bool(unbound) == (code == "no_columns_matched_metric_catalog")
+    assert not unbound
     assert preview["refusal"] == {
         "code": code,
         "message": job["safe_error_message"],
@@ -512,10 +511,11 @@ def test_a_preview_counts_readings_across_batches_and_keeps_the_last_cell(previe
 
 @pytest.mark.parametrize("second", [6.1, "n.d."])
 def test_a_gap_in_another_source_prevents_a_misleading_nearest_value(previewing, client, second):
-    run = create_run("competing pH")
-    for name, values in [("one", [7, 7.1, 7.2]), ("two", ["n.d.", "n.d.", second])]:
+    run = create_run("competing temperatures")
+    for name, values in [("one", [7, 7.1, 7.2]), ("two", [7, 8, second])]:
+        hours = (0, 5, 10) if name == "one" else (0, None, 10)
         data = one_sheet(
-            [VESSEL, *[[hour, 37, value] for hour, value in zip((0, 5, 10), values, strict=True)]]
+            [VESSEL, *[[hour, value, 7] for hour, value in zip(hours, values, strict=True)]]
         )
         staged = _staged(client, previewing, name + ".xlsx", data)
         _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run)
@@ -526,10 +526,14 @@ def test_a_gap_in_another_source_prevents_a_misleading_nearest_value(previewing,
         json={
             "series_representation": "acquisition-v2",
             "run_ids": [run],
-            "at_times": [{"metric_code": "ph", "requested_hours": 10}],
+            "event_anchor_kind": None,
+            "metrics": ["temperature"],
+            "at_times": [{"metric_code": "temperature", "requested_hours": 10}],
         },
     )
     assert response.status_code == 200, response.text
+    (clean,) = response.json()["series"]
+    assert clean["summary"]["last"] == 7.2
     assert response.json()["at_time_results"][0]["value"] is None
     assert any(w["code"] == "import_gap" for w in response.json()["warnings"])
 
