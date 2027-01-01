@@ -92,7 +92,7 @@ function readings(ignored: components['schemas']['SeriesRead']['ignore_reason'] 
   });
 }
 
-function boundToGrams(): SourceFilePreview {
+function glucosePreview(unitResolution: string, unit: typeof GRAMS | null): SourceFilePreview {
   const shown = readings();
   return {
     ...shown,
@@ -101,11 +101,11 @@ function boundToGrams(): SourceFilePreview {
         ...shown.series[0],
         binding: {
           metric: GLUCOSE,
-          unit: GRAMS,
+          unit,
           candidates: null,
           confidence: 1,
           method: 'exact',
-          unit_resolution: 'resolved',
+          unit_resolution: unitResolution,
         },
       },
     ],
@@ -159,10 +159,32 @@ it('asks once for a metric when a separate unit conflicts with the label', async
   expect(region.getByText('Which metric fits GLC [°C]? Glucose')).toBeVisible();
 });
 
+it.each([
+  ['absent', null, null],
+  ['absent_default', GRAMS, null],
+  ['explicit_unresolved', null, 'unknown'],
+] as const)('keeps %s readings without saving a unit rule', async (resolution, unit, symbol) => {
+  const shown = glucosePreview(resolution, unit);
+  shown.series[0].unit_symbol = symbol;
+  shown.series[0].withheld = symbol ? 'reported_unit_unresolved' : 'reported_unit_missing';
+  api.on('post', PREVIEW, shown);
+  const user = await openGlucose();
+
+  expect(await screen.findByRole('combobox', { name: 'Unit for GLC' })).toHaveTextContent(
+    'Set unit'
+  );
+  expect(screen.getByText(/^Excluded from calculations/)).toBeVisible();
+  expect(previewed(api).at(-1)?.channels).toEqual({});
+  await user.click(approveButton());
+
+  await waitFor(() => expect(onUpload).toHaveBeenCalled());
+  expect(createdProfiles(api)[0].channels).toEqual({});
+});
+
 it('holds Approve on the unit a preview binds until the unit is shown', async () => {
   const listed = deferredReply<typeof UNITS>();
   api.on('get', '/api/units', listed.promise);
-  api.on('post', PREVIEW, boundToGrams());
+  api.on('post', PREVIEW, glucosePreview('resolved', GRAMS));
   openReview('glucose.csv');
 
   await waitFor(() =>
@@ -174,6 +196,9 @@ it('holds Approve on the unit a preview binds until the unit is shown', async ()
 
   expect(await screen.findByRole('combobox', { name: 'Unit for GLC' })).toHaveTextContent('g/L');
   await waitFor(() => expect(approveButton()).toBeEnabled());
+  expect(previewed(api).at(-1)?.channels).toEqual({
+    GLC: { action: 'metric', metric_id: GLUCOSE.id, unit_id: GRAMS.id },
+  });
 });
 
 it('offers every unit for a metric with no canonical unit and approves under the one chosen', async () => {

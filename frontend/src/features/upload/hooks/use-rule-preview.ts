@@ -123,9 +123,13 @@ export function useRulePreview(
         }
       : undefined
   );
-  const changed = repair
-    ? new Map([...choices].filter(([channel]) => Object.hasOwn(edits, channel)))
-    : choices;
+  const changed = new Map(
+    [...choices].filter(
+      ([channel, choice]) =>
+        Object.hasOwn(edits, channel) ||
+        (!repair && choice.action === 'metric' && choice.unitId !== null)
+    )
+  );
   const adjusted = useQuery({
     ...previewUnder({ ...kept, ...rulesOf(changed) }),
     enabled: !!shown && changed.size > 0,
