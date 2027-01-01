@@ -1,10 +1,14 @@
 from hashlib import sha256
+from secrets import token_urlsafe
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, IngestionJob, MeasurementChannel, Unit
+from app.db.seeds.metrics import get_metrics
+from app.models.domain import DataSource, IngestionJob, MeasurementChannel, MeasurementType, Unit
+from app.services.pilot_plan_selection import active_plan
+from tests.browser_journey import seed_workspaces
 from tests.proving_ground.generate import Answer, Point, Truth
 from tests.proving_ground.stored import Installation, stored
 from tests.unit_resolution_support import (
@@ -17,6 +21,19 @@ from tests.unit_resolution_support import (
 )
 
 pytestmark = pytest.mark.integration
+
+
+def test_browser_workspaces_start_with_release_approvals(requires_postgres):
+    with SessionLocal() as db:
+        db.execute(
+            delete(MeasurementType).where(
+                MeasurementType.code.in_([metric["code"] for metric in get_metrics()])
+            )
+        )
+        db.commit()
+    seed_workspaces(token_urlsafe(32), ["first", "second"])
+    with SessionLocal() as db:
+        assert active_plan(db) is not None
 
 
 @pytest.fixture
