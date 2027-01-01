@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
-from app.core.layout_profile.column_names import SAMPLE_NAME
+from app.core.layout_profile.column_names import sample_columns
 from app.core.layout_profile.columns import TimeColumn, Timestamp
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile, Selection
@@ -24,10 +24,6 @@ from app.core.layout_profile.workbook_cells import cell_text
 
 def _number(text: str) -> str:
     return text.rstrip("0").rstrip(".") if re.fullmatch(r"[+-]?\d+\.\d+", text) else text
-
-
-def _sample_columns(names: Sequence[str]) -> list[int]:
-    return [p for p, name in enumerate(names) if SAMPLE_NAME.fullmatch(name.split(" / ")[-1])]
 
 
 def _reading(text: str) -> bool:
@@ -96,7 +92,7 @@ def row_questions(
     values: Sequence[int],
 ) -> Iterator[Question]:
     names = sheet.header
-    samples = _sample_columns(names)
+    samples = sample_columns(names)
     rows = (
         (i + 1, tuple(sheet.matched(i, cells, p) for p in range(len(names))))
         for i, cells in sheet.all_rows()
@@ -139,7 +135,7 @@ def review_rows(
     selected: Selection | None = None,
 ) -> ReviewedRows:
     names = profile.read_header()
-    samples = profile.positions("sample_code") or _sample_columns(names)
+    samples = profile.positions("sample_code") or sample_columns(names)
     if not samples:
         return ReviewedRows({}, [])
     selected = selected or profile.outside_selection()

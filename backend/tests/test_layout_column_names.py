@@ -104,6 +104,29 @@ def test_sample_labels_follow_the_readings_when_every_code_is_different():
     ]
 
 
+def test_a_split_workbook_keeps_sample_ids_under_a_merged_heading():
+    data = one_sheet(
+        [
+            ["Fermentation group"],
+            ["Time", "Vessel", "Sample ID", "Glucose"],
+            ["h", None, None, "g/L"],
+            [0, "V01", "V01-A", 7],
+            [1, "V01", "V01-B", 6],
+            [0, "V02", "V02-A", 5],
+            [1, "V02", "V02-B", 4],
+        ],
+        merges=["A1:D1"],
+    )
+    draft = propose_workbook(data, survey_workbook(data)).proposal
+    (series,) = draft.questions
+    result = execute(data, answer(draft, {series.id: "1:V02"}), timezone=None)
+    codes = result["metadata"]["accounting"]["sample_codes"]
+    assert [(codes[str(r["row_index"])], r["value_numeric"]) for r in result["raw_records"]] == [
+        ("V02-A", 5),
+        ("V02-B", 4),
+    ]
+
+
 @pytest.mark.parametrize("second_tube", ["A1", "A2"])
 def test_one_run_does_not_promise_ambiguous_sample_ids(second_tube):
     data = f"Time (h),Sample,Tube,pH\n0,S1,A1,7\n1,S2,{second_tube},6".encode()

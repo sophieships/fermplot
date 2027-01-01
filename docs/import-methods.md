@@ -140,7 +140,10 @@ The interim revision has no readings from either version.
 
 A sample ID that recurs at different times can name a series. For example,
 alternating rows for Flask A and Flask B at hours 0 and 2 prompt a series choice.
-A different sample ID at every time needs no such choice.
+A different sample ID at every time needs no such choice. When a workbook
+groups columns under a merged heading, the label below that heading identifies
+the sample column. Splitting the workbook by vessel keeps each selected row's
+sample ID when the sample column is unambiguous.
 
 Two results compete only when the sample, time and every other label match
 and both rows hold a number for the same analyte. Complementary columns contribute
