@@ -81,6 +81,22 @@ export function ResponseDefinitionDetails({
                 ? spec.calculation.method
                 : 'Unknown method'}
             </dd>
+            {spec.formula && (
+              <>
+                <dt>Calculated</dt>
+                <dd>
+                  {spec.formula.left_name} · {humanizeCode(spec.formula.operation.split(':')[0])}
+                  {spec.formula.right && ` · ${spec.formula.right.name}`}
+                  {spec.formula.factor != null &&
+                    ` · × ${spec.formula.factor} ${spec.formula.factor_unit}`}
+                  {spec.formula.intercept != null && ` + ${spec.formula.intercept}`}
+                  {spec.formula.comparison &&
+                    ` · ${humanizeCode(spec.formula.comparison)} ${spec.formula.threshold}`}
+                  {spec.formula.operation === 'viable_area:v1' && '% at both ends'}
+                  {spec.formula.gap_hours && ` · maximum gap ${spec.formula.gap_hours} h`}
+                </dd>
+              </>
+            )}
             {rate && (
               <>
                 <dt className="text-muted-foreground">Rate fit</dt>

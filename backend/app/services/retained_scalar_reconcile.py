@@ -13,7 +13,7 @@ from sqlalchemy import Engine, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.clock import transaction_now
-from app.core.response_job_status import RESPONSE_JOB_KIND
+from app.core.response_job_status import RETAINED_JOB_KINDS
 from app.models.domain import Job, ScientificBlob, ScientificStorageReservation
 from app.services.retained_storage import (
     ReservationReconciliation,
@@ -82,7 +82,11 @@ def _plan_scalar_reconciliation(
     row-less file in the workspace's tree is an interrupted install's, and the
     reservation is released only after all of them are removed.
     """
-    if job is None or job.workspace_id != reservation.workspace_id or job.kind != RESPONSE_JOB_KIND:
+    if (
+        job is None
+        or job.workspace_id != reservation.workspace_id
+        or job.kind not in RETAINED_JOB_KINDS
+    ):
         return "needs_operator", "attempt_missing"
     if job.lease_token == reservation.attempt_id:
         return "needs_operator", "attempt_unreleased"

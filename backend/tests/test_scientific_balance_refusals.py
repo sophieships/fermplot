@@ -10,6 +10,7 @@ import pytest
 from app.services.balance.evaluator import BalanceInputAccounting
 from app.services.balance.kernel import RefusalReason
 from app.services.scientific_methods import (
+    NonDetect,
     Observation,
     Outcome,
     ReasonCode,
@@ -17,6 +18,7 @@ from app.services.scientific_methods import (
     Unresolved,
 )
 from tests.scientific_balance_fixtures import (
+    ACQUISITION,
     GAP,
     GROWTH,
     HOURS,
@@ -350,3 +352,69 @@ def test_formation_evidence_distinguishes_missing_inoculation():
         "product",
     )
     assert result.inoculation_event_count == 0
+
+
+@pytest.mark.parametrize(
+    ("method", "inputs", "role", "time"),
+    [
+        (
+            NET,
+            {
+                "concentration": [
+                    NonDetect("start", ACQUISITION, "good", None, 0),
+                    (0.5, 2),
+                    (10, 4),
+                ]
+            },
+            "concentration",
+            0,
+        ),
+        (
+            NET,
+            {
+                "concentration": [
+                    (0, 2),
+                    (8, 4),
+                    NonDetect("end", ACQUISITION, "good", None, 10),
+                ]
+            },
+            "concentration",
+            10,
+        ),
+        (
+            YIELD,
+            {
+                "formed_concentration": [(0, 1), (10, 4)],
+                "consumed_concentration": [
+                    NonDetect("start", ACQUISITION, "good", None, 0),
+                    (1, 4),
+                    (10, 2),
+                ],
+            },
+            "consumed_concentration",
+            0,
+        ),
+    ],
+)
+def test_a_missing_endpoint_cannot_shorten_a_balance(method, inputs, role, time):
+    result = _evaluate(method, _vessel() | inputs)
+    assert (result.value, result.reason, result.role, result.time_hours) == (
+        None,
+        "assay_not_detected",
+        role,
+        time,
+    )
+
+
+def test_unknown_last_biomass_cannot_shorten_a_specific_rate():
+    result = _evaluate(
+        "mean_specific_rate:v1",
+        {
+            "volume": [(0, 1), (3, 1)],
+            "biomass": [(0, 3), (1.5, 3.75), NonDetect("end", ACQUISITION, "good", None, 3)],
+            "species": [(0, 0), (1.5, 0.3), (3, 0.90)],
+        },
+        gap=3,
+        direction="formation",
+    )
+    assert (result.reason, result.role, result.time_hours) == ("assay_not_detected", "biomass", 3)

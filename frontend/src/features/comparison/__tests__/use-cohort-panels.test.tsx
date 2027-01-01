@@ -14,7 +14,7 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
-import { COMPARE, stubCompareApi } from './compare-view-fixtures';
+import { COMPARE, METRICS, stubCompareApi } from './compare-view-fixtures';
 
 const RUN_ID = 'aaaaaaaa-1111-4222-8333-444444444444';
 const RUN_B_ID = 'bbbbbbbb-1111-4222-8333-444444444444';
@@ -134,12 +134,13 @@ async function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID
     ...response,
   };
   const api = stubCompareApi();
+  const cohort = { events: { [RUN_ID]: events, ...otherRunEvents }, runs: [RUN, RUN_B] };
+  api.on('post', METRICS, { ...cohort, metrics: COMPARISON.metrics });
   api.on('post', COMPARE, {
     ...COMPARISON,
     input_revisions: runIds.map((run_id) => ({ run_id, data_revision: '0' })),
-    events: { [RUN_ID]: events, ...otherRunEvents },
+    ...cohort,
     series,
-    runs: [RUN, RUN_B],
     warnings,
     missing_series: missingSeries,
   });

@@ -2,10 +2,11 @@
 
 from pydantic import Field
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
+from app.core.ingestion_status import INGESTION_ACTIVE
 from app.core.release import running_release
-from app.models.domain import Run, SeedLink
+from app.models.domain import DataSource, IngestionJob, Run, SeedLink
 from app.models.run_gas import RunGasSource
 from app.schemas.auth import Principal
 from app.schemas.runs import OrganismRef, RunDetail
@@ -80,3 +81,18 @@ def export_run_detail(
             SeedLinkRead.model_validate(row, from_attributes=True) for row in db.scalars(links)
         ],
     )
+
+
+def replacement_pending(db: Session, run: Run) -> bool:
+    candidate = aliased(DataSource)
+    jobs = (
+        select(IngestionJob.id)
+        .join(candidate, IngestionJob.data_source_id == candidate.id)
+        .join(DataSource, DataSource.replaced_by_id == candidate.id)
+        .where(
+            DataSource.workspace_id == run.workspace_id,
+            or_(DataSource.run_id == run.id, candidate.run_id == run.id),
+            INGESTION_ACTIVE.sql(IngestionJob.status),
+        )
+    )
+    return db.scalar(select(jobs.exists())) is True

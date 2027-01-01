@@ -1,4 +1,4 @@
-"""Write typed worksheets from a disk-backed snapshot of the selected readings."""
+"""Write typed worksheets from a snapshot of the selected readings."""
 
 import sqlite3
 from collections.abc import Iterable
@@ -9,9 +9,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any
 
+import numpy as np
+from numpy.typing import NDArray
 from xlsxwriter import Workbook
 
 from app.kernel.refusals import Refusal, RefusalKind
+from app.schemas.meeting_sheet import MeetingSheet
 from app.services.channel_fetch import EPOCH, MICROSECOND
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -91,11 +94,33 @@ class ExcelSeries:
     original_count: int | None = None
 
 
+@dataclass
+class OnlineGrid:
+    """Complete columns on the same strictly increasing run-relative time axis."""
+
+    frame: str
+    hours: NDArray[np.float64]
+    columns: list[NDArray[np.float64]]
+
+    def spill(self, spool: sqlite3.Connection) -> None:
+        """Return earlier columns to the wide pivot when a later one needs alignment."""
+        for index, values in enumerate(self.columns):
+            spool.executemany(
+                "INSERT INTO readings(kind,series,frame,hours,value) VALUES ('Online',?,?,?,?)",
+                (
+                    (index, self.frame, hour, value)
+                    for hour, value in zip(memoryview(self.hours), memoryview(values), strict=True)
+                ),
+            )
+
+
 class ExcelData:
     """Spool readings before releasing the read transaction and sorting for both layouts."""
 
     def __init__(self, spool: sqlite3.Connection, version: str) -> None:
         self.spool = spool
+        self.meeting: MeetingSheet | None = None
+        self.online_grid: OnlineGrid | None = None
         self.summary: list[dict[str, Any]] = []
         self.about: list[tuple[str, object]] = [
             ("fermPlot", version),
@@ -166,6 +191,14 @@ class ExcelData:
             axes.append("Sample")
         positions = {index: position for position, index in enumerate(ordered, len(axes))}
         wide = Sheet(book, f"{kind} wide", [*axes, *headings], notices)
+        if not offline and self.online_grid is not None:
+            grid = self.online_grid
+            for hour, *values in zip(
+                memoryview(grid.hours), *map(memoryview, grid.columns), strict=True
+            ):
+                wide.append((grid.frame, hour, None, 1, *values))
+            self.about.append(("Online wide · bad readings omitted", 0))
+            return
         tidy = (
             None
             if self.notice is not None and not offline
@@ -298,6 +331,10 @@ class ExcelData:
         summary = Sheet(book, "Summary", headers or ["Run"], notices)
         for row in self.summary:
             summary.append(row.get(key) for key in headers)
+        if self.meeting:
+            table = Sheet(book, "Meeting table", [*self.meeting.headers, "Run ID"], notices)
+            for row, run_id in zip(self.meeting.rows, self.meeting.run_ids, strict=True):
+                table.append([*row, run_id])
         names = [row["Run"] for row in self.summary]
         for kind in ("Online", "Offline"):
             self._readings(book, kind, names, notices)

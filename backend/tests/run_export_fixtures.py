@@ -22,6 +22,7 @@ from app.models.domain import (
     Sample,
     Unit,
     UploadedFile,
+    Vessel,
     Workspace,
 )
 from app.schemas.auth import Principal
@@ -225,3 +226,24 @@ def export_run(guarded_database, principal_factory) -> Iterator[ExportRun]:
 
 def _manifest(archive):
     return json.loads(archive.read("manifest.json"))
+
+
+@pytest.fixture
+def bench_vessel(export_run):
+    vessel = Vessel(
+        workspace_id=export_run.run.workspace_id,
+        name="Bench vessel",
+        total_volume_l=3,
+        tank_diameter_m=0.13,
+        impeller_type="rushton_turbine",
+        impeller_count=1,
+        impeller_diameter_m=0.06,
+        power_number=5,
+        power_number_origin="vendor_sheet",
+        power_number_reference="Vendor sheet, p. 2",
+        baffle_count=4,
+        sparger_type="ring",
+    )
+    export_run.add(vessel)
+    export_run.run.vessel_id = vessel.id
+    return vessel

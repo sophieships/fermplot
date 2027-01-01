@@ -16,7 +16,7 @@ from app.core.source_interpretation import SourceKind
 from app.core.strict_timestamp import TimestampParseError, parse_iso, place_timestamp
 from app.core.vi_cell_xr import ViCellXrReader
 from app.schemas.assay_reader_keys import AssayReaderName
-from app.services.assay_csv import header_has_assay_columns
+from app.services.assay_csv_header import header_has_assay_columns
 from app.services.csv_reader import CsvStructureError, normalize_headers
 
 

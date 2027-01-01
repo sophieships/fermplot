@@ -72,11 +72,13 @@ export function assaySeriesForSnapshot(
       exclude(result, 'identity_unresolved');
       continue;
     }
-    if (result.canonical_status === 'unconvertible') {
+    if (!result.display_only_reason && result.canonical_status === 'unconvertible') {
       exclude(result, 'unconvertible');
       continue;
     }
-    const value = result.canonical_value_numeric;
+    const value = result.display_only_reason
+      ? result.value_numeric
+      : result.canonical_value_numeric;
     if (value == null || !Number.isFinite(value)) {
       exclude(result, 'no_numeric_value');
       continue;
@@ -92,13 +94,15 @@ export function assaySeriesForSnapshot(
       exclude(result, 'no_sample_time');
       continue;
     }
-    const key = assayPlotKey(result.descriptor);
+    const key = assayPlotKey(result.descriptor) + (result.display_only_reason ?? '');
     const group = groups.get(key) ?? {
       key,
       descriptor: result.descriptor,
       descriptors: [],
       metricCode: result.metric_code,
-      metricName: metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol),
+      metricName:
+        metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol) +
+        (result.display_only_reason ? ' · As reported' : ''),
       unit: result.descriptor.unit_symbol,
       points: [],
     };

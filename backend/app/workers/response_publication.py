@@ -34,6 +34,7 @@ from app.models.domain import (
     Job,
     ResponseJob,
     Run,
+    RunQuantity,
     ScientificInputManifest,
     TargetType,
     experiment_editable,
@@ -43,6 +44,7 @@ from app.schemas.auth import Principal
 from app.schemas.prepared_study import FreshnessReason
 from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult, ValueChangeCause
+from app.services.analysis_conventions import current_analysis_convention
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.pilot_plan_selection import active_plan
@@ -74,7 +76,7 @@ _CHANGE_CAUSE: dict[FreshnessReason, ValueChangeCause] = {
 class ResponseRequest:
     """The immutable subject row of the claimed job, read once before the work."""
 
-    experiment_id: UUID
+    experiment_id: UUID | None
     run_id: UUID
     response_id: UUID
     spec_version_id: UUID
@@ -105,7 +107,7 @@ class ResponseGuard(ClaimGuard):
         )
         self.request = request
         self.job: Job | None = None
-        self.subject: ResponseJob | None = None
+        self.subject: ResponseJob | RunQuantity | None = None
         self.pointer: ExperimentResponseResult | None = None
         self.member = False
         self.experiment_status: str
@@ -119,32 +121,55 @@ class ResponseGuard(ClaimGuard):
         """
         self.check_active()
         request, workspace_id = self.request, self.claim.workspace_id
-        definition = db.execute(
-            select(ExperimentResponseDefinition)
-            .where(
-                ExperimentResponseDefinition.id == request.response_id,
-                ExperimentResponseDefinition.workspace_id == workspace_id,
-            )
-            .with_for_update(read=True)
-        ).scalar_one_or_none()
-        if definition is None or definition.retired_at is not None:
-            raise JobRefused(ResponseFailureCode.RESPONSE_RETIRED)
-        if latest_spec_version(db, request.response_id).id != request.spec_version_id:
-            raise JobRefused(ResponseFailureCode.SPEC_VERSION_STALE)
-        self.job = job_queue.publishable(db, self.claim)
-        self.subject = db.execute(
-            select(ResponseJob).where(ResponseJob.id == self.claim.job_id).with_for_update()
-        ).scalar_one()
-        self.pointer = db.execute(
-            select(ExperimentResponseResult)
-            .where(
-                ExperimentResponseResult.workspace_id == workspace_id,
-                ExperimentResponseResult.response_id == request.response_id,
-                ExperimentResponseResult.run_id == request.run_id,
-            )
-            .with_for_update()
-        ).scalar_one_or_none()
-        self.experiment_status, self.member = _response_run_state(db, self.subject)
+        if request.experiment_id is None:
+            self.job = job_queue.publishable(db, self.claim)
+            self.subject = db.scalars(
+                select(RunQuantity)
+                .where(
+                    RunQuantity.id == self.claim.job_id, RunQuantity.workspace_id == workspace_id
+                )
+                .with_for_update()
+            ).one()
+            if self.subject.closed_at is not None:
+                raise JobRefused(ResponseFailureCode.SPEC_VERSION_STALE)
+            run = db.get_one(Run, request.run_id)
+            if (
+                run.status == ARCHIVED_RUN_STATUS
+                or run.data_revision != self.subject.run_data_revision
+                or (
+                    self.subject.spec["schema_version"] == 2
+                    and current_analysis_convention(db).document_digest
+                    != self.job.payload["convention_digest"]
+                )
+            ):
+                raise JobRefused(ResponseFailureCode.DEPENDENCIES_CHANGED)
+        else:
+            definition = db.execute(
+                select(ExperimentResponseDefinition)
+                .where(
+                    ExperimentResponseDefinition.id == request.response_id,
+                    ExperimentResponseDefinition.workspace_id == workspace_id,
+                )
+                .with_for_update(read=True)
+            ).scalar_one_or_none()
+            if definition is None or definition.retired_at is not None:
+                raise JobRefused(ResponseFailureCode.RESPONSE_RETIRED)
+            if latest_spec_version(db, request.response_id).id != request.spec_version_id:
+                raise JobRefused(ResponseFailureCode.SPEC_VERSION_STALE)
+            self.job = job_queue.publishable(db, self.claim)
+            self.subject = db.execute(
+                select(ResponseJob).where(ResponseJob.id == self.claim.job_id).with_for_update()
+            ).scalar_one()
+            self.pointer = db.execute(
+                select(ExperimentResponseResult)
+                .where(
+                    ExperimentResponseResult.workspace_id == workspace_id,
+                    ExperimentResponseResult.response_id == request.response_id,
+                    ExperimentResponseResult.run_id == request.run_id,
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            self.experiment_status, self.member = _response_run_state(db, self.subject)
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != self.subject.plan_registration_id:
             raise JobRefused(ResponseFailureCode.PLAN_CHANGED)
@@ -323,7 +348,9 @@ def publish_job_outcome(
     job, subject = guard.job, guard.subject
     if job is None or subject is None:
         raise JobRefused(ResponseFailureCode.FENCE_MISSING)
-    advanced = _advance_pointer(db, guard, job, subject, published)
+    advanced = isinstance(subject, RunQuantity) or _advance_pointer(
+        db, guard, job, subject, published
+    )
     subject.analysis_run_id = published.execution_id
     subject.analysis_result_id = published.result_id
     db.flush()

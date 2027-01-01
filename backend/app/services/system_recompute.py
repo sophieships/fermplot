@@ -40,8 +40,7 @@ from app.services.balance.evaluator import BALANCE_METHODS
 from app.services.balance.retained import BALANCE_RESOLVER_VERSION, ResponsePlanAdmission
 from app.services.command_receipts import CommandOutcome, CommandRequest, run_system_command
 from app.services.command_transactions import execute_bounded_command
-from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
-from app.services.pilot_plan_selection import active_plan_registration, current_schema
+from app.services.pilot_plan_selection import active_plan_registration, current_plan, current_schema
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
@@ -113,10 +112,10 @@ def _plan_refusal(db: Session, plan: PilotCatalogueRegistration | None, epoch: i
     if not current_schema(plan.plan):
         return "pilot_plan_stale"
     try:
-        registered_plan(plan)
+        usable = current_plan(db, plan, epoch)
     except ValidationError:
         return "pilot_plan_invalid"
-    return "pilot_plan_stale" if changed_plan_rows(db, plan, epoch) is not None else None
+    return "pilot_plan_stale" if not usable.metrics else None
 
 
 def _system_refusal(db: Session) -> str | None:
@@ -165,7 +164,9 @@ def _stale_cells(
         .execution_options(yield_per=512)
     )
     admission = (
-        ResponsePlanAdmission(db, admitting_plan.plan) if admitting_plan is not None else None
+        ResponsePlanAdmission(db, admitting_plan, digests.epoch)
+        if admitting_plan is not None
+        else None
     )
     specs = {}
     for result, resolver, catalogue, approval, version, data_revision in rows:

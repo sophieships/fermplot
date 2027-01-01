@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { lazy, Suspense } from 'react';
 import { ExcelTimeNote } from '@/components/excel-time-note';
 import { IngestionStatus } from '@/components/ingestion-status';
 import { LoadError } from '@/components/load-error';
@@ -20,6 +21,10 @@ import { importText } from '@/lib/import-message';
 import { OPEN_JOB_STATUSES, pollingSuccessDelay } from '@/lib/ingestion-polling';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
+
+const SourceActions = lazy(async () => ({
+  default: (await import('@/components/source-actions')).SourceActions,
+}));
 
 export function IngestionDetailDialog({ jobId, onClose }: { jobId: string; onClose: () => void }) {
   const { scopeKey } = useCurrentUser();
@@ -66,6 +71,16 @@ export function IngestionDetailDialog({ jobId, onClose }: { jobId: string; onClo
               <p className="text-sm">{importText(job.error_code, job.safe_error_message)}</p>
             )}
             {job.status === 'completed' && <ExcelTimeNote rows={job.result?.excel_time_rows} />}
+            {job.filename && job.status === 'completed' && (
+              <Suspense fallback={<Skeleton className="h-8" />}>
+                <SourceActions
+                  id={job.data_source_id}
+                  runId={job.run_id}
+                  filename={job.filename}
+                  removed={job.removed}
+                />
+              </Suspense>
+            )}
             {job.run_id && (
               <Button asChild variant="outline" size="sm">
                 <Link to="/runs/$id" params={{ id: job.run_id }}>

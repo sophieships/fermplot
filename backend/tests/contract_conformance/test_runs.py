@@ -13,7 +13,6 @@ from app.models.domain import (
     IngestionJob,
     MeasurementChannel,
     Run,
-    RunTemplate,
     Species,
 )
 from app.services.superseded_snapshots import write_channel_snapshot_file
@@ -34,6 +33,7 @@ from tests.contract_conformance._run_calibrations_cases import (
     optical_density_metric,
     seed_calibration,
 )
+from tests.contract_conformance._runs_cases import missing_setup_target
 from tests.scientific_closure_fixtures import composition_gas
 
 pytestmark = pytest.mark.integration
@@ -46,6 +46,12 @@ REASON = {"change_reason": "correction"}
 EVENT_FILE = {"filename": "events.csv", "content": "VGltZSxFdmVudAowLFN0YXJ0Cg=="}
 BODIES = {
     "PUT /api/reference-sets/{set_id}": {"name": "Seed train", "run_ids": [str(uuid4())]},
+    "POST /api/runs/{run_id}/quantities": {"action": "recompute", "current_job_id": str(uuid4())},
+    "POST /api/runs/{run_id}/quantities/preview": {
+        "input": {"source_kind": "measurements", "metric_id": str(uuid4())},
+        "output": {"unit_id": str(uuid4())},
+        "calculation": {"method": "last:v1"},
+    },
     "POST /api/runs/{run_id}/event-import/preview": EVENT_FILE,
     "POST /api/runs/{run_id}/event-import": {
         **EVENT_FILE,
@@ -80,6 +86,7 @@ BODIES = {
 V2 = {"series_representation": "acquisition-v2"}
 QUERIES = {
     "DELETE /api/run-templates/{template_id}": {"digest": "0" * 64},
+    "GET /api/runs/{run_id}/quantities/readings": {"analysis_id": str(uuid4())},
     "GET /api/runs/{run_id}/data": V2,
     "DELETE /api/runs/{run_id}": {"change_reason": "cleanup"},
 }
@@ -279,25 +286,29 @@ def test_runs(
 
 
 def _names_missing_target(case, response, identifiers, acquisition_ids, study):
-    if case.operation.path == "/api/runs/compare/pca":
+    if case.operation.path in ("/api/runs/compare/pca", "/api/runs/compare/metrics"):
         return response.json() == {"detail": {"code": "comparison_runs_not_found"}} and any(
             key not in {str(run) for run in study.run_ids} for key in case.body["run_ids"]
         )
     query = case.query or {}
-    if response.json() == {"detail": {"code": "metric_not_found"}}:
-        return case.operation.path.endswith("/growth-suggestion") and "metric_id" in query
     if response.json() != {"detail": {"code": "not_found"}}:
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
-    if case.operation.path.startswith("/api/reference-sets") and case.method in {"POST", "PUT"}:
-        return any(key not in set(map(str, study.run_ids)) for key in case.body["run_ids"])
+    if case.operation.path.endswith("/quantities/readings"):
+        return "analysis_id" in query
+    runs = set(map(str, study.run_ids))
+    named_runs = ("/api/reference-sets", "/api/runs/export.xlsx")
+    if case.operation.path.startswith(named_runs) and case.method in {"POST", "PUT"}:
+        return not runs.issuperset(
+            case.body if isinstance(case.body, list) else case.body["run_ids"]
+        )
+    if case.operation.path.endswith("/seed-links"):
+        links = case.body.get("add") or [{}]
+        named = {link.get(key) for link in links for key in ("run_id", "source_run_id")} - {None}
+        return case.path_parameters["run_id"] not in named or not named <= runs
     if case.method == "POST" and case.operation.path in ("/api/runs", "/api/run-templates"):
-        source = case.body["source"]
-        model = Run if source["kind"] == "run" else RunTemplate
-        with Session(study.engine) as db:
-            row = db.get(model, source["id"])
-            return row is None or row.workspace_id != DEVELOPMENT_SANDBOX_ID
+        return missing_setup_target(case.body, study)
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]
@@ -369,6 +380,28 @@ def run_requests(series_study, authed_client, principal_factory):
     return client, headers, rows
 
 
+def test_compare_metric_list_matches_the_elapsed_plot(series_study, authed_client):
+    client = authed_client(series_study)
+    headers = authorized_headers(series_study.actor)
+    body = {"run_ids": list(map(str, series_study.run_ids))}
+    first = body["run_ids"][0]
+    created = client.post(
+        f"/api/runs/{first}/events",
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+        json={"event_type": "Inoculation", "event_ts_utc": "2026-01-01T04:00:00Z"},
+    )
+    assert created.status_code == 201, created.text
+    catalog = send(client, headers, "POST /api/runs/compare/metrics", body=body)
+    plotted = send(
+        client, headers, "POST /api/runs/compare", body={**body, **V2, "event_anchor_kind": None}
+    )
+    assert catalog.status_code == plotted.status_code == 200
+    assert catalog.json()["metrics"]
+    events = catalog.json()["events"][first]
+    assert any(event["event_kind"] == "inoculation" and event["event_ts_utc"] for event in events)
+    assert catalog.json() == {key: plotted.json()[key] for key in ("metrics", "events", "runs")}
+
+
 def test_seed_transfer_appears_in_workspace_links(series_study, authed_client):
     client = authed_client(series_study)
     headers = authorized_headers(series_study.actor)
@@ -426,11 +459,6 @@ REFUSALS = [
     ("GET /api/runs/{run_id}/data", {**V2, "quality": ""}, (422, "invalid_quality_filter")),
     ("GET /api/runs/{run_id}/data", {**V2, "metrics": ""}, (422, "invalid_metric_filter")),
     ("GET /api/runs/{run_id}/export", {"include": ""}, (422, "invalid_export_components")),
-    (
-        "GET /api/runs/{run_id}/growth-suggestion",
-        {"metric_id": str(uuid4())},
-        (404, "metric_not_found"),
-    ),
 ]
 
 

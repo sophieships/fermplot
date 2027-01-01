@@ -8,8 +8,6 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import response_preview as preview_endpoint
-from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import AssayResult, MeasurementType, ScientificManifestAcquisition
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import admit_preparation, finish_preparation
@@ -17,6 +15,7 @@ from tests.balance_response_fixtures import (
     _ASSAY,
     _author_version,
     _bounded_yield,
+    _formation_spec,
     _prepare_version,
     _prepared,
     _scale,
@@ -30,6 +29,7 @@ from tests.retained_balance_fixtures import (
     _replay,
     _retain_graph,
     _upload,
+    publish_convention,
 )
 from tests.retained_balance_fixtures import (
     lab as lab,
@@ -205,24 +205,6 @@ def test_typed_samples_at_one_time_each_contribute_a_withdrawal(lab):
 
 
 def test_prepare_and_preview_use_the_experiment_convention_pin(lab):
-    def publish_convention(version, threshold):
-        document = {
-            "schema_version": 1,
-            "confidence_level": 0.95,
-            "power": 0.80,
-            "repeat_relative_difference": threshold,
-        }
-        with Session(lab.fixture.engine) as db, db.begin():
-            db.add(
-                AnalysisConventionVersion(
-                    version=version,
-                    document=document,
-                    document_digest=canonical_digest(document, ARTIFACT_V1),
-                    reason="Review assay spread",
-                    actor_name="Reviewer",
-                )
-            )
-
     _upload(
         lab,
         "repeats.csv",
@@ -230,12 +212,12 @@ def test_prepare_and_preview_use_the_experiment_convention_pin(lab):
     )
     plan = _activate(lab)
     spec = _yield_spec(lab)
-    publish_convention(3, 0.5)
+    publish_convention(lab, 3, 0.5)
     assert _preview(lab, spec)["consumed_concentration"]["repeat_disagreements"] == []
     plan_url = f"/api/experiments/{lab.experiment}/analysis-plan"
     assert lab.client.get(plan_url).json()["current"] is None
     version = _prepared(lab, spec, plan).context.spec_version_id
-    publish_convention(4, 0.10)
+    publish_convention(lab, 4, 0.10)
     prepared = _prepare_version(lab, version, plan)
     assert prepared.context.convention_version == 3
     assert prepared.context.convention.repeat_relative_difference == 0.5
@@ -373,12 +355,44 @@ def test_balance_preview_refuses_busy_storage_and_changed_catalogue_states(lab, 
 
     metric_id, _ = lab.metrics["glucose"]
     with Session(lab.fixture.engine) as db, db.begin():
-        db.get_one(MeasurementType, metric_id).description = "Revised approved metric"
+        db.get_one(MeasurementType, metric_id).basis = "Revised approved metric"
 
     response = _post_preview(lab, _yield_spec(lab))
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == {
         "code": "pilot_plan_stale",
+        "metric_code": "glucose",
         "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
     }
     assert response.headers["Cache-Control"] == "private, no-store"
+
+
+@pytest.mark.reference
+def test_right_limited_initial_substrate_cannot_shorten_yield(lab):
+    _upload(
+        lab,
+        "sugars.csv",
+        _ASSAY
+        + "A,0,glucose,>10,g/L,HPLC,I1\nB,5,glucose,6,g/L,HPLC,I1\nC,10,glucose,2,g/L,HPLC,I1\n"
+        "A,0,lactate_conc,1,g/L,HPLC,I1\nB,5,lactate_conc,2,g/L,HPLC,I1\nC,10,lactate_conc,4,g/L,HPLC,I1\n",
+    )
+    _probe(lab, readings="0,2\n5,2\n10,2\n")
+    _activate(lab)
+    response = _post_preview(lab, _yield_spec(lab))
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert (result["value"], result["reason"], result["role"], result["time_hours"]) == (
+        None,
+        "result_censored",
+        "consumed_concentration",
+        0,
+    )
+
+
+def test_opening_volume_gap_before_the_selected_window_withholds_formation(lab):
+    _probe(lab, readings="0,2\n2,2\n,2\n4,2\n10,2\n20,2\n48,2\n")
+    spec = _formation_spec(lab)
+    spec["selection"] = {"window": {"kind": "interval", "start_hours": 10, "end_hours": 48}}
+    _activate(lab)
+    inputs = _preview(lab, spec)
+    assert inputs["run.volume"]["resolver_exclusions"]["import_gap"] == 6

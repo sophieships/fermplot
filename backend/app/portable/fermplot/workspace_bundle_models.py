@@ -87,6 +87,17 @@ ASSAYS_HEADER_V4 = (
     "kind_origin",
 )
 ASSAYS_HEADER = (*ASSAYS_HEADER_V4, "value_json")
+ENDPOINTS_HEADER = (
+    "sample_code",
+    "name",
+    "value",
+    "unit",
+    "quality",
+    "data_source_id",
+    "row_number",
+    "field",
+    "ineligibility_reason",
+)
 EVENTS_HEADER = (
     "id",
     "event_type",
@@ -118,6 +129,7 @@ CSV_MEMBER_HEADERS: dict[str, tuple[str, ...]] = {
     "timeseries.csv": TIMESERIES_HEADER,
     "samples.csv": SAMPLES_HEADER,
     "assays.csv": ASSAYS_HEADER,
+    "endpoints.csv": ENDPOINTS_HEADER,
     "events.csv": EVENTS_HEADER,
     "phases.csv": PHASES_HEADER,
 }
@@ -345,6 +357,7 @@ class RunDeclarationsRecord(_StrictModel):
     operation_mode_origin: dict[str, Any] | None = None
     ph_calibration_buffers: list[str] | None = None
     do_calibration: dict[str, Any] | None = None
+    scale_window: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     calibrations: list[dict[str, Any]] = Field(default_factory=list)
     gas_source: dict[str, Any] | None = None
     opening_amounts: list[dict[str, Any]] = Field(default_factory=list)

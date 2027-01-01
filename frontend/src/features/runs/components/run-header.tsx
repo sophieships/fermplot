@@ -16,6 +16,7 @@ import { RunStatus } from '@/lib/run-status';
 import { DAYS_FROM_HOURS, formatDuration } from '@/lib/run-utils';
 import { cn } from '@/lib/utils';
 import { RunSetupButton } from './run-setup-button';
+import { VesselSheetsButton } from './vessel-sheets-button';
 
 interface RunHeaderProps {
   run: RunDetail;
@@ -121,6 +122,7 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
           </Button>
           <RunSetupButton runId={run.id} />
           {run.status !== RunStatus.ARCHIVED && <ReferenceRuns runs={[run]} />}
+          <VesselSheetsButton ids={[run.id]} />
           <DownloadExcel selection={[run.id]} />
           <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
           <RunActionsMenu run={run} onArchived={onArchived} workspaceRole={workspaceRole} />

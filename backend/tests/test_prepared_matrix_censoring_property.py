@@ -21,6 +21,7 @@ from hypothesis import strategies as st
 
 from app.schemas.prepared_study import PreparedCell, PreparedEvidence
 from app.schemas.retained_inputs import (
+    CalculationEvidence,
     RetainedAccounting,
     RetainedScalarResult,
     ScalarCensoringBounds,
@@ -114,3 +115,18 @@ def test_an_extremum_is_flagged_censored_exactly_when_a_filling_changes_it(
     assert current_censoring(_cell(method, observed, left, right)) == _could_change(
         method, observed, left, right
     )
+
+
+def test_a_historical_final_value_cannot_prove_it_checked_a_later_limit():
+    cell = _cell("max:v1", [7.4], [0.05], [])
+    assert cell.scalar is not None
+    old = cell.scalar.model_copy(update={"method": "last:v1", "evaluator_version": 6})
+    assert current_censoring(cell.model_copy(update={"scalar": old}))
+
+
+def test_calculated_extremum_does_not_compare_an_input_limit_to_the_output():
+    cell = _cell("max:v1", [4.0], [3.0], [])
+    assert isinstance(cell.scalar, RetainedScalarResult)
+    calculation = CalculationEvidence(formula="Peak / substrate", left=[], right=[], omitted=0)
+    scalar = cell.scalar.model_copy(update={"calculated": calculation})
+    assert current_censoring(cell.model_copy(update={"scalar": scalar}))

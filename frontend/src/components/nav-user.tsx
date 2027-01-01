@@ -1,7 +1,6 @@
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,6 +33,7 @@ import { sessionAuthEnabled } from '@/lib/api/auth-session';
 import { oidcMode } from '@/lib/auth-mode';
 import { devPersonas } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function initials(displayName: string): string {
@@ -47,7 +47,7 @@ function initials(displayName: string): string {
 }
 
 export function NavUser(): React.ReactElement {
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const [linking, setLinking] = useState(false);
   const {
     activeDevPersona,
@@ -248,10 +248,12 @@ export function NavUser(): React.ReactElement {
                 <DropdownMenuRadioGroup
                   value={principal.active_workspace?.id ?? ''}
                   onValueChange={(workspaceId) => {
-                    void selectWorkspace(workspaceId).catch((error) => {
-                      logError(error);
-                      toast.error('Could not switch workspace. Try again.');
-                    });
+                    void selectWorkspace(workspaceId)
+                      .then(() => setOpenMobile(false))
+                      .catch((error) => {
+                        logError(error);
+                        toast.error('Could not switch workspace. Try again.');
+                      });
                   }}
                 >
                   {principal.workspaces.map((workspace) => (

@@ -7,23 +7,12 @@ import {
   panelTableFeatures,
 } from '@/components/charts/panel-table-sheet';
 import type { MetricPanelSpec } from '@/features/runs/components/metric-panel-grid';
-import type { Censoring } from '@/lib/api/endpoints/samples';
 import { formatAssayValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { observationOriginLabel } from '@/lib/series-identity';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import type { Quality } from '@/lib/validation/common.schema';
-import type { ObservationOrigin } from '@/lib/validation/series.schema';
-
-interface MetricTableRow {
-  observationOrigin: ObservationOrigin;
-  hours: number;
-  value: number | null;
-  quality?: Quality;
-  censoring?: Censoring;
-  reported?: { value: number; unit: string | null };
-}
+import { type MetricTableRow, tableRows } from '../lib/reading-selection';
 
 const helper = createColumnHelper<typeof panelTableFeatures, MetricTableRow>();
 
@@ -33,28 +22,9 @@ interface MetricTableSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
-  if (panel.points.length > 0) {
-    return panel.points.map(([hours, value], index) => ({
-      observationOrigin: panel.observationOrigins[index],
-      hours,
-      value,
-      quality: panel.qualities[index],
-    }));
-  }
-  return panel.assayPoints.map((point, index) => ({
-    observationOrigin: panel.observationOrigins[index],
-    hours: point.hours,
-    value: point.value,
-    quality: point.quality,
-    censoring: point.censoring,
-    reported: point.reported,
-  }));
-}
-
 export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricTableSheetProps) {
   const rows = useMemo(() => (panel ? tableRows(panel).slice(0, MAX_TABLE_ROWS) : []), [panel]);
-  const total = panel ? tableRows(panel).length : 0;
+  const total = panel ? panel.points.length || panel.assayPoints.length : 0;
   const unit = formatUnitSymbol(panel?.unit ?? null);
   const showQuality = rows.some((row) => row.quality !== undefined);
   const showReported = rows.some(

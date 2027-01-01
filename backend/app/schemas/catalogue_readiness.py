@@ -89,6 +89,11 @@ class PilotMetricApproval(ResponseModel):
     rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
     repeat_limit: FiniteNumber | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
 
+    def admits_source(self, unit_id: UUID | None) -> bool:
+        if unit_id is None:
+            return self.absent_unit == "adopt_canonical"
+        return unit_id in self.source_unit_ids
+
     @model_validator(mode="after")
     def consistent_sources(self) -> Self:
         """Require unique sources and conversion checks that name an approved source."""

@@ -85,6 +85,14 @@ def refuse_active_generation(
     exclude_job_id: UUID | None = None,
 ) -> None:
     """Refuse queueing on a source that already has a pending or running generation."""
+    if (
+        db.query(DataSource.removed_at)
+        .filter(DataSource.id == data_source_id)
+        .with_for_update(read=True)
+        .scalar()
+        is not None
+    ):
+        raise workspace_not_found()
     active_job = active_ingestion_job(db, data_source_id, exclude_job_id=exclude_job_id)
     if active_job is not None:
         raise already_active(data_source_id, active_job)

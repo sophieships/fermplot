@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, DataSource, Run, UploadedFile
@@ -155,7 +155,39 @@ def delegated_allowed_run_ids(actor: Principal) -> frozenset[UUID] | None:
     return None
 
 
-def curation_action_in_scope(
+def live_curation_actions(
+    db: Session,
+    run: Run,
+    actions: Iterable[CurationAction],
+    allowed_run_ids: frozenset[UUID] | None,
+) -> Iterator[CurationAction]:
+    """Keep authorized actions while at least one of their source targets is live."""
+    removed = {
+        str(key)
+        for key in db.scalars(
+            select(DataSource.id).where(
+                DataSource.run_id == run.id, DataSource.removed_at.is_not(None)
+            )
+        )
+    }
+    for action in actions:
+        if not _curation_action_in_scope(action, allowed_run_ids):
+            continue
+        targets = action.target_identity
+        if isinstance(targets, dict):
+            targets = [targets]
+        if (
+            removed
+            and bool(targets)
+            and all(
+                str(item.get("primary", item).get("data_source_id")) in removed for item in targets
+            )
+        ):
+            continue
+        yield action
+
+
+def _curation_action_in_scope(
     action: CurationAction,
     allowed_run_ids: frozenset[UUID] | None,
 ) -> bool:
@@ -203,7 +235,7 @@ def _data_source_uploads(
         (source, upload)
         for source, upload in db.query(DataSource, UploadedFile)
         .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id)
-        .filter(DataSource.run_id == run.id)
+        .filter(DataSource.removed_at.is_(None), DataSource.run_id == run.id)
         .order_by(DataSource.created_at, DataSource.id)
     ]
 
