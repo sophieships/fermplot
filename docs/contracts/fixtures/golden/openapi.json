@@ -16592,6 +16592,68 @@
         "title": "EmptyParameters",
         "type": "object"
       },
+      "EndpointReading": {
+        "description": "A numeric cell attached to a sample without a reported collection time.",
+        "properties": {
+          "data_source_id": {
+            "format": "uuid",
+            "title": "Data Source Id",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quality": {
+            "enum": [
+              "good",
+              "suspect",
+              "bad"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "row_number": {
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "sample_code": {
+            "title": "Sample Code",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sample_code",
+          "data_source_id",
+          "row_number",
+          "field",
+          "name",
+          "value",
+          "unit",
+          "quality"
+        ],
+        "title": "EndpointReading",
+        "type": "object"
+      },
       "EntryRoleOption": {
         "additionalProperties": false,
         "description": "An input and its metric kind within an element closure's species entry.",
@@ -42810,6 +42872,18 @@
             },
             "title": "Eligibility Exclusions",
             "type": "array"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/EndpointReading"
+            },
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "endpoints_truncated": {
+            "default": false,
+            "title": "Endpoints Truncated",
+            "type": "boolean"
           },
           "events": {
             "items": {

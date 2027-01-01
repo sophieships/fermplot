@@ -9,6 +9,14 @@ version, unit binding, review or evidence until reprocessing assigns the metric.
 Only the run plot and export include those channels. A saved layout decision is
 scoped to the source workspace and the parser, header, column and units.
 
+## Untimed sample readings
+
+Untimed sample or well readings stay on the sample import association with their
+original source rows, labels and units. This scopes replacement to a single source
+generation. Another file that dates the same physical sample cannot turn the untimed
+values into timed results. The run snapshot bounds the table like other companions
+and the export streams all readings.
+
 ## Coverage and calculation gaps
 
 A reviewed layout keeps each usable reading on its own clock. When a cell cannot be

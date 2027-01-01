@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import islice
 from typing import NamedTuple, TypedDict, cast
 from uuid import UUID
 
@@ -25,7 +26,7 @@ from app.models.domain import (
 )
 from app.models.run_events import event_order
 from app.schemas.runs import KindedRunEventSummary, ProcessPhaseRead, RunEventSummary
-from app.schemas.samples import CanonicalStatus, SampleRead
+from app.schemas.samples import CanonicalStatus, EndpointReading, SampleRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.assay_reads import (
     assay_projection,
@@ -33,6 +34,7 @@ from app.services.assay_reads import (
     canonical_status,
     sample_read,
 )
+from app.services.endpoint_readings import readings
 from app.services.run_frame_hours import sample_run_hours
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import (
@@ -58,6 +60,8 @@ class AssaySelection(NamedTuple):
 
 class _RunCompanions(TypedDict):
     samples: list[SampleRead]
+    endpoints: list[EndpointReading]
+    endpoints_truncated: bool
     assay_projection_count: int
     assay_eligibility_exclusions: list[dict[str, object]]
     assay_quality_exclusions: list[dict[str, object]]
@@ -439,6 +443,7 @@ def read_run_companions(
     A censored result is counted under ``result_censored`` and returned only on
     ``assay_censored_results``, apart from the eligible ``assay_results``.
     """
+    endpoints = list(islice(readings(db, run_id), COMPANION_ROW_LIMIT + 1))
     samples = db.query(Sample).filter(Sample.run_id == run_id)
     assays, projection, reason = assay_selection(
         db, [run_id], metric_codes=metric_codes, start_hours=start_hours, end_hours=end_hours
@@ -514,6 +519,8 @@ def read_run_companions(
         dict(row._mapping, unit=units.get(row.unit_id)) for row in eligibility_groups
     ]
     companions: _RunCompanions = {
+        "endpoints": endpoints[:COMPANION_ROW_LIMIT],
+        "endpoints_truncated": len(endpoints) > COMPANION_ROW_LIMIT,
         "samples": [
             sample_read(row) for row in samples.order_by(Sample.id).limit(COMPANION_ROW_LIMIT).all()
         ],

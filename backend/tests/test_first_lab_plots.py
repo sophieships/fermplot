@@ -7,12 +7,14 @@ import json
 import zipfile
 
 import pytest
+from openpyxl import load_workbook
 from sqlalchemy import delete
 
 from app.db.database import SessionLocal
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType
+from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import create_run, ingest, ingest_session
 from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
@@ -244,3 +246,74 @@ def test_unrecognised_reading_survives_ingestion(requires_postgres, monkeypatch,
     (reading,) = _data(client, {"Authorization": auth}, run)["reported_variables"]
     assert reading["variable_display_name"] == "fluorimeter 2 (RFU)"
     assert reading["unit"] == "RFU" and reading["values"] == [47]
+    workbook = client.post("/api/runs/export.xlsx", json=[run], headers={"Authorization": auth})
+    assert workbook.status_code == 200, workbook.text
+    book = load_workbook(io.BytesIO(workbook.content))
+    row = list(book["Online tidy"].values)[1]
+    assert (row[1], row[2], row[6], row[9]) == (
+        "fluorimeter 2 (RFU)",
+        "RFU",
+        47,
+        "mapping_unconfirmed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (
+            "well,OD,Reader 2 (RFU)\nA1,0.1,47\nB1,0.2,62\n",
+            [
+                ("A1", "OD", 0.1, None),
+                ("A1", "Reader 2", 47, "RFU"),
+                ("B1", "OD", 0.2, None),
+                ("B1", "Reader 2", 62, "RFU"),
+            ],
+        ),
+        ("sample_code,analyte,value,unit\nS-1,glucose,4.2,g/L\n", [("S-1", "glucose", 4.2, "g/L")]),
+    ],
+)
+def test_endpoint_values_stay_on_the_source_sample(
+    requires_postgres, monkeypatch, tmp_path, client, content, expected
+):
+    from tests.unit_resolution_support import reprocess_ingestion
+
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    auth = ingest_session()
+    headers = {"Authorization": auth}
+    run = create_run("Endpoint samples")
+    job = ingest(client, auth, "plate.csv", content, run, file_kind="assay")
+    assert job["status"] == "completed", job
+
+    def check():
+        data = _data(client, headers, run)
+        assert data["unified_time"] == data["variables"] == data["assay_results"] == []
+        assert data["origin_ts_utc"] is None
+        assert all(s["sample_time_hours"] is s["sample_ts_utc"] is None for s in data["samples"])
+        assert [
+            (r["sample_code"], r["name"], r["value"], r["unit"]) for r in data["endpoints"]
+        ] == expected
+
+    check()
+    reprocess_ingestion(client, auth, job["data_source_id"])
+    check()
+    archive = client.get(f"/api/runs/{run}/export?include=assays", headers=headers)
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+        endpoints = bundle.read("endpoints.csv")
+        rows = list(csv.DictReader(io.StringIO(endpoints.decode())))
+    assert [row["sample_code"] for row in rows] == [entry[0] for entry in expected]
+    assert all(row["ineligibility_reason"] == "sample_time_missing" for row in rows)
+    workspace = client.get("/api/workspace-export", headers=headers)
+    assert workspace.status_code == 200, workspace.text
+    path = tmp_path / "workspace.zip"
+    path.write_bytes(workspace.content)
+    report = verify_workspace_bundle(path)
+    assert report.ok, report.errors
+    with zipfile.ZipFile(path) as bundle:
+        assert bundle.read(f"runs/{run}/endpoints.csv") == endpoints
+    workbook = client.post("/api/runs/export.xlsx", json=[run], headers=headers)
+    assert workbook.status_code == 200, workbook.text
+    book = load_workbook(io.BytesIO(workbook.content))
+    cells = list(book["Offline tidy"].values)[1:]
+    assert sorted((row[8], row[1], row[6], row[2]) for row in cells) == sorted(expected)
+    assert all(row[4] is row[11] is None and row[9] == "sample_time_missing" for row in cells)

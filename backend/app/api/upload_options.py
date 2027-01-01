@@ -50,7 +50,7 @@ from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import SourcePreviewJob
 from app.schemas.auth import Principal
 from app.schemas.source_files import SourceFilePreview, SpecifiedSchemaUpload
-from app.services.assay_csv import TIME_COLUMNS, header_has_assay_columns
+from app.services.assay_csv_header import TIME_COLUMNS, header_has_assay_columns
 from app.services.channel_rules import revision_rules
 from app.services.source_preview_jobs import preview_request, verified_result
 from app.services.source_profile_tables import revision_layout
