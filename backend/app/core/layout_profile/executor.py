@@ -343,6 +343,8 @@ class _Execution:
             self.omissions.invalid_values += 1
             value = None
         elif isinstance(cell, str) and is_missing(cell, self.missing):
+            if text.strip().casefold() in self.missing:
+                self._exclude(index, position, text, "declared missing code", name, time_text)
             value = None
         else:
             try:
