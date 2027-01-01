@@ -175,10 +175,12 @@ function RunsViewContent() {
       if (exported.length !== matched) {
         throw new Error(`the server returned ${exported.length} of ${matched} matching runs`);
       }
-      const [seedTrain, { exportRuns }] = await Promise.all([
+      const [seedTrain, { exportRuns }, { exportMetricColumns }] = await Promise.all([
         runsAPI.seedTrain(),
         import('@/lib/run-export'),
+        import('./lib/export-metric-columns'),
       ]);
+      const metrics = await exportMetricColumns(exported, metricColumns, controller.signal);
       const applied = listQuery(discoveryParams);
       delete applied.limit;
       delete applied.offset;
@@ -186,6 +188,7 @@ function RunsViewContent() {
       await exportRuns(exported, {
         format,
         seedTrain,
+        metrics,
         filters: selectionCount ? 'Selected runs' : JSON.stringify(applied),
       });
     } catch (err) {
@@ -506,7 +509,8 @@ function RunsViewContent() {
             compareLimit={MAX_COMPARISON_RUNS}
             docked={dockedBar}
             onClearSelection={clearSelection}
-            onExport={() => void handleExport('csv')}
+            onExport={(format) => void handleExport(format)}
+            exporting={exporting}
             onCompare={handleCompare}
             onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
           />

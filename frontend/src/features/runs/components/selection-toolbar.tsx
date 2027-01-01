@@ -1,5 +1,5 @@
 import * as ToolbarPrimitive from '@radix-ui/react-toolbar';
-import { IconArchive, IconArrowsLeftRight, IconDownload } from '@tabler/icons-react';
+import { IconArchive, IconArrowsLeftRight } from '@tabler/icons-react';
 import { DownloadExcel } from '@/components/download-excel';
 import { buttonVariants } from '@/components/ui/button';
 import { countLabel, pluralize } from '@/lib/count-label';
@@ -7,15 +7,15 @@ import { cn } from '@/lib/utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { MAX_RUNS } from '../lib/setup-rows';
 import { RunSetupButton } from './run-setup-button';
+import { RunsExportButtons, type RunsExportProps } from './runs-toolbar';
 import { VesselSheetsButton } from './vessel-sheets-button';
 
-interface SelectionToolbarProps {
+interface SelectionToolbarProps extends RunsExportProps {
   selectedCount: number;
   reload?: () => void;
   runIds?: readonly string[];
   compareLimit?: number;
   onClearSelection: () => void;
-  onExport: () => void;
   onCompare: () => void;
   onArchive?: () => void;
   docked?: boolean;
@@ -34,6 +34,7 @@ export function SelectionToolbar({
   compareLimit = MAX_COMPARISON_RUNS,
   onClearSelection,
   onExport,
+  exporting,
   onCompare,
   onArchive,
   docked = false,
@@ -80,14 +81,7 @@ export function SelectionToolbar({
         <span className="hidden sm:inline">{` ${selectedCount} ${runsWord}`}</span>
       </ToolbarPrimitive.Button>
 
-      <ToolbarPrimitive.Button
-        onClick={onExport}
-        aria-label="Export CSV"
-        className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'shrink-0')}
-      >
-        <IconDownload aria-hidden="true" className="size-4" />
-        <span className="hidden sm:inline">{'Export '}</span>CSV
-      </ToolbarPrimitive.Button>
+      <RunsExportButtons selected onExport={onExport} exporting={exporting} />
 
       {runIds && runIds.length <= MAX_RUNS && <RunSetupButton runIds={runIds} reload={reload} />}
       {runIds && <VesselSheetsButton ids={runIds} />}

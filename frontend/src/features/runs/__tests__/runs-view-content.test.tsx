@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferredReply, inTurn, type RecordedRequest, refusal } from '@/__tests__/fetch-stub';
 import { toast } from '@/__tests__/toast-mock';
@@ -18,6 +19,7 @@ import {
   serveRuns,
   stubStorage,
 } from './runs-view-fixtures';
+import { entry, summaryMetric } from './summary-fixtures';
 
 vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }));
 
@@ -198,7 +200,7 @@ describe('empty workspace', () => {
   });
 });
 
-describe('CSV export', () => {
+describe('run list export', () => {
   const FILTER = 'status=completed&strain=MG1655&medium=Demo-Y&strain_medium_match=or';
   const EXPORT_LIMIT = 200;
   // The screen gets three rows of the matching total, so a case pays for the export walk
@@ -253,13 +255,114 @@ describe('CSV export', () => {
         .requestsTo('get', RUNS)
         .map(({ query }) => Object.fromEntries(query))
         .filter(({ limit }) => limit === String(EXPORT_LIMIT));
-    return { pageAt, exportQueries };
+    return { api, pageAt, exportQueries };
   }
 
   async function savedLines() {
     await waitFor(() => expect(saved).toHaveLength(1));
     return (await saved[0].text()).split('\n');
   }
+
+  async function savedSheet() {
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const files = unzipSync(new Uint8Array(await saved[0].arrayBuffer()));
+    return new DOMParser().parseFromString(
+      strFromU8(files['xl/worksheets/sheet1.xml']),
+      'text/xml'
+    );
+  }
+
+  const titer = { code: 'titer', name: 'Titer', aggregation: 'last', unit: null } as const;
+
+  it('matches values and units by run across summary pages and explains unavailable results', async () => {
+    const { api } = serveMatching(51);
+    api.on('get', SUMMARY, ({ query }) => ({
+      ...emptySummary,
+      columns: [titer],
+      runs: query
+        .getAll('ids')
+        .reverse()
+        .map((id) => {
+          const index = Number(id.split('-').at(-1));
+          const metric =
+            [
+              summaryMetric({ value: 0, unit: 'g/L' }),
+              summaryMetric({ tie_count: 2, unit: 'g/L' }),
+              summaryMetric({ unavailable_reason: 'import_gap', excluded_observation_count: 3 }),
+              summaryMetric({ skipped_readings: 1, unit: 'g/L' }),
+            ][index] ??
+            summaryMetric({ value: index + 0.01234, unit: 'mg/L', skipped_readings: 2 });
+          return entry(index, { run_id: id, metrics: [metric] });
+        }),
+    }));
+    await renderRuns('column=titer:last');
+    await userEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+
+    const lines = await savedLines();
+    expect(lines[0]).toContain('Seed links,Titer · last,Titer · last · unit,Titer · last · notes');
+    expect(lines[1]).toMatch(/,0,g\/L,$/);
+    expect(lines[2]).toContain(',,g/L,2 readings share the final time.');
+    expect(lines[3]).toContain(
+      ',,,Some readings were left out. Check the run’s data sources. 3 observations withheld by eligibility.'
+    );
+    expect(lines[4]).toContain(',,g/L,Last reading missing. 1 skipped.');
+    expect(lines[51]).toContain(',50.01234,mg/L,2 skipped.');
+    expect(api.lastRequest('get', SUMMARY).query.getAll('ids')).toEqual(['filtered-run-50']);
+  });
+
+  it('keeps Excel results numeric and distinguishes two aggregations of one metric', async () => {
+    const { api } = serveMatching(1);
+    api.on('get', SUMMARY, {
+      ...emptySummary,
+      columns: [titer, { ...titer, aggregation: 'max' }],
+      runs: [
+        entry(0, {
+          run_id: 'filtered-run-0',
+          metrics: [
+            summaryMetric({ aggregation: 'max', value: 3.5, unit: 'g/L' }),
+            summaryMetric({ value: 2.125, unit: 'g/L' }),
+          ],
+        }),
+      ],
+    });
+    await renderRuns('column=titer:last&column=titer:max');
+    await userEvent.click(await screen.findByRole('button', { name: 'Export Excel' }));
+    const sheet = await savedSheet();
+    expect(sheet.querySelector('c[r="L2"] v')?.textContent).toBe('2.125');
+    expect(sheet.querySelector('c[r="O2"] v')?.textContent).toBe('3.5');
+  });
+
+  it('exports an Excel summary with the chosen metric for only the selected run', async () => {
+    const { api } = serveMatching(3);
+    api.on('get', SUMMARY, {
+      ...emptySummary,
+      columns: [titer],
+      runs: [entry(2, { run_id: 'filtered-run-2' })],
+    });
+    await renderRuns('column=titer:last');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 2' }));
+    expect(screen.getByRole('button', { name: 'Download Excel' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Export Excel summary' }));
+
+    const sheet = await savedSheet();
+    expect(api.lastRequest('get', SUMMARY).query.getAll('ids')).toEqual(['filtered-run-2']);
+    expect(sheet.querySelectorAll('row')).toHaveLength(2);
+    expect(sheet.querySelector('c[r="L2"] v')?.textContent).toBe('14.82');
+  });
+
+  it('stops a download when a selected run disappears from the summaries', async () => {
+    const { api } = serveMatching(3);
+    api.on('get', SUMMARY, { ...emptySummary, columns: [titer] });
+    await renderRuns('column=titer:last');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('A run is no longer available')
+      )
+    );
+    expect(saved).toHaveLength(0);
+  });
 
   it('writes every row of a three-page filter to one CSV', async () => {
     const lastPage = deferredReply<RunListResponse>();

@@ -224,6 +224,7 @@ describe('Selection Functionality', () => {
           compareLimit={12}
           onClearSelection={vi.fn()}
           onExport={vi.fn()}
+          exporting={null}
           onCompare={vi.fn()}
           {...props}
         />

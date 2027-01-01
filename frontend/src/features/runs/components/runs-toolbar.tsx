@@ -1,3 +1,4 @@
+import * as ToolbarPrimitive from '@radix-ui/react-toolbar';
 import {
   IconBaselineDensityMedium,
   IconBaselineDensitySmall,
@@ -25,15 +26,56 @@ const GROUPINGS: readonly { id: GroupingOption; label: string }[] = [
   { id: 'none', label: 'No grouping' },
 ];
 
-interface RunsToolbarProps {
+export interface RunsExportProps {
+  onExport: (format: 'csv' | 'xlsx') => void;
+  exporting: 'csv' | 'xlsx' | null;
+}
+
+export function RunsExportButtons({
+  onExport,
+  exporting,
+  selected,
+}: RunsExportProps & { selected?: boolean }) {
+  const Control = selected ? ToolbarPrimitive.Button : 'button';
+  return (['csv', 'xlsx'] as const).map((format) => {
+    const label = format === 'csv' ? 'CSV' : selected ? 'Excel summary' : 'Excel';
+    const busy = exporting === format;
+    const action = busy ? 'Exporting' : 'Export';
+    const output = busy ? `${label}…` : label;
+    return (
+      <Button key={format} variant="secondary" size="sm" asChild>
+        <Control
+          onClick={() => onExport(format)}
+          disabled={Boolean(exporting)}
+          aria-label={`${action} ${output}`}
+          title={
+            selected
+              ? undefined
+              : `Exports every run matching the current filters to one ${label} file.`
+          }
+        >
+          {busy ? (
+            <IconLoader2 aria-hidden="true" className="size-4 animate-spin" />
+          ) : (
+            <IconDownload aria-hidden="true" className="size-4" />
+          )}
+          <span>
+            <span className={selected ? 'hidden sm:inline' : undefined}>{action} </span>
+            {output}
+          </span>
+        </Control>
+      </Button>
+    );
+  });
+}
+
+interface RunsToolbarProps extends RunsExportProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   groupBy: GroupingOption;
   onGroupByChange: (groupBy: GroupingOption) => void;
   density: RunsDensity;
   onDensityChange: (density: RunsDensity) => void;
-  onExport: (format: 'csv' | 'xlsx') => void;
-  exporting: 'csv' | 'xlsx' | null;
   showExport: boolean;
   addColumn?: React.ReactNode;
 }
@@ -112,27 +154,7 @@ export function RunsToolbar({
 
       {addColumn}
 
-      {showExport &&
-        (['csv', 'xlsx'] as const).map((format) => {
-          const label = format === 'csv' ? 'CSV' : 'Excel';
-          return (
-            <Button
-              key={format}
-              variant="secondary"
-              size="sm"
-              onClick={() => onExport(format)}
-              disabled={Boolean(exporting)}
-              title={`Exports every run matching the current filters to one ${label} file.`}
-            >
-              {exporting === format ? (
-                <IconLoader2 aria-hidden="true" className="size-4 animate-spin" />
-              ) : (
-                <IconDownload aria-hidden="true" className="size-4" />
-              )}
-              {exporting === format ? `Exporting ${label}…` : `Export ${label}`}
-            </Button>
-          );
-        })}
+      {showExport && <RunsExportButtons onExport={onExport} exporting={exporting} />}
     </div>
   );
 }

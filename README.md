@@ -88,7 +88,11 @@ without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upl
   fit guarded Effects models that return named refusals when a design lacks support
   ([`docs/statistical-methods.md`](docs/statistical-methods.md)), snapshot saved results,
   arrange boards with version-pinned notes, and publish immutable human-authored reports.
-- **Data export:** Your data is never locked into fermPlot. Export individual runs as
+- **Data export:** On **Runs**, choose **Add column** and a metric and aggregation.
+  **Export CSV** and **Export Excel** read the current summaries for all matching runs.
+  With rows selected, use **Export CSV** or **Export Excel summary** for just those runs.
+  Each metric has a value, a unit and notes for withheld or skipped readings.
+  Export individual runs as
   self-describing ZIP bundles (plain CSV, JSON, JSON Lines, retained source files, and
   SHA-256 manifests), export a workspace in one click within synchronous size and time
   limits (with embedded JSON Schemas and an offline `fp verify-bundle` verifier), or take
