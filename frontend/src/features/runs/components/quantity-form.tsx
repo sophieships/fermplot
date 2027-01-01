@@ -87,9 +87,11 @@ function GrowthSuggestion({ item }: { item: QuantitySeries }) {
         </>
       ) : (
         <>
-          {item.budget_exceeded
-            ? 'Series too long and noisy to search for a window.'
-            : 'No exponential window found.'}{' '}
+          {item.clock_gap
+            ? 'An unreadable time falls in the growth window.'
+            : item.budget_exceeded
+              ? 'Series too long and noisy to search for a window.'
+              : 'No exponential window found.'}{' '}
           Enter a window or drag across the plot.
         </>
       )}

@@ -34,6 +34,7 @@ from app.models.domain import (
     SampleImport,
     UploadedFile,
 )
+from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation.points import read_points
@@ -112,13 +113,11 @@ def _run_worker_at_pipeline_barrier(
     """
     assert control is not None
     engine = create_engine(database_url, connect_args={"application_name": worker_id})
-    owner = (
-        IngestionWorker
-        if method_name == "_publish_terminal_result"
-        else job_queue
-        if method_name == "finish"
-        else IngestionPipeline
-    )
+    owner = {
+        "_publish_terminal_result": IngestionWorker,
+        "finish": job_queue,
+        "stage_sample_import": ingestion_pipeline,
+    }.get(method_name, IngestionPipeline)
     original = getattr(owner, method_name)
 
     def barrier(target, *args, **kwargs):
@@ -931,7 +930,7 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
     [
         (kind, reprocess, barrier)
         for kind, barriers in (
-            ("assay", ("_stage_sample_import", "_step_assay_ingest")),
+            ("assay", ("stage_sample_import", "_step_assay_ingest")),
             (
                 "timeseries",
                 (

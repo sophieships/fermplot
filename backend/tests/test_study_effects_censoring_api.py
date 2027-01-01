@@ -26,12 +26,13 @@ def _prepare_response(
     study,
     fixture,
     method,
-    limits: tuple[tuple[float, Censoring], ...],
+    limits: tuple[tuple[float | None, Censoring | None], ...],
     measured,
     *,
     window=None,
     tolerance=None,
     report_milligrams=False,
+    early=False,
     censored_quality: MeasurementQuality = "good",
 ):
     calculation = {"method": method}
@@ -78,10 +79,12 @@ def _prepare_response(
             measurements = []
             if measured is not None or run_id != censored_run:
                 value = 3.0 if measured is None else measured
-                measurements.append((0 if method == "last:v1" else 1, value + index, None))
+                measurements.append(
+                    (72 if early else 0 if method == "last:v1" else 1, value + index, None)
+                )
             if run_id == censored_run:
                 measurements.extend(
-                    (1 if method == "last:v1" else 2 * index, limit, direction)
+                    (0 if early else 1 if method == "last:v1" else 2 * index, limit, direction)
                     for index, (limit, direction) in enumerate(limits)
                 )
             for time, value, direction in measurements:
@@ -101,6 +104,7 @@ def _prepare_response(
                     resolver=resolver,
                     catalogue_fingerprint=fingerprint,
                     value_numeric=value,
+                    value_text="n.d." if value is None else None,
                     censoring=direction,
                     quality=censored_quality if direction else "good",
                     data_source_id=source.id if source else None,
@@ -134,12 +138,12 @@ def _prepare_response(
     matrix = study.client.get(study.root + "/matrix").json()
     cell = next(row for row in matrix["rows"] if row["id"] == str(censored_run))["cells"][0]
     assert cell["freshness"] == "current"
-    if method == "event_value:v1":
+    if method in {"last:v1", "event_value:v1"}:
         assert cell["evidence"]["resolver_exclusions"] == {}
         assert cell["scalar"]["accounting"]["included"] == 1
-    else:
+    elif any(direction for _, direction in limits):
         assert cell["evidence"]["resolver_exclusions"] == {"result_censored": len(limits)}
-    assert cell["scalar"]["value"] == measured
+    assert cell["scalar"]["value"] == (None if method == "last:v1" and not early else measured)
     return cell["evidence"], censored_assays
 
 
@@ -221,7 +225,7 @@ def test_event_value_counts_censoring_only_within_the_event_window(study, scalar
         3.0,
         tolerance=1.0,
     )
-    _assert_effects(study, fits=False)
+    _assert_effects(study, fits=True)
     bounds = evidence["censoring_bounds"]
     assert (bounds["left_count"], bounds["right_count"]) == (1, 0)
 
@@ -238,3 +242,19 @@ def test_peak_compares_the_converted_reporting_limit(study, scalar_fixture):
     )
     _assert_effects(study, fits=True)
     assert evidence["censoring_bounds"]["largest_left_limit"] == 1.0
+
+
+@pytest.mark.parametrize("study", ["screening"], indirect=True)
+@pytest.mark.parametrize("limit", [(0.05, "left"), (None, None)])
+def test_measured_final_response_after_an_early_limit_is_usable(study, scalar_fixture, limit):
+    _prepare_response(study, scalar_fixture, "last:v1", (limit,), 7.4, early=True)
+    _assert_effects(study, fits=True)
+
+
+@pytest.mark.parametrize("study", ["screening"], indirect=True)
+@pytest.mark.parametrize("method", ["last:v1", "max:v1", "min:v1", "sample_mean:v1"])
+def test_an_unknown_limit_cannot_disappear_from_a_study(study, scalar_fixture, method):
+    evidence, _ = _prepare_response(study, scalar_fixture, method, ((None, None),), 7.4)
+    assert evidence["censoring_bounds"]["left_count"] == 1
+    assert evidence["censoring_bounds"]["largest_left_limit"] is None
+    _assert_effects(study, fits=False)

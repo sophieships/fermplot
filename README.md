@@ -12,7 +12,7 @@ fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel).
 online bioreactor exports, offline lab assays and event logs, or
 [watch an instrument folder](docs/folder-watch.md). Reviewed layouts keep clear readings
 and list what was left out in the preview, run sources and export. A missing value at a known
-time stays on the run clock. Files with no readable majority
+time stays on the run clock. Results show how many readings were skipped. Files with no readable majority
 or an unsafe layout are refused. Retained source files, ingested channels, and
 scientist point overrides stay separate so plots, comparisons, material balances,
 experiments, and exported run bundles remain traceable.
@@ -55,6 +55,8 @@ files.
 | Run events (CSV, TSV, TXT, XLSX) | Events → Import events. Select time and label columns, plus a run name for multiple runs |
 | Time-series CSV | Plain parser (`Time (h)` or `Timestamp`, plus channel columns) |
 | Assay CSV | Plain parser (`sample_code`, `analyte`, `value`, `unit`, `sample_time_hours` or `sample_timestamp`) |
+| Endpoint CSV | Sample or well names and numeric columns, or assay rows without a collection time. Shown as a table. |
+
 | Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.lvm`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
 | ambr 250 station export | ZIP built with `scripts/pack_ambr_station.py` with channel and interval selection |
 | Roche Cedex Bio HT, Beckman Vi-CELL XR, ChemoMetec NucleoView NC-200 | Dedicated analyzer readers with per-analyte metric mapping |

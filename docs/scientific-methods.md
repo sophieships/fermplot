@@ -8,20 +8,17 @@ Backend services and their `reference` tests define input and refusal rules.
 A single run can display source readings that calculations exclude. See
 [reported values and calculation approvals](measurement-eligibility.md) for
 unit decisions and the distinction between unreviewed and omitted readings.
-
-## Matching imported time series
-
-[Column matching](column-matching.md) checks a header and its unit before
-assigning a metric. A disputed column stays unbound while clear columns import.
-Unknown units prevent use of a default even after the metric is confirmed.
-Changing the matcher leaves stored bindings, values and the retained scientific
-resolver version unchanged.
+[Column matching](column-matching.md) explains how headers and units determine
+which readings need review.
 
 ## Incomplete time-series imports
 
-Calculations withhold channels with missing readings identified during layout import.
-See [import methods](import-methods.md) for coverage, number formats, date order,
-elapsed time, corrected controller clocks and how omissions affect reported results.
+[Unread values](import-methods.md) act like declared missing markers inside a window
+and have zero effect outside it. Error against complete data is unbounded.
+An unreadable endpoint can change a reported result into a refusal. For example,
+substrate `>10, 6, 2` and product `1, 2, 4` at hours 0, 5 and 10 previously gave
+0.5 g/g over the last interval. The whole-run yield is below 0.375 g/g at constant
+volume with no additions or withdrawals. The right limit now withholds the yield.
 
 ## Scalar methods
 
@@ -70,9 +67,9 @@ the same time retain their readings.
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
   refuse). A reported detection limit at the closest eligible time withholds the
   result as `result_censored`. The saved evidence preserves its direction and limit.
-  A missing conversion partner withholds a selected limit. A genuinely absent
-  value can still leave an earlier reading within tolerance. Manual and imported
-  samples use the same run clock.
+  The last-value method also checks the final sample. A non-detect at either endpoint
+  withholds its value. An earlier non-detect permits a measured final result.
+  A missing conversion partner withholds a selected limit.
 - **Growth-window suggestion:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
@@ -122,7 +119,9 @@ consumed, and ratios of concentration differences are not yields.
   event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). The
   `final_pre_harvest`, `production_phase` and `whole_cycle` variants add back product
   removed in partial harvests during the calculation interval and exclude product
-  removed in analytical samples. Continuous and perfusion runs refuse.
+  removed in analytical samples. Non-detects before the last measurement at
+  or before production starts count as outside the window.
+  Continuous and perfusion runs refuse.
   `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
   `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all

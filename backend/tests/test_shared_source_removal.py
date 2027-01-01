@@ -6,6 +6,7 @@ import pytest
 
 from app.db.database import SessionLocal
 from app.models.domain import DataSource, Run, Sample
+from app.services.endpoint_readings import readings
 from app.services.source_removal import put_back, refresh_frame, take_out
 from tests.run_export_fixtures import _archive
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
@@ -34,6 +35,27 @@ def _switch(key, operation):
         refresh_frame(db, run)
         db.commit()
         return changes
+
+
+def test_restoring_an_untimed_source_preserves_the_other_files_sample_time(lab):
+    run, _, add = lab
+    plate = add("well,Reader (RFU)\nA1,47\n")
+    add("sample_code,analyte,value,unit,sample_time_hours\nA1,glucose,2,g/L,3\n")
+
+    _switch(plate, take_out)
+    with SessionLocal() as db:
+        assert list(readings(db, run)) == []
+        assert db.query(Sample).one().sample_time_hours == 3
+    _switch(plate, put_back)
+    with SessionLocal() as db:
+        (reading,) = readings(db, run)
+        assert (reading.sample_code, reading.name, reading.value, reading.unit) == (
+            "A1",
+            "Reader",
+            47,
+            "RFU",
+        )
+        assert db.query(Sample).one().sample_time_hours == 3
 
 
 def test_only_live_files_supply_volume_and_corrections_survive_any_restore_order(lab, client):

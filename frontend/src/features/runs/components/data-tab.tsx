@@ -57,6 +57,7 @@ import {
 } from '@/lib/series-identity';
 import { processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { EndpointTable } from './endpoint-table';
 import { readingInspector } from './reading-inspector';
 import { ReportedNotice } from './reported-notice';
 
@@ -501,6 +502,9 @@ export function DataTab({
           </p>
         )}
 
+        {data.endpoints?.length ? (
+          <EndpointTable readings={data.endpoints} truncated={data.endpoints_truncated} />
+        ) : null}
         {selectedCodes.length === 0 && (availableCodes.length > 0 || unavailable.length > 0) ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
@@ -526,7 +530,7 @@ export function DataTab({
               </div>
             )}
           </EmptyState>
-        ) : domain === null &&
+        ) : domain === null && data.endpoints?.length ? null : domain === null &&
           unclassified.length > 0 &&
           !unresolvedUnits &&
           mappingExclusions.length === 0 &&

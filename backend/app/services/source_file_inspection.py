@@ -50,7 +50,8 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     TableRead,
 )
-from app.services.assay_csv import AssayCSVError, header_has_assay_columns, parse_assay_csv
+from app.services.assay_csv import AssayCSVError, parse_assay_csv
+from app.services.assay_csv_header import header_has_assay_columns
 from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES, infer_upload
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver

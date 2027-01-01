@@ -142,6 +142,10 @@ on the retained volume.
   In the run's Mappings tab choose a metric, confirm the unit and reprocess.
   The layout checkbox extends that decision to identical unassigned columns
   in the same workspace, including future uploads.
+  For an untimed plate, use `file_kind=assay` with a `well` or `sample` column
+  followed by numeric columns. Put units in brackets or parentheses. A long
+  assay table can also omit both time columns. The run shows the sample names and
+  reported values in a table. The assays export includes them in `endpoints.csv`.
   An assay cell may hold line breaks inside quotes. The file is refused, with the starting
   row, when a quote never closes or when a record that spans lines has text after a closing
   quote. A stray quote that a later row closes at the end of a cell is valid CSV and reads

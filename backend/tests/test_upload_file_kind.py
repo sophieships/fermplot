@@ -25,6 +25,8 @@ def _infer(api_client, principal_factory, content: bytes):
             "assay",
         ),
         (b" Sample_Code ,Analyte,Value,Unit,Sample_Timestamp\n", "assay"),
+        (b"sample_code,analyte,value,unit\nS-1,glucose,12.5,g/L\n", "assay"),
+        (b"well,OD\nA1,0.1\nB1,0.2\n", "assay"),
     ],
 )
 def test_a_header_that_fits_one_parser_names_that_kind(
@@ -49,7 +51,6 @@ def test_a_header_that_fits_one_parser_names_that_kind(
         "Time (h),Temp (°C)\n0,37\n".encode("cp1252"),
         "Time (h);pH\n0;7,1\n".encode("utf-16"),
         b"batch,pH,OD600\nB1,7.0,0.1\n",
-        b"sample_code,analyte,value,unit\nS-1,glucose,12.5,g/L\n",
         b"Time (h),sample_code,sample_time_hours,analyte,value,unit\n",
         b"",
         b"\xff\xfe\x00\x01binary",
@@ -64,6 +65,31 @@ def test_a_header_that_fits_both_parsers_or_neither_leaves_the_choice_open(
 
     assert response.status_code == 200
     assert response.json() == {"file_kind": None}
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        "Elapsed time (h)",
+        "EFT (h)",
+        "Hours",
+        "Day",
+        "Culture day",
+        "Collection date",
+        "Sampling time",
+        "collected_at",
+        "SampleTime",
+        "SampleDate",
+        "SamplingTime",
+        "CollectionTime",
+        "ElapsedTime",
+    ],
+)
+def test_sample_tables_with_possible_clocks_need_layout_review(
+    api_client, principal_factory, clock
+):
+    data = f"Sample ID,{clock},OD600,Glucose (g/L)\nA,0,1,5\nB,4,2,3\n".encode()
+    assert _infer(api_client, principal_factory, data).json() == {"file_kind": None}
 
 
 @pytest.mark.parametrize(

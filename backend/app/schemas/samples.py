@@ -14,6 +14,19 @@ from app.schemas.sample_storage import StorageCondition
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 
+class EndpointReading(ResponseModel):
+    """A numeric cell attached to a sample without a reported collection time."""
+
+    sample_code: str
+    data_source_id: UUID
+    row_number: int
+    field: str
+    name: str
+    value: FiniteNumber
+    unit: str | None
+    quality: MeasurementQuality
+
+
 class WithdrawalKindDefaultOrigin(Closed):
     """The rule that supplied an unstated withdrawal kind."""
 

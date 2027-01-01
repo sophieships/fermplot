@@ -47,6 +47,8 @@ class ReasonCode(StrEnum):
     EVENT_SPAN_REVERSED = "event_span_reversed"
     NATIVE_TIME_FRAME_INCOMPATIBLE = "native_time_frame_incompatible"
     NO_ELIGIBLE_OBSERVATIONS = "no_eligible_observations"
+    ENDPOINT_UNREADABLE = "endpoint_unreadable"
+    ASSAY_NOT_DETECTED = "assay_not_detected"
     RESULT_CENSORED = "result_censored"
     NO_CANDIDATE_WITHIN_TOLERANCE = "no_candidate_within_tolerance"
     NON_FINITE_VALUE = "non_finite_value"
@@ -114,6 +116,8 @@ REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
     ReasonCode.EVENT_SPAN_REVERSED: Outcome.INCOMPATIBLE,
     ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE: Outcome.INCOMPATIBLE,
     ReasonCode.NO_ELIGIBLE_OBSERVATIONS: Outcome.MISSING,
+    ReasonCode.ENDPOINT_UNREADABLE: Outcome.MISSING,
+    ReasonCode.ASSAY_NOT_DETECTED: Outcome.MISSING,
     ReasonCode.RESULT_CENSORED: Outcome.MISSING,
     ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE: Outcome.MISSING,
     ReasonCode.NON_FINITE_VALUE: Outcome.INCOMPATIBLE,

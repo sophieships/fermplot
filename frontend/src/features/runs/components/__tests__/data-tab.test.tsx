@@ -416,6 +416,34 @@ describe('DataTab panel footnotes', () => {
     expect(screen.queryByTestId('unit-resolution-notice')).not.toBeInTheDocument();
   });
 
+  it('shows an endpoint plate without a clock, curve or empty state', async () => {
+    serveData(
+      runData({
+        variables: [],
+        assays: [],
+        unified_time: [],
+        endpoints: [
+          {
+            sample_code: 'A1',
+            data_source_id: RUN_ID,
+            row_number: 2,
+            field: 'OD',
+            name: 'OD',
+            value: 0.1,
+            unit: null,
+            quality: 'good',
+          },
+        ],
+      })
+    );
+    await renderTab();
+    const table = await screen.findByRole('table', { name: 'Samples without a time' });
+    expect(within(table).getByRole('cell', { name: 'A1' })).toBeVisible();
+    expect(within(table).getByRole('cell', { name: '0.1' })).toBeVisible();
+    expect(screen.queryByText('No readings available to plot')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
+  });
+
   it('reports a column whose unit symbol matched no unit', async () => {
     serveData(
       runData({

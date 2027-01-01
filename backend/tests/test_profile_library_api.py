@@ -322,6 +322,8 @@ def test_reactor_headers_and_unmapped_time_series(profiling, client, label):
     [
         (b"Time (h),pH\n0,7.0\n1,7.1\n", ["timeseries"]),
         (b"Time (h),Fluorimeter 2 (RFU)\n0,47\n", ["timeseries"]),
+        (b"well,OD\nA1,0.1\nB1,0.2\n", ["assay"]),
+        (b"Sample ID,Elapsed time (h),OD600,Glucose (g/L)\nA,0,1,5\nB,4,2,3\n", []),
         (b"Time (h);pH\n0;7.0\n1;7.1\n", []),
         (b"Time (h),pH,note\n0,7.0,\xb0C\n1,7.1,ok\n", []),
         (b"sample_code,sample_time_hours,analyte,value,unit\ns1,0,Glucose,5,g/L\n", ["assay"]),

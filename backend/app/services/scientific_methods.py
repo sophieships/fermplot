@@ -51,7 +51,7 @@ from app.services.scientific_outcomes import (
     ReasonCode as ReasonCode,
 )
 
-EVALUATOR_VERSION = 6
+EVALUATOR_VERSION = 7
 ORIGIN_SAMPLE_LIMIT = 8
 
 
@@ -101,6 +101,24 @@ class Observation:
             _require_number(self.time_hours, "time_hours")
         if self.time_hours is not None and not math.isfinite(self.time_hours):
             raise ValueError("time_hours must be finite or None")
+
+
+@dataclass(frozen=True, slots=True)
+class Unread(Observation):
+    """A recorded reading without a usable value, distinct from an absent sample."""
+
+    @property
+    def reason(self) -> ReasonCode:
+        return ReasonCode.ENDPOINT_UNREADABLE
+
+
+@dataclass(frozen=True, slots=True)
+class NonDetect(Unread):
+    """A sample explicitly marked below detection with no numeric limit."""
+
+    @property
+    def reason(self) -> ReasonCode:
+        return ReasonCode.ASSAY_NOT_DETECTED
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,40 +424,25 @@ class RateFit:
         )
 
 
-class _Last:
-    def __init__(self) -> None:
-        self.best = _Best()
-
-    def observe(self, observation: Observation, _value: float, time: float) -> None:
-        self.best.offer(-time, observation)
-
-    def finish(self) -> _Reduced:
-        winner = self.best.winner()
-        return _Reduced(
-            Outcome.VALUE,
-            value=winner.value,
-            origin_ids=tuple(self.best.origin_ids),
-            tie_count=self.best.tie_count,
-            titer_partners=tuple(self.best.partners) or None,
-            time_hours=winner.time_hours,
-        )
-
-
-class _EventValue:
-    def __init__(self, event_time_hours: float) -> None:
+class _Endpoint:
+    def __init__(self, event_time_hours: float | None = None) -> None:
         self.event_time_hours = event_time_hours
-        self.event_time = Fraction(event_time_hours)
+        self.event_time = Fraction(event_time_hours) if event_time_hours is not None else None
         self.best = _Best()
 
     def observe(self, observation: Observation, _value: float | None, time: float) -> None:
-        self.best.offer(exact_time_distance(time, self.event_time), observation)
+        key = -time if self.event_time is None else exact_time_distance(time, self.event_time)
+        self.best.offer(key, observation)
 
     def finish(self) -> _Reduced:
         winner = self.best.winner()
+        reason = ReasonCode.RESULT_CENSORED if winner.censoring else None
+        if isinstance(winner, Unread):
+            reason = winner.reason
         return _Reduced(
-            Outcome.MISSING if winner.censoring else Outcome.VALUE,
-            value=None if winner.censoring else winner.value,
-            reason=ReasonCode.RESULT_CENSORED if winner.censoring else None,
+            Outcome.MISSING if reason is not None else Outcome.VALUE,
+            value=None if reason is not None else winner.value,
+            reason=reason,
             censoring=winner.censoring,
             reporting_limit=winner.value if winner.censoring else None,
             origin_ids=tuple(self.best.origin_ids),
@@ -447,7 +450,7 @@ class _EventValue:
             titer_partners=tuple(self.best.partners) or None,
             time_hours=winner.time_hours,
             event_time_hours=self.event_time_hours,
-            distance_hours=float(self.best.key),
+            distance_hours=float(self.best.key) if self.event_time is not None else None,
         )
 
 
@@ -496,7 +499,7 @@ def _rate_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) ->
 def _event_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -> _Reducer:
     if spec.calculation.method != "event_value:v1" or event is None:
         raise ValueError("event_value:v1 requires event parameters and a resolved instant")
-    return _EventValue(event.time_hours)
+    return _Endpoint(event.time_hours)
 
 
 METHOD_REGISTRY: Mapping[ScalarMethodName, MethodDefinition] = {
@@ -546,7 +549,7 @@ METHOD_REGISTRY: Mapping[ScalarMethodName, MethodDefinition] = {
         name="last:v1",
         version=1,
         empty_reason=ReasonCode.NO_ELIGIBLE_OBSERVATIONS,
-        reducer=lambda spec, event: _Last(),
+        reducer=lambda spec, event: _Endpoint(),
         parameter_schema=EmptyParameters,
         fixture_nodes=("tests/test_scientific_methods.py::test_last_takes_the_latest_native_time",),
         tie_reason=ReasonCode.TIED_WINNING_TIME,
@@ -743,11 +746,16 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         outside = (
             time is not None and bounds is not None and not bounds[0] <= Fraction(time) <= bounds[1]
         )
-        if isinstance(reducer, _EventValue) and time is not None and observation.censoring:
+        if outside:
+            counts["outside_window"] += 1
+        elif (
+            isinstance(reducer, _Endpoint)
+            and time is not None
+            and (observation.censoring or isinstance(observation, Unread))
+        ):
             # Match on time even when the sample lacks the partner to convert its limit.
-            if not outside:
-                reducer.observe(observation, value, time)
-            counts["outside_window" if outside else "missing_value"] += 1
+            reducer.observe(observation, value, time)
+            counts["missing_value"] += 1
         elif observation.censoring is not None or value is None or reading == "missing":
             counts["missing_value"] += 1
         elif time is None:
@@ -761,8 +769,6 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             else:
                 untimed.observe(observation, value)
                 counts["included"] += 1
-        elif outside:
-            counts["outside_window"] += 1
         elif reading == "nonfinite":
             counts["non_finite"] += 1
         elif observation.titer_partner and observation.titer_partner.value is None:
@@ -774,7 +780,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             reducer.observe(observation, value, time)
             counts["included"] += 1
 
-    if isinstance(reducer, _EventValue) and reducer.best.observation is not None:
+    if isinstance(reducer, _Endpoint) and reducer.best.observation is not None:
         partner = reducer.best.observation.titer_partner
         if partner is not None and partner.value is None:
             missing_partner = partner
@@ -791,8 +797,8 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         return _non_value(spec, run_input, ReasonCode.NON_FINITE_VALUE, accounting, fit)
     if accounting.untimed and bounds is None and not is_rate:
         return _non_value(spec, run_input, ReasonCode.UNTIMED_OBSERVATION, accounting)
-    censored_candidate = isinstance(reducer, _EventValue) and reducer.best.observation is not None
-    if accounting.included < definition.minimum_observations and not censored_candidate:
+    endpoint_candidate = isinstance(reducer, _Endpoint) and reducer.best.observation is not None
+    if accounting.included < definition.minimum_observations and not endpoint_candidate:
         return _non_value(spec, run_input, definition.empty_reason, accounting, fit)
 
     reduced = reducer.finish()

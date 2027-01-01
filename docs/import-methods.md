@@ -9,6 +9,14 @@ version, unit binding, review or evidence until reprocessing assigns the metric.
 Only the run plot and export include those channels. A saved layout decision is
 scoped to the source workspace and the parser, header, column and units.
 
+## Untimed sample readings
+
+Untimed sample or well readings stay on the sample import association with their
+original source rows, labels and units. This scopes replacement to a single source
+generation. Another file that dates the same physical sample cannot turn the untimed
+values into timed results. The run snapshot bounds the table like other companions
+and the export streams all readings.
+
 ## Coverage and calculation gaps
 
 A reviewed layout keeps each usable reading on its own clock. When a cell cannot be
@@ -18,13 +26,20 @@ Blank rows and rows outside the selection provide no evidence of coverage. A clo
 restart or a change of vessel still requires a corrected layout.
 
 The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. When a time is known, an unreadable value retains
-its time and original text with no number. For an unreadable clock, increasing
-neighboring times bound its possible interval. A missing timestamp cannot be localized to a calculation
-window. The affected channel is therefore withheld across its full span from response and
-balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
-An omitted peak could otherwise lower a maximum by the entire observed range. No value
-is imputed. Unaffected channels retain their original values.
+original text and coordinates. A reading with a known time but no usable value keeps
+the raw text and time. It counts as missing in its window. This includes instrument
+errors and comments in a value column. A row with only unreadable values still
+counts against the readable majority.
+
+If the clock is unreadable, the preceding and following times on the same clock
+bound the gap when they are known and increasing. A calculation overlapping that
+gap is withheld. With no such bounds, the affected channel is withheld for the
+whole source channel. Absolute bounds stay on the instrument clock when the run
+origin moves. Elapsed bounds remain in hours. A gap that only touches a window
+edge does not overlap it because both neighbors are measured. A duplicate timestamp
+could place one more reading exactly at the edge. Without a bound on that value
+there is no finite bound on the effect. A channel with no placed readings is
+matched by metric, as are earlier imports without source-specific intervals.
 
 ## Numbers and limits
 
@@ -41,7 +56,13 @@ Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
 numeric censoring bounds. A non-detect or explicit missing marker such as `#N/A`
-keeps its text and time. An empty cell supplies no endpoint candidate. Compare warns when any sample of the metric was omitted.
+keeps its text and time. An empty cell supplies no endpoint candidate. Compare
+reports the count of skipped results. A missing final sample leaves the final
+value empty even if an earlier sample has a number. The nearest-time comparison
+also checks unread readings before selecting a value. A non-detect with no numeric
+limit counts as an unknown left limit for a study. A measured endpoint supersedes
+an earlier limit for last-value and event methods evaluated from version 7 onward.
+Earlier stored results keep the stricter censoring check.
 
 ## Dates and elapsed time
 

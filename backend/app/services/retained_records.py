@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import workspace_not_found
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
+from app.core.layout_profile import NONDETECTS
 from app.models.domain import Acquisition, CurationAction, DataSource, MetricMapping, UploadedFile
 from app.schemas.retained_inputs import (
     ResolverReason,
@@ -39,12 +40,14 @@ from app.services.retained_snapshot import bounded_json
 from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
 from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.scientific_methods import (
+    NonDetect,
     Observation,
     ReasonCode,
     ResolvedAcquisition,
     ResolvedEventInstant,
     ResolvedInterval,
     RunEvaluationInput,
+    Unread,
     Unresolved,
     selection_bounds,
 )
@@ -314,7 +317,16 @@ def _observation(record: RetainedObservation) -> Observation:
     if acquisition_id is None:
         raise ValueError("an admitted observation needs its acquisition_id")
     native = record.evaluation_time_hours.decode()
-    return Observation(
+    observation: type[Observation] = Observation
+    if record.value_text is not None and record.value_text.strip().casefold() in NONDETECTS:
+        observation = NonDetect
+    elif (
+        output.kind in {"null", "nan"}
+        and not record.censoring
+        and (record.assay_result_id is None or record.value_text is not None)
+    ):
+        observation = Unread
+    return observation(
         origin_id=canonical_bytes(origin.model_dump(mode="json"), ASCII_COMPACT_FINITE).decode(),
         acquisition_id=acquisition_id,
         quality=record.quality,
@@ -347,10 +359,10 @@ class ScalarObservationStream:
         self._endpoints_only = endpoints_only
         self.selected_count = 0
         self.exclusions: Counter[ResolverReason] = Counter()
-        self._event = spec.calculation.method == "event_value:v1"
+        self._evaluate_limits = spec.calculation.method in {"last:v1", "event_value:v1", "rate:v1"}
         self._assays = spec.input.source_kind == "assay_results"
         self._quality = spec.selection.quality
-        self._bounds = selection_bounds(spec, resolved_window_instance(window))
+        self.bounds = selection_bounds(spec, resolved_window_instance(window))
         self._left = _DirectionalLimits()
         self._right = _DirectionalLimits()
 
@@ -370,24 +382,30 @@ class ScalarObservationStream:
                 writer.append(record)
             if record.exclusion == RESULT_CENSORED:
                 self._add_censored(record)
-                if self._event:
+                if self._evaluate_limits:
                     yield _observation(record)
                     continue
             if record.exclusion is None:
-                yield _observation(record)
+                observation = _observation(record)
+                if isinstance(observation, NonDetect) and self._assays:
+                    self._add_censored(record, unknown=True)
+                yield observation
             else:
                 self.exclusions[record.exclusion] += 1
 
-    def _add_censored(self, record: RetainedObservation) -> None:
+    def _add_censored(self, record: RetainedObservation, *, unknown: bool = False) -> None:
         if record.quality not in self._quality:
             return
         time = record.evaluation_time_hours.decode()
-        if self._bounds is not None and (
+        if self.bounds is not None and (
             time is None
             or not math.isfinite(time)
-            or not self._bounds[0] <= time <= self._bounds[1]
-            or (self._endpoints_only and time not in self._bounds)
+            or not self.bounds[0] <= time <= self.bounds[1]
+            or (self._endpoints_only and time not in self.bounds)
         ):
+            return
+        if unknown:
+            self._left.add(None, max)
             return
         if record.censoring is None or record.censoring_limit is None:
             raise RetainedStorageError("retained_censoring_missing")
