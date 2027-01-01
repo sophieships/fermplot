@@ -7,7 +7,7 @@ from sqlalchemy.orm import Query, Session
 from app.auth import workspace_not_found
 from app.core.profiled_table import profiled_channel_header
 from app.core.quantity_kinds import GAS_FLOW_KINDS
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -42,7 +42,11 @@ def _scoped(db: Session, workspace_id: UUID, mapping_id: UUID) -> Query[MetricMa
     return (
         db.query(MetricMapping)
         .join(DataSource, MetricMapping.data_source_id == DataSource.id)
-        .filter(DataSource.workspace_id == workspace_id, MetricMapping.id == mapping_id)
+        .filter(
+            DataSource.workspace_id == workspace_id,
+            DataSource.removed_at.is_(None),
+            MetricMapping.id == mapping_id,
+        )
     )
 
 
@@ -236,6 +240,8 @@ def update_mapping(
         mapping.resolution_method = "manual"
         mapping.ignore_reason = None
     changed = identity_changed or unit_declared
+    if changed:
+        mapping.reuse_layout = False
     if payload.confirm and mapping.measurement_type_id is None:
         raise Refusal(RefusalKind.INVALID, "mapping_unresolved", message=UNRESOLVED_CONFIRMATION)
     if payload.confirm and not mapping.is_confirmed:
@@ -244,6 +250,68 @@ def update_mapping(
     if changed:
         _stage_audit(db, context, AuditAction.UPDATE, mapping, before, _snapshot(db, mapping))
     return CommandResult(200, "metric_mapping", mapping.id, None, None)
+
+
+def apply_layout_choice(
+    db: Session, context: CommandContext, source_id: UUID, mapping_id: UUID
+) -> list[UUID]:
+    """Save one decision and return other sources requiring an audited reprocess."""
+    choice = _locked_mapping(db, context, mapping_id)
+    if choice.data_source_id != source_id:
+        raise NotVisible()
+    if (
+        not choice.is_confirmed
+        or choice.measurement_type_id is None
+        or choice.unit_id is None
+        or choice.column_layout is None
+    ):
+        raise Refusal(
+            RefusalKind.INVALID,
+            "mapping_unresolved",
+            message="Confirm a metric and unit for this layout first.",
+        )
+    metric = db.get_one(MeasurementType, choice.measurement_type_id)
+    matches = (
+        db.query(MetricMapping)
+        .join(DataSource, DataSource.id == MetricMapping.data_source_id)
+        .filter(
+            DataSource.workspace_id == context.workspace_id,
+            MetricMapping.column_layout == choice.column_layout,
+            MetricMapping.unit_symbol_raw.is_not_distinct_from(choice.unit_symbol_raw),
+            MetricMapping.column_name == choice.column_name,
+            MetricMapping.ignore_reason.is_(None),
+        )
+        .order_by(DataSource.run_id, DataSource.id)
+        .with_for_update(of=MetricMapping)
+    )
+    sources = []
+    for mapping in matches:
+        reuse = mapping.id == choice.id
+        if mapping.reuse_layout != reuse:
+            _stage_audit(
+                db,
+                context,
+                AuditAction.REVIEW,
+                mapping,
+                {"reuse_layout": mapping.reuse_layout},
+                {"reuse_layout": reuse},
+            )
+            mapping.reuse_layout = reuse
+        if (
+            mapping.measurement_type_id is None
+            and not mapping.is_confirmed
+            and mapping.resolution_method == "unresolved"
+        ):
+            update_mapping(
+                db,
+                context,
+                mapping.id,
+                MetricMappingUpdate(
+                    measurement_type_code=metric.code, unit_id=choice.unit_id, confirm=True
+                ),
+            )
+            sources.append(mapping.data_source_id)
+    return sources
 
 
 def confirm_mapping(

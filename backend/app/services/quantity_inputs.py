@@ -10,13 +10,15 @@ from app.auth import active_workspace
 from app.core.analysis_event_choices import event_value_tolerance_by_source
 from app.core.assay_rows import Censoring
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import MeasurementType
+from app.models.domain import MeasurementType, Unit
 from app.schemas.auth import Principal
 from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.run_quantities import QuantityInputs, QuantityPlotData, QuantitySeries
 from app.schemas.scientific_specs import IntervalWindow
 from app.services.channel_decimation import decimate_series
+from app.services.channel_points import ChannelPoints
 from app.services.growth_window import growth_window
+from app.services.import_windows import ImportWindows
 from app.services.pilot_plan_selection import active_plan, current_plan
 from app.services.quantity_series import BIOMASS_SPECIES, numeric_series
 from app.services.run_commands import visible_run
@@ -63,6 +65,7 @@ def quantity_inputs(
     )
     qualities = {"good", "suspect"} if include_suspect else {"good"}
     series = []
+    gaps = ImportWindows(db, run.workspace_id)
     for metric, harvest_titer in metrics:
         approval = approvals.get(metric.id)
         if approval is None:
@@ -99,6 +102,7 @@ def quantity_inputs(
             times = [t for t, _ in points]
             values = [v for _, v in points]
             suggested = None
+            clock_gap = False
             window = None
             rates = [
                 r
@@ -110,8 +114,29 @@ def quantity_inputs(
             ):
                 window = growth_window(times, values)
                 if window.start_hours is not None and window.end_hours is not None:
-                    suggested = IntervalWindow(
-                        kind="interval", start_hours=window.start_hours, end_hours=window.end_hours
+                    clock_gap = (
+                        item.import_gap
+                        and isinstance(item.points, ChannelPoints)
+                        and any(
+                            gaps.overlaps(
+                                run_id,
+                                source.ingestion_job_id,
+                                source.column_name,
+                                metric.code,
+                                window.start_hours,
+                                window.end_hours,
+                            )
+                            for source in item.points.sources
+                        )
+                    )
+                    suggested = (
+                        None
+                        if clock_gap
+                        else IntervalWindow(
+                            kind="interval",
+                            start_hours=window.start_hours,
+                            end_hours=window.end_hours,
+                        )
                     )
             series.append(
                 QuantitySeries(
@@ -125,6 +150,7 @@ def quantity_inputs(
                     assay_method=item.assay_method,
                     log_rate=rates[0] if len(rates) == 1 else None,
                     suggested=suggested,
+                    clock_gap=clock_gap,
                     nonpositive_excluded=window.nonpositive_excluded if window is not None else 0,
                     budget_exceeded=window is not None and window.budget_exceeded,
                     starts_at_first_reading=window is not None and window.starts_at_first_reading,
@@ -150,6 +176,34 @@ def quantity_inputs(
             )
     return QuantityInputs(
         inoculation_hours=run_opening_context(db, run.id).inoculation_hours,
+        calculation_units={
+            unit.symbol: unit.id
+            for unit in db.scalars(
+                select(Unit).where(
+                    Unit.symbol.in_(
+                        [
+                            "1",
+                            "%",
+                            "g/L",
+                            "h",
+                            "g·h/L",
+                            "mM·h",
+                            "cells·day/L",
+                            "10^6 cell day/mL",
+                            "1/h",
+                            "g/L/h",
+                            "L/h",
+                            "kg/h",
+                            "AU/h",
+                            "10^6 cells/mL/h",
+                            "cells/L/h",
+                            "g/h",
+                            "mM/h",
+                        ]
+                    )
+                )
+            )
+        },
         harvest_titer=HARVEST_TITER,
         data_revision=str(run.data_revision),
         series=series,

@@ -1,38 +1,24 @@
 # fermPlot scientific methods
 
-Published equations, conventions, and literature references behind fermPlot's scalar,
-reactor-balance, off-gas, and bioreactor-scale calculations. Statistical modeling and
-design-of-experiments methods live in [`docs/statistical-methods.md`](statistical-methods.md).
-Authoritative input schemas, refusal codes, and edge-case rules live in the backend
-services and their `@pytest.mark.reference` tests.
+See also [statistical methods and experimental design](statistical-methods.md).
+Backend services and their `reference` tests define input and refusal rules.
 
-## Matching imported time series
+## Measurement eligibility
 
-[Column matching](column-matching.md) checks a header and its unit before
-assigning a metric. A disputed column stays unbound while clear columns import.
-Unknown units prevent use of a default even after the metric is confirmed.
-Changing the matcher leaves stored bindings, values and the retained scientific
-resolver version unchanged.
+A single run can display source readings that calculations exclude. See
+[reported values and calculation approvals](measurement-eligibility.md) for
+unit decisions and the distinction between unreviewed and omitted readings.
+[Column matching](column-matching.md) explains how headers and units determine
+which readings need review.
 
 ## Incomplete time-series imports
 
-Calculations withhold channels with missing readings identified during layout import.
-See [import methods](import-methods.md) for coverage, number formats, date order,
-elapsed time, corrected controller clocks and how omissions affect reported results.
-
-## Calculation approvals
-
-An approval binds a metric to its canonical unit, permitted source units and missing-unit
-decision. New installations adopt a missing unit only for pH and OD600. A label that
-does not resolve is never a missing unit. Only the reviewed fit, input basis and output
-unit can produce a rate. See [installation and review](ops/scientific-readiness.md#first-install-and-upgrades).
-
-The active plan checks each input against the reviewed metric definition, conversion
-chains, ambiguous symbol claims, species and rate relationships. Balance target units
-and same-sample titer partners also need approval. New units, unambiguous spellings,
-descriptions and plausible ranges leave existing inputs approved. Older operator
-registrations keep their missing-unit choice across metric-only edits when the live
-default still matches. Review never rewrites older observations or repairs their evidence.
+[Unread values](import-methods.md) act like declared missing markers inside a window
+and have zero effect outside it. Error against complete data is unbounded.
+An unreadable endpoint can change a reported result into a refusal. For example,
+substrate `>10, 6, 2` and product `1, 2, 4` at hours 0, 5 and 10 previously gave
+0.5 g/g over the last interval. The whole-run yield is below 0.375 g/g at constant
+volume with no additions or withdrawals. The right limit now withholds the yield.
 
 ## Scalar methods
 
@@ -81,9 +67,9 @@ the same time retain their readings.
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
   refuse). A reported detection limit at the closest eligible time withholds the
   result as `result_censored`. The saved evidence preserves its direction and limit.
-  A missing conversion partner withholds a selected limit. A genuinely absent
-  value can still leave an earlier reading within tolerance. Manual and imported
-  samples use the same run clock.
+  The last-value method also checks the final sample. A non-detect at either endpoint
+  withholds its value. An earlier non-detect permits a measured final result.
+  A missing conversion partner withholds a selected limit.
 - **Growth-window suggestion:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
@@ -92,6 +78,15 @@ the same time retain their readings.
   how treatment lines, requested times and saved results use readings. Interpolation
   follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
   [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+
+- **Run ranking (`competition:v1`):** rank = 1 + the count of strictly better
+  values in one column ([SciPy rankdata, min](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rankdata.html)).
+
+### Calculations on declared quantities
+
+Run quantities and experiment responses share the same calculations for named
+summaries, paired readings, changes, rates, thresholds and concentration integrals.
+See [operation definitions, evidence and worked examples](quantity-calculations.md).
 
 ## Reactor material balances
 
@@ -124,7 +119,9 @@ consumed, and ratios of concentration differences are not yields.
   event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). The
   `final_pre_harvest`, `production_phase` and `whole_cycle` variants add back product
   removed in partial harvests during the calculation interval and exclude product
-  removed in analytical samples. Continuous and perfusion runs refuse.
+  removed in analytical samples. Non-detects before the last measurement at
+  or before production starts count as outside the window.
+  Continuous and perfusion runs refuse.
   `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
   `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all
@@ -252,6 +249,11 @@ consumed, and ratios of concentration differences are not yields.
 | Volumetric gas flow (`vvm`) | `Q / V` (`Q` in L/min, `V` in L) | [Nienow (2006)][nienow] |
 | Superficial gas velocity `u_s` (m/s) | `Q_vessel / (π · T² / 4)` (`Q_vessel` at `T_vessel`, `1 atm`) | [Garcia-Ochoa and Gomez (2009)][garcia-ochoa] |
 | Impeller Reynolds number `Re` | `ρ · N · D² / μ` | [Oldshue (1966)][oldshue], [Nienow (2006)][nienow] |
+
+[Equipment windows](contracts/equipment-windows.md) average each derived
+trace over elapsed time using trapezoids. Add independent impeller powers.
+Use stated vessel pressure for gas velocity. The window contract specifies
+clock alignment, data coverage and the Reynolds number warning.
 
 ## Reproducibility and version constants
 

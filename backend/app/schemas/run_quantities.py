@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from app.core.assay_rows import Censoring
 from app.core.response_job_status import ResponseFailureCode
@@ -42,6 +42,7 @@ class QuantitySeries(QuantityPlotData):
     assay_method: str | None
     log_rate: RateApproval | None
     suggested: IntervalWindow | None
+    clock_gap: bool = Field(default=False, exclude_if=lambda v: not v)
     nonpositive_excluded: int
     budget_exceeded: bool
     starts_at_first_reading: bool
@@ -54,6 +55,7 @@ class QuantityInputs(Closed):
     harvest_titer: HarvestTiterTemplate
     data_revision: Revision
     series: list[QuantitySeries]
+    calculation_units: dict[str, UUID] = Field(default_factory=dict)
 
 
 class QuantitySelection(Closed):

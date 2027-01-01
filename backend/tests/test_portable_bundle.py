@@ -57,7 +57,7 @@ def test_readings_joins_series_metadata_without_per_row_json_loads(
     assert loads_calls == 1
     assert len(rows) == 3
     assert [(r["series_key"], r["variable_code"], r["time_hours"], r["value"]) for r in rows] == [
-        ("s1", "od_600", "0.0", ""),
+        ("s1", "od_600", "0.0", "0.5"),
         ("s2", "ph", "0.0", "11.2"),
         ("s2", "ph", "1.0", "7.0"),
     ]

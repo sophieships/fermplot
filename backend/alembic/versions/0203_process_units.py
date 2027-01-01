@@ -7,7 +7,7 @@ conversion trees stay intact. Review the expanded catalogue before approval.
 from alembic import op
 
 revision = "process_units_20261231"
-down_revision = "run_quantities_20261231"
+down_revision = "sample_endpoints_20261231"
 branch_labels = None
 depends_on = None
 

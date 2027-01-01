@@ -18,6 +18,14 @@ class Outcome(StrEnum):
 class ReasonCode(StrEnum):
     """Closed stable codes explaining every non-value outcome."""
 
+    THRESHOLD_NOT_REACHED = "threshold_not_reached"
+    CALCULATION_GAP = "calculation_gap"
+    INCOMPLETE_SEQUENCE = "incomplete_sequence"
+    ENDPOINT_MISSING = "endpoint_missing"
+    POSITIVE_ENDPOINTS_REQUIRED = "positive_endpoints_required"
+    SERIES_LIMIT = "series_limit"
+    CALCULATION_CENSORED = "calculation_censored"
+    ZERO_DIVISOR = "zero_divisor"
     INSUFFICIENT_RATE_OBSERVATIONS = "insufficient_rate_observations"
     DEGENERATE_RATE_TIME = "degenerate_rate_time"
     OUTPUT_UNIT_INCOMPATIBLE = "output_unit_incompatible"
@@ -39,6 +47,8 @@ class ReasonCode(StrEnum):
     EVENT_SPAN_REVERSED = "event_span_reversed"
     NATIVE_TIME_FRAME_INCOMPATIBLE = "native_time_frame_incompatible"
     NO_ELIGIBLE_OBSERVATIONS = "no_eligible_observations"
+    ENDPOINT_UNREADABLE = "endpoint_unreadable"
+    ASSAY_NOT_DETECTED = "assay_not_detected"
     RESULT_CENSORED = "result_censored"
     NO_CANDIDATE_WITHIN_TOLERANCE = "no_candidate_within_tolerance"
     NON_FINITE_VALUE = "non_finite_value"
@@ -77,6 +87,14 @@ class ReasonCode(StrEnum):
 
 
 REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
+    ReasonCode.THRESHOLD_NOT_REACHED: Outcome.MISSING,
+    ReasonCode.CALCULATION_GAP: Outcome.INCOMPATIBLE,
+    ReasonCode.INCOMPLETE_SEQUENCE: Outcome.MISSING,
+    ReasonCode.ENDPOINT_MISSING: Outcome.MISSING,
+    ReasonCode.POSITIVE_ENDPOINTS_REQUIRED: Outcome.INCOMPATIBLE,
+    ReasonCode.SERIES_LIMIT: Outcome.INCOMPATIBLE,
+    ReasonCode.CALCULATION_CENSORED: Outcome.MISSING,
+    ReasonCode.ZERO_DIVISOR: Outcome.INCOMPATIBLE,
     ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS: Outcome.MISSING,
     ReasonCode.DEGENERATE_RATE_TIME: Outcome.INCOMPATIBLE,
     ReasonCode.OUTPUT_UNIT_INCOMPATIBLE: Outcome.INCOMPATIBLE,
@@ -98,11 +116,14 @@ REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
     ReasonCode.EVENT_SPAN_REVERSED: Outcome.INCOMPATIBLE,
     ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE: Outcome.INCOMPATIBLE,
     ReasonCode.NO_ELIGIBLE_OBSERVATIONS: Outcome.MISSING,
+    ReasonCode.ENDPOINT_UNREADABLE: Outcome.MISSING,
+    ReasonCode.ASSAY_NOT_DETECTED: Outcome.MISSING,
     ReasonCode.RESULT_CENSORED: Outcome.MISSING,
     ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE: Outcome.MISSING,
     ReasonCode.NON_FINITE_VALUE: Outcome.INCOMPATIBLE,
     ReasonCode.UNTIMED_OBSERVATION: Outcome.INCOMPATIBLE,
     ReasonCode.TIED_WINNING_TIME: Outcome.AMBIGUOUS,
+    ReasonCode.INSUFFICIENT_OBSERVATIONS: Outcome.MISSING,
     ReasonCode.REPEATED_TIME: Outcome.AMBIGUOUS,
     ReasonCode.TIED_WINNING_CANDIDATE: Outcome.AMBIGUOUS,
 }

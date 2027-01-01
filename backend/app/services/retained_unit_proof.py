@@ -11,9 +11,9 @@ import numpy as np
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.models.domain import MeasurementType, MetricMapping, Unit, UnitResolutionState
 from app.schemas.catalogue_readiness import PilotMetricApproval
-from app.services.channel_cells import reported_values
 from app.services.channel_fetch import StoredChannel
 from app.services.gas_flow_check import check_reported_channel_binding
+from app.services.reported_values import reported_values
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import UnitResolver
 

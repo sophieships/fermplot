@@ -215,12 +215,14 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                         )
                         assert unknown_mapping.measurement_type_id is None
                         assert unknown_mapping.resolution_method == "unresolved"
-                        assert (
+                        channel = (
                             db.query(MeasurementChannel)
-                            .filter(MeasurementChannel.metric_mapping_id == unknown_mapping.id)
-                            .count()
-                            == 0
+                            .filter_by(metric_mapping_id=unknown_mapping.id)
+                            .one()
                         )
+                        assert channel.workspace_id == workspace_id
+                        assert channel.measurement_type_id is None
+                        assert channel.column_name == private_column
 
                 assert db.query(MeasurementType).count() == metric_count
                 assert (

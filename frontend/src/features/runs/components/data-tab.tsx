@@ -56,7 +56,9 @@ import {
 } from '@/lib/series-identity';
 import { processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { EndpointTable } from './endpoint-table';
 import { readingInspector } from './reading-inspector';
+import { ReportedNotice } from './reported-notice';
 
 const RunOverlayChart = dynamic(
   () => import('./run-overlay-chart').then((module) => module.RunOverlayChart),
@@ -97,12 +99,15 @@ export function DataTab({
     [pointHour]
   );
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
-  const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
+  const [zoom, setZoom] = useState<{ domain: ChartWindow; window: ChartWindow | null } | null>(
+    null
+  );
+  const visibleWindow = zoom?.window ?? null;
   const [previousRunId, setPreviousRunId] = useState(runId);
   if (previousRunId !== runId) {
     setPreviousRunId(runId);
     setSelection({});
-    setVisibleWindow(null);
+    setZoom(null);
   }
   // Derived, not stored in `selection`: an effect that writes it back leaves the first
   // render after a toggle holding the previous quality, which reads the wrong cache entry.
@@ -258,6 +263,27 @@ export function DataTab({
     [colorSlots, slotColor]
   );
   const domain = groups.find((group) => group.domain)?.domain ?? null;
+  // A windowed response has shorter series. Keep the original axis so a drag can leave it.
+  const onZoomChange =
+    groups.length === 1 && pointHour === null && domain
+      ? (window: ChartWindow | null) =>
+          setZoom((current) => ({ domain: current?.domain ?? domain, window }))
+      : undefined;
+  // A reset can be followed by another zoom before the debounced full read returns.
+  if (zoom && !visibleWindow && selection.start_hours === undefined && !refreshing && !error) {
+    setZoom(null);
+  }
+  const overlayVariables = useMemo(
+    () =>
+      selectedCodes.flatMap(
+        (code) => data?.variables.filter((entry) => entry.variable_name === code) ?? []
+      ),
+    [selectedCodes, data]
+  );
+  const overlayResults = useMemo(
+    () => overlay.results.filter((result) => selectedCodes.includes(result.metric_code)),
+    [overlay.results, selectedCodes]
+  );
   const groupDomains = useMemo(
     () =>
       new Map(
@@ -276,7 +302,7 @@ export function DataTab({
   const clockAvailable =
     panels.length > 0 && panels.every((panel) => seriesClockOriginMs(panel.descriptor) !== null);
   useEffect(() => {
-    if (groups.length > 1) setVisibleWindow(null);
+    if (groups.length > 1) setZoom(null);
   }, [groups.length]);
 
   if (loading) return <DataTabSkeleton />;
@@ -289,9 +315,6 @@ export function DataTab({
     );
   }
 
-  const overlayVariables = selectedCodes.flatMap((code) => {
-    return data.variables.filter((entry) => entry.variable_name === code);
-  });
   const flagged = panels.some(
     (panel) =>
       panel.flaggedPoints.length > 0 ||
@@ -333,7 +356,14 @@ export function DataTab({
           </Alert>
         )}
 
-        <UnitResolutionNotice warnings={data.warnings} excludedAssays={assayOverlay.excluded} />
+        <UnitResolutionNotice
+          warnings={data.warnings}
+          excludedAssays={assayOverlay.excluded}
+          displayedColumns={data.reported_variables?.flatMap((variable) => {
+            const first = variable.observation_origins[0];
+            return first?.kind === 'source_cell' ? [first.column_name] : [];
+          })}
+        />
 
         <MetricChipBar
           metrics={metrics}
@@ -388,7 +418,7 @@ export function DataTab({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setVisibleWindow(null);
+                  setZoom((current) => current && { ...current, window: null });
                   if (pointHour !== null) plot.clearPoint();
                 }}
               >
@@ -398,9 +428,27 @@ export function DataTab({
           </div>
         )}
 
-        <EligibilityExclusionNotice exclusions={availableExclusions} />
+        <ReportedNotice data={data} runId={runId} />
         <EligibilityExclusionNotice
-          exclusions={data.assay_eligibility_exclusions}
+          exclusions={availableExclusions.filter(
+            (entry) =>
+              !data.reported_variables?.some(
+                (v) =>
+                  v.acquisition_id === entry.acquisition_id &&
+                  v.display_only_reason === entry.ineligibility_reason
+              )
+          )}
+        />
+        <EligibilityExclusionNotice
+          exclusions={data.assay_eligibility_exclusions.filter(
+            (entry) =>
+              !data.reported_assays?.some(
+                (v) =>
+                  v.acquisition_id === entry.acquisition_id &&
+                  v.metric_code === entry.variable_name &&
+                  v.display_only_reason === entry.ineligibility_reason
+              )
+          )}
           noun="assay observations"
         />
         <QualityExclusionNotice
@@ -413,6 +461,9 @@ export function DataTab({
           </p>
         )}
 
+        {data.endpoints?.length ? (
+          <EndpointTable readings={data.endpoints} truncated={data.endpoints_truncated} />
+        ) : null}
         {selectedCodes.length === 0 && (availableCodes.length > 0 || unavailable.length > 0) ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
@@ -438,7 +489,7 @@ export function DataTab({
               </div>
             )}
           </EmptyState>
-        ) : domain === null ? (
+        ) : domain === null && data.endpoints?.length ? null : domain === null ? (
           <RunDataEmptyState
             draft={draft}
             failedJobId={ingestion.failedJobId}
@@ -451,14 +502,13 @@ export function DataTab({
             runName={runName}
             data={data}
             variables={overlayVariables}
-            assayResults={overlay.results.filter((result) =>
-              selectedCodes.includes(result.metric_code)
-            )}
+            assayResults={overlayResults}
             samples={overlay.samples}
             events={events}
             slotColor={slotColor}
             seriesSlots={colorSlots.series}
-            onZoomChange={pointHour === null ? setVisibleWindow : undefined}
+            onZoomChange={onZoomChange}
+            zoom={zoom}
             logMetrics={plot.logMetrics}
             onMetricScaleChange={plot.setMetricScale}
             xDomains={groupDomains}
@@ -479,7 +529,8 @@ export function DataTab({
                       )}
                       originLabel={groupIndex > 0 ? group.label : undefined}
                       groupId={`run-panels-${runId}-${group.key}`}
-                      xDomain={groupDomains.get(group.key) ?? group.domain}
+                      xDomain={zoom?.domain ?? groupDomains.get(group.key) ?? group.domain}
+                      visibleWindow={onZoomChange ? visibleWindow : undefined}
                       xMode={
                         seriesClockOriginMs(group.descriptor) === null ? 'relative' : plot.xMode
                       }
@@ -505,9 +556,7 @@ export function DataTab({
                         },
                       }}
                       onViewAsTable={(slot) => setTableSlot(panels.indexOf(group.panels[slot]))}
-                      onZoomChange={
-                        groups.length === 1 && pointHour === null ? setVisibleWindow : undefined
-                      }
+                      onZoomChange={onZoomChange}
                       logMetrics={plot.logMetrics}
                       onMetricScaleChange={plot.setMetricScale}
                     />

@@ -26,6 +26,16 @@ removed job cannot publish. The response worker shares its workspace slots,
 storage reservations, evaluator and publication transaction with experiment jobs.
 Published analysis runs, results and input manifests survive removal.
 
+## Calculation evidence
+
+A scalar may carry one versioned `formula`. It embeds a second definition or
+a factor with its unit. Both inputs use one snapshot, storage reservation,
+combined observation limit and publication. The review covers the copied
+definitions. Retained observations identify their side in `input_key`.
+The result includes `calculated` with a readable formula, input values, times,
+sample IDs, exclusion reasons and the count beyond the displayed evidence limit.
+Compare and run exports use that published result.
+
 ## Growth review
 
 Run quantities use the same scalar and balance
@@ -36,7 +46,9 @@ Both report doubling time as ln(2) divided by the fitted rate when it is positiv
 
 Opening the editor requests `GET /inputs`. It lists distinct approved acquisitions
 and proposes an interval with the [growth search](../scientific-methods.md#scalar-methods)
-on the selected qualities. No fit is reported at this step. The scatter plot keeps
+on the selected qualities. A clock gap that overlaps the proposed window sets
+`clock_gap` and withholds the suggestion. A manually selected interval is checked
+independently. The result counts skipped values in its window. No fit is reported at this step. The scatter plot keeps
 up to 400 points per series. The evaluator always reads the full series.
 
 A reviewed growth declaration pins one acquisition, metric, assay method where
@@ -60,8 +72,9 @@ and its `stale_reasons` belong to that published value. Delegated exports omit
 these declarations.
 
 A closer censored harvest observation withholds the titer and preserves the
-limit and direction. A missing numeric result may leave an earlier eligible
-observation within tolerance. The reported time identifies it.
+limit and direction. An explicit non-detect also withholds the selected endpoint.
+An earlier non-detect permits a measured final value. An empty cell does not
+supply a candidate. The reported time identifies the selected observation.
 
 `GET /readings?analysis_id=…&offset=0` reads at most 200 observations per
 page from the retained analysis. The first page also holds a reduced plot

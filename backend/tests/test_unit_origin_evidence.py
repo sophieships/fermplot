@@ -88,7 +88,8 @@ def test_a_dash_is_no_unit_and_records_no_origin(ingest_env, client):
 
     mapping = mapping_for(run_id, "Glucose (-)")
     assert (mapping.unit_resolution, mapping.unit_origin) == ("explicit_unresolved", None)
-    assert channel_rows(run_id, "Glucose (-)") == []
+    (reported,) = channel_rows(run_id, "Glucose (-)")
+    assert reported.value == [13.0]
 
 
 @pytest.mark.parametrize("header", ["pH", f"pH ({' ' * 50})"])

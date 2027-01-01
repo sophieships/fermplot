@@ -39,7 +39,7 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
 
 
 @pytest.mark.integration
-def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, client):
+def test_unresolved_unit_symbol_keeps_the_source_values_for_the_plot(ingest_env, client):
     run_id = create_run("unresolved-unit-run")
     detail = ingest(
         client,
@@ -54,8 +54,7 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
     assert mapping.unit_id is None
     assert mapping.unit_symbol_raw == "grams/L"
 
-    assert channel_rows(run_id, "Glucose (grams/L)") == []
-    assert "glucose" not in curated_codes(run_id)
+    assert channel_rows(run_id, "Glucose (grams/L)")[0].value == [13.0, 15.0]
     assert detail["step_details"]["normalize"]["unresolved_units"] == {
         "row_count": 2,
         "columns": [
@@ -68,7 +67,6 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
         ],
     }
     assert any("unit symbol matched no unit" in w for w in detail["result"]["warnings"])
-    # The uncurated-column warning must not overwrite the detected columns the job reports.
     assert detail["result"]["columns_detected"] == [
         "Time (h)",
         "Glucose (grams/L)",
@@ -80,6 +78,9 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
         headers={"Authorization": ingest_env},
     ).json()
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
+    column = next(v for v in data["reported_variables"] if v["unit"] == "grams/L")
+    assert column["values"] == [13.0, 15.0]
+    assert column["display_only_reason"] == "reported_unit_unresolved"
     assert warning["count"] == 2
     assert warning["detail"] == [
         {

@@ -8,6 +8,8 @@ import { runDataQueryKey, runDataRunKey } from './run-data-query';
  * revision is a new key and the old one is dropped rather than refetched in place.
  */
 export const runKeys = {
+  vessels: (scopeKey: string) => ['vessels', scopeKey] as const,
+  scale: (scopeKey: string, runId: string) => ['scale', scopeKey, runId] as const,
   followUps: (scopeKey: string, ids: readonly string[], experiment?: string) =>
     ['follow-ups', scopeKey, ids, experiment] as const,
   sheets: (scopeKey: string, ids: readonly string[]) => ['vessel-sheets', scopeKey, ids] as const,

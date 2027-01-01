@@ -292,9 +292,9 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
         4.0,
     )
     assert (censored["value"], censored["observation_hours"], censored["distance_hours"]) == (
-        2.0,
-        8.0,
-        2.0,
+        None,
+        10.0,
+        0.0,
     )
 
     exported = client.get(f"/api/runs/{run_id}/export?include=assays", headers=headers)
@@ -340,7 +340,8 @@ def _analyser_results(fixture, values, *, source=True) -> list:
                     unit=db.get(Unit, metric.default_unit_id),
                     resolver=load_unit_resolver(db),
                     catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
-                    value_numeric=value,
+                    value_numeric=None if isinstance(value, str) else value,
+                    value_text=value if isinstance(value, str) else None,
                     method="analyser",
                     data_source_id=imported[0].id if source else None,
                     acquisition_source_segment=imported[1],
@@ -444,3 +445,75 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
     assert response.status_code == 200, response.text
     [cell] = response.json()["at_time_results"]
     assert (cell["series_count"], cell["value"]) == (1, 1.0)
+
+
+@pytest.mark.parametrize(("censored", "expected"), [(0, 7.4), (1, None)])
+def test_a_last_sample_cannot_be_replaced_by_an_earlier_number(scalar_fixture, censored, expected):
+    fixture = scalar_fixture
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"] = {
+        "metric_id": str(fixture.spec.input.metric_id),
+        "source_kind": "assay_results",
+        "assay_method": "analyser",
+    }
+    payload["calculation"] = {"method": "last:v1"}
+    fixture.spec = ScientificSpecV1.model_validate(payload)
+    ids = _analyser_results(fixture, [(0.0, 0.05), (72.0, 7.4)])
+    _censor(ids[censored], "left", session=partial(Session, fixture.engine))
+    prepared, _ = prepare(fixture)
+    result = prepared.context.result
+    assert result.value == expected
+    assert result.reason == ("result_censored" if expected is None else None)
+
+
+def test_manual_result_without_enough_sample_is_an_endpoint(scalar_fixture):
+    fixture = scalar_fixture
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"] = {
+        "metric_id": str(fixture.spec.input.metric_id),
+        "source_kind": "assay_results",
+        "assay_method": "analyser",
+    }
+    payload["calculation"] = {"method": "last:v1"}
+    fixture.spec = ScientificSpecV1.model_validate(payload)
+    _analyser_results(fixture, [(24.0, 5.0), (72.0, "QNS")], source=False)
+    prepared, _ = prepare(fixture)
+    result = prepared.context.result
+    assert (result.value, result.reason, result.time_hours) == (None, "endpoint_unreadable", 72)
+
+
+@pytest.mark.parametrize(
+    ("operation", "limit", "value"),
+    [("difference:v1", 0.1, None), ("scale:v1", 3.0, None), ("scale:v1", 0.1, 0.002)],
+)
+def test_detection_limits_are_assessed_before_combining_sources(
+    scalar_fixture, operation, limit, value
+):
+    fixture = scalar_fixture
+    raw = fixture.spec.model_dump(mode="json")
+    unit = raw["output"]["unit_id"]
+    assay = dict(
+        metric_id=raw["input"]["metric_id"], source_kind="assay_results", assay_method="analyser"
+    )
+    _, bound = _analyser_results(fixture, [(1.0, 2.0), (2.0, limit)])
+    _censor(bound, "left", session=partial(Session, fixture.engine))
+    formula = dict(left_name="Product", operation=operation, input_unit_id=unit)
+    if operation == "difference:v1":
+        formula["right"] = dict(
+            name="Substrate",
+            input=assay,
+            method="last:v1",
+            unit_id=unit,
+            quality=["good"],
+            window={"kind": "all"},
+        )
+    else:
+        raw.update(input=assay, calculation={"method": "max:v1"})
+        formula.update(factor=0.001, factor_unit="1")
+    fixture.spec = ScientificSpecV1.model_validate({**raw, "formula": formula})
+    prepared, _ = prepare(fixture)
+    context = prepared.context
+    assert context.result.value == value
+    assert context.censoring_bounds.left_count == int(value is None)
+    if value is None:
+        assert context.result.reason == "calculation_censored"

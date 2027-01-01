@@ -348,6 +348,108 @@ Calculation = Annotated[
 ]
 
 
+class Operand(Closed):
+    """A named summary copied by value, never a lookup of another result."""
+
+    name: Annotated[Label, Field(max_length=100)]
+    input: SpecInput
+    window: Annotated[AllWindow | IntervalWindow, Field(discriminator="kind")]
+    quality: tuple[SelectableQuality, ...]
+    method: Literal["last:v1", "sample_mean:v1", "min:v1", "max:v1"]
+    unit_id: UUID
+
+    def specification(self) -> ScientificSpecV1:
+        return ScientificSpecV1(
+            input=ScalarSpecInput.model_validate(self.input.model_dump()),
+            selection=SpecSelection(quality=self.quality, window=self.window),
+            calculation=ParameterlessCalculation(method=self.method),
+            output=SpecOutput(unit_id=self.unit_id),
+        )
+
+
+POINT_METHODS = frozenset(
+    {"change:v1", "log_change:v1", "two_point_rate:v1", "two_point_log_rate:v1"}
+)
+
+
+OBSERVED_METHODS = frozenset(
+    {"first_reach:v1", "episodes:v1", "duration:v1", "after_peak:v1", "area:v1", "viable_area:v1"}
+)
+
+
+class Formula(Closed):
+    """A single operation with explicit observation units and no nesting."""
+
+    operation: Literal[
+        "sum:v1",
+        "difference:v1",
+        "ratio:v1",
+        "scale:v1",
+        "series_ratio:v1",
+        "series_difference:v1",
+        "linear:v1",
+        "change:v1",
+        "log_change:v1",
+        "two_point_rate:v1",
+        "two_point_log_rate:v1",
+        "change_difference:v1",
+        "first_reach:v1",
+        "episodes:v1",
+        "duration:v1",
+        "after_peak:v1",
+        "area:v1",
+        "viable_area:v1",
+    ]
+    input_unit_id: UUID
+    left_name: Annotated[Label, Field(max_length=100)]
+    right: Operand | None = None
+    threshold: FiniteNumber | None = Field(default=None, exclude_if=lambda v: v is None)
+    comparison: Literal["above", "below", "at_least", "at_most"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    gap_hours: FiniteNumber | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
+    intercept: FiniteNumber | None = Field(default=None, exclude_if=lambda v: v is None)
+    factor: FiniteNumber | None = None
+    factor_unit: Literal["1", "g/L per OD"] | None = None
+
+    @model_validator(mode="after")
+    def _operands(self) -> Formula:
+        threshold = self.operation in {
+            "first_reach:v1",
+            "episodes:v1",
+            "duration:v1",
+            "viable_area:v1",
+        }
+        if threshold != (self.threshold is not None) or threshold != (self.comparison is not None):
+            raise ValueError("Choose a threshold and a comparison for threshold methods only.")
+        if (self.operation in {"duration:v1", "area:v1", "viable_area:v1"}) != (
+            self.gap_hours is not None
+        ):
+            raise ValueError("Duration and integration need a maximum gap in hours.")
+        if self.operation == "viable_area:v1":
+            if self.threshold is None or not 0 <= self.threshold <= 100:
+                raise ValueError("Choose a viability threshold from 0 to 100 percent.")
+        elif self.operation in POINT_METHODS | OBSERVED_METHODS:
+            if (
+                self.right
+                or self.factor is not None
+                or self.factor_unit
+                or self.intercept is not None
+            ):
+                raise ValueError("This calculation uses one measured series.")
+            return self
+        if (self.operation == "linear:v1") != (self.intercept is not None):
+            raise ValueError("Enter an intercept for a linear conversion, including zero.")
+        if self.operation in {"scale:v1", "linear:v1"}:
+            if self.right or self.factor is None or not self.factor_unit:
+                raise ValueError("Choose a factor and its unit.")
+        elif self.right is None or self.factor is not None or self.factor_unit is not None:
+            raise ValueError("Choose a second quantity.")
+        else:
+            self.right.specification()
+        return self
+
+
 @choice_bearing()
 class ScientificSpecV1(Closed, ResponseModel):
     """The complete effective specification of one scalar response."""
@@ -359,6 +461,7 @@ class ScientificSpecV1(Closed, ResponseModel):
     selection: SpecSelection = Field(default_factory=SpecSelection)
     calculation: Calculation
     output: SpecOutput
+    formula: Formula | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -375,6 +478,30 @@ class ScientificSpecV1(Closed, ResponseModel):
             raise ValueError(
                 "rate:v1 requires a catalog rate unit and its own reviewed input basis"
             )
+        if self.formula and (
+            not isinstance(self.calculation, ParameterlessCalculation)
+            or self.input.titer_basis not in (None, "concentration")
+            or self.output.dimensionless
+        ):
+            raise ValueError("Choose a summary of measured values with a catalog unit.")
+        if self.formula and self.formula.operation == "viable_area:v1":
+            if not self.formula.right or self.formula.right.window != self.selection.window:
+                raise ValueError("Use the same time window for cell density and viability.")
+        if self.formula and self.formula.operation == "change_difference:v1":
+            right = self.formula.right
+            if (
+                not right
+                or right.window.kind != "interval"
+                or right.window.start_hours >= right.window.end_hours
+            ):
+                raise ValueError("Choose two reading times for the second change.")
+        if self.formula and (
+            self.formula.operation in POINT_METHODS
+            or self.formula.operation == "change_difference:v1"
+        ):
+            window = self.selection.window
+            if not isinstance(window, IntervalWindow) or window.start_hours >= window.end_hours:
+                raise ValueError("Choose two distinct reading times in increasing order.")
         is_event_method = self.calculation.method == "event_value:v1"
         is_event_window = self.selection.window.kind == "event"
         if is_event_method and not is_event_window:
@@ -386,6 +513,8 @@ class ScientificSpecV1(Closed, ResponseModel):
 
 def evaluator_input_basis(spec: ScientificSpecV1) -> SpecOutput:
     """Return the observation conversion target independently of the result identity."""
+    if spec.formula:
+        return SpecOutput(unit_id=spec.formula.input_unit_id)
     if isinstance(spec.calculation, RateCalculation):
         return spec.calculation.parameters.input_basis
     return spec.output

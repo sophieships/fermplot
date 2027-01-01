@@ -19,8 +19,15 @@ from app.schemas.retained_inputs import ResolverReason, RetainedObservation
 from app.schemas.retained_numbers import RetainedNumber
 from app.services.acquisitions import source_cell_origin
 from app.services.balance_clock import balance_hours
-from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells, reported_values
-from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, StoredChannel
+from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells
+from app.services.channel_fetch import (
+    EPOCH,
+    MICROSECOND,
+    NO_INSTANT,
+    StoredChannel,
+)
+from app.services.import_windows import ImportWindows
+from app.services.reported_values import reported_values
 from app.services.retained_reservation import text_bytes
 from app.services.retained_snapshot import MAX_RECORD_BYTES, ORIGIN_ADAPTER, RecordContext
 from app.services.retained_storage import RetainedStorageError
@@ -124,15 +131,10 @@ class ChannelInputs:
         )
         self._prepared = [_Prepared(stored) for stored in self._cells.channels]
         self._exclusions = []
-        gaps = {row.channel.acquisition_id for row in self._cells.channels if row.import_gap}
         for stored in self._cells.channels:
             channel = stored.channel
             source = channel.source_unit_id
-            if channel.acquisition_id in gaps:
-                exclusion = "import_gap"
-            elif channel.unit_id != approval.canonical_unit_id or not approval.admits_source(
-                source
-            ):
+            if channel.unit_id != approval.canonical_unit_id or not approval.admits_source(source):
                 exclusion = "source_unit_not_approved"
             elif source is not None and source in log_incompatible:
                 exclusion = "log_unit_incompatible"
@@ -158,7 +160,7 @@ class ChannelInputs:
         return {
             self._cells.channels[index].channel.acquisition_id
             for index in np.unique(self._cells.channel[self._admitted()]).tolist()
-        } | {row.channel.acquisition_id for row in self._cells.channels if row.import_gap}
+        }
 
     def eligible_spans(
         self, origin: datetime | None, absolute: Set[UUID]
@@ -192,6 +194,26 @@ class ChannelInputs:
                 low, high = spans.get(identity, (math.inf, -math.inf))
                 spans[identity] = min(low, *bounds), max(high, *bounds)
         return spans
+
+    def apply_clock_gaps(self, start: float | None, end: float | None) -> None:
+        """Choose the acquisition first, so phase and event times are on its clock."""
+        gaps = ImportWindows(self._db, self._workspace_id)
+        blocked = {
+            row.channel.acquisition_id
+            for row in self._cells.channels
+            if row.import_gap
+            and gaps.overlaps(
+                self._run_id,
+                row.channel.ingestion_job_id,
+                row.channel.column_name,
+                self._metric_code,
+                start,
+                end,
+            )
+        }
+        for index, row in enumerate(self._cells.channels):
+            if row.channel.acquisition_id in blocked:
+                self._exclusions[index] = "import_gap"
 
     def records(self, context: RecordContext) -> Iterator[RetainedObservation]:
         """Yield every point's complete record in source-cell order."""

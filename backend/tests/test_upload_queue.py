@@ -25,7 +25,7 @@ from app.models.domain import (
 )
 from app.services import upload_storage
 from app.workers import job_queue
-from app.workers.ingestion import INGESTION_KIND, IngestionWorker, ingestion_loop
+from app.workers.ingestion import INGESTION_KIND, ingestion_loop
 from tests.channel_rules_fixtures import apply
 from tests.database_synchronization import wait_for_blocked_session, wait_for_lock_waiters
 from tests.layout_profile_fixtures import document, timestamp, value
@@ -254,20 +254,22 @@ def test_reinterpretation_conflict_refuses_before_any_write(uploads, tmp_path):
     assert _reservation_states(engine) == ["published", "abandoned"]
 
 
-def _failed_pacific_upload(client, engine):
+def _failed_pacific_upload(client, engine, actor):
     run_id = _new_run(engine)
-    content = NAIVE_CSV.replace(b"OD 600", b"Zzyzx Flux (zz)")
+    content = NAIVE_CSV
     pacific = _attached(client, run_id, content=content, timezone="America/Los_Angeles")
-    with Session(engine) as db:
-        worker = IngestionWorker(db, heartbeat_session_factory=None)
-        job = worker.run_once()
-        assert job is not None and job.id == UUID(pacific["job_id"])
+    membership = membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)
+    with Session(engine) as db, db.begin():
+        db.get_one(WorkspaceMembership, membership).is_active = False
+    assert ingestion_loop(engine).run_once()
+    with Session(engine) as db, db.begin():
+        db.get_one(WorkspaceMembership, membership).is_active = True
     first = client.get(f"/api/ingestions/{pacific['job_id']}")
     assert first.status_code == 200, first.text
     failed = first.json()
     assert failed["status"] in ("failed", "dead_letter")
     assert failed["retry_allowed"] is True
-    assert failed["error_code"] == "no_columns_matched_metric_catalog"
+    assert failed["error_code"] == "authority_revoked"
     return run_id, content, failed
 
 
@@ -280,7 +282,13 @@ def _failed_profile_uploads(client, engine, tmp_path):
     content = f"{header}\n2025-01-15T08:00:00,,0.1\n".encode()
     layout = document(columns, [timestamp(), value(), value()])
     staged_example = _staged(client, {}, "example.csv", example)
-    profile_id, first = _approved_revision(client, {}, staged_example, layout)
+    profile_id, first = _approved_revision(
+        client,
+        {},
+        staged_example,
+        layout,
+        channels={unbound_channel: {"action": "ignore", "reason": "not_wanted"}},
+    )
     run_id = _new_run(engine)
     failed = []
     for zone in ("America/Los_Angeles", "UTC"):
@@ -340,7 +348,7 @@ def _assert_only_active_job(engine, run_id, job_id, source_id):
 def test_reactivation_refuses_another_active_interpretation(
     source_preview_worker, uploads, tmp_path, operation
 ):
-    client, engine, _ = uploads
+    client, engine, actor = uploads
     if operation == "channel-rules":
         run_id, failed, utc, newer = _failed_profile_uploads(client, engine, tmp_path)
         repaired = apply(client, {}, utc["data_source_id"], newer)
@@ -349,7 +357,7 @@ def test_reactivation_refuses_another_active_interpretation(
         utc_job_id = active["id"]
         response = apply(client, {}, failed["data_source_id"], newer)
     else:
-        run_id, content, failed = _failed_pacific_upload(client, engine)
+        run_id, content, failed = _failed_pacific_upload(client, engine, actor)
         active = _attached(client, run_id, content=content, timezone="UTC")
         utc_job_id = active["job_id"]
         response = _reactivate(client, run_id, content, failed, operation)
@@ -396,8 +404,8 @@ def test_concurrent_channel_rules_applies_admit_only_one_interpretation(
 
 @pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload"])
 def test_concurrent_upload_and_reactivation_lock_the_run_first(uploads, operation):
-    client, engine, _ = uploads
-    run_id, content, failed = _failed_pacific_upload(client, engine)
+    client, engine, actor = uploads
+    run_id, content, failed = _failed_pacific_upload(client, engine, actor)
 
     with ThreadPoolExecutor(max_workers=2) as pool, Session(engine) as blocker:
         blocker.execute(select(Run.id).where(Run.id == UUID(run_id)).with_for_update())

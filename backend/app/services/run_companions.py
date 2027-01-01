@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import islice
 from typing import NamedTuple, TypedDict, cast
 from uuid import UUID
 
@@ -25,7 +26,7 @@ from app.models.domain import (
 )
 from app.models.run_events import event_order
 from app.schemas.runs import KindedRunEventSummary, ProcessPhaseRead, RunEventSummary
-from app.schemas.samples import CanonicalStatus, SampleRead
+from app.schemas.samples import CanonicalStatus, EndpointReading, SampleRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.assay_reads import (
     assay_projection,
@@ -33,9 +34,11 @@ from app.services.assay_reads import (
     canonical_status,
     sample_read,
 )
+from app.services.endpoint_readings import readings
 from app.services.run_frame_hours import sample_run_hours
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import (
+    REPORTABLE_REASONS,
     RESULT_CENSORED,
     assay_import_gap,
     run_assay_ineligibility_reason,
@@ -57,12 +60,15 @@ class AssaySelection(NamedTuple):
 
 class _RunCompanions(TypedDict):
     samples: list[SampleRead]
+    endpoints: list[EndpointReading]
+    endpoints_truncated: bool
     assay_projection_count: int
     assay_eligibility_exclusions: list[dict[str, object]]
     assay_quality_exclusions: list[dict[str, object]]
     sample_total: int
     assay_result_total: int
     assay_censored_total: int
+    reported_assay_total: int
     events: list[KindedRunEventSummary]
     phases: list[ProcessPhaseRead]
 
@@ -77,6 +83,7 @@ class RunAssayPlotRecord:
     metric_display_name: str
     canonical_status: CanonicalStatus
     unit_symbol: str | None
+    display_only_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +243,7 @@ def read_run_assay_observations(
         )
         .outerjoin(
             effective_unit,
-            effective_unit.id == _assay_effective_unit(),
+            effective_unit.id == assay_effective_unit(),
         )
         .with_entities(
             Acquisition,
@@ -287,7 +294,7 @@ def read_run_assay_observations(
         )
 
 
-def _assay_effective_unit() -> ColumnElement[UUID | None]:
+def assay_effective_unit() -> ColumnElement[UUID | None]:
     return cast(
         ColumnElement[UUID | None],
         func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id),
@@ -304,7 +311,7 @@ def assay_eligibility_rows(
         AssayResult.acquisition_id,
         AssayResult.measurement_type_id,
         MeasurementType.code.label("variable_name"),
-        _assay_effective_unit().label("unit_id"),
+        assay_effective_unit().label("unit_id"),
         reason.label("ineligibility_reason"),
     )
     return (
@@ -321,7 +328,7 @@ def assay_quality_rows(
     qualities: Sequence[str],
 ) -> list[Row[Acquisition, MeasurementType, UUID | None, str | None, int | None, str, int, UUID]]:
     """Count eligible independent assays outside the selected qualities by run and series."""
-    effective_unit = _assay_effective_unit()
+    effective_unit = assay_effective_unit()
     method = cast(
         ColumnElement[str | None], func.coalesce(AssayResult.method, MeasurementType.method)
     )
@@ -392,6 +399,7 @@ class AssayDescriptors:
     def describe_rows(
         self,
         rows: Iterable[tuple[AssayResult, MeasurementType, Unit | None, Unit | None, Acquisition]],
+        reasons: Mapping[UUID, str] | None = None,
     ) -> list[RunAssayPlotRecord]:
         """Attach plot descriptors and canonical status to stored results."""
         return [
@@ -402,12 +410,15 @@ class AssayDescriptors:
                     acquisition,
                     metric,
                     result.measurement_type_version,
-                    result.canonical_unit_id or metric.default_unit_id,
+                    result.unit_id
+                    if reasons is not None
+                    else result.canonical_unit_id or metric.default_unit_id,
                     result.method or metric.method,
                 ),
                 metric_code=metric.code,
                 metric_display_name=metric.name,
                 canonical_status=canonical_status(result, metric),
+                display_only_reason=reasons[result.id] if reasons is not None else None,
                 unit_symbol=unit.symbol if unit is not None else None,
             )
             for result, metric, unit, _, acquisition in rows
@@ -424,12 +435,15 @@ def read_run_companions(
     qualities: Sequence[str],
     start_hours: float | None,
     end_hours: float | None,
-) -> tuple[_RunCompanions, list[RunAssayPlotRecord], list[RunAssayPlotRecord]]:
+) -> tuple[
+    _RunCompanions, list[RunAssayPlotRecord], list[RunAssayPlotRecord], list[RunAssayPlotRecord]
+]:
     """Read independent assay observations and chart annotations in the same snapshot.
 
     A censored result is counted under ``result_censored`` and returned only on
     ``assay_censored_results``, apart from the eligible ``assay_results``.
     """
+    endpoints = list(islice(readings(db, run_id), COMPANION_ROW_LIMIT + 1))
     samples = db.query(Sample).filter(Sample.run_id == run_id)
     assays, projection, reason = assay_selection(
         db, [run_id], metric_codes=metric_codes, start_hours=start_hours, end_hours=end_hours
@@ -449,6 +463,20 @@ def read_run_companions(
         censored.add_columns(Acquisition).order_by(AssayResult.id).limit(COMPANION_ROW_LIMIT).all()
     )
     unit_ids = {row[1].default_unit_id for row in [*assay_rows, *censored_rows]}
+    reported = independent.filter(
+        reason.in_(REPORTABLE_REASONS),
+        AssayResult.quality.in_(qualities),
+        AssayResult.value_numeric.is_not(None),
+    )
+    reported_rows = (
+        reported.add_columns(Acquisition, reason)
+        .order_by(AssayResult.id)
+        .limit(COMPANION_ROW_LIMIT)
+        .all()
+        if eligibility_groups
+        else []
+    )
+    unit_ids.update(row[0].unit_id for row in reported_rows)
     unit_ids.update(row.unit_id for row in quality_groups)
     unit_ids.update(row.unit_id for row in eligibility_groups)
     units = (
@@ -491,6 +519,8 @@ def read_run_companions(
         dict(row._mapping, unit=units.get(row.unit_id)) for row in eligibility_groups
     ]
     companions: _RunCompanions = {
+        "endpoints": endpoints[:COMPANION_ROW_LIMIT],
+        "endpoints_truncated": len(endpoints) > COMPANION_ROW_LIMIT,
         "samples": [
             sample_read(row) for row in samples.order_by(Sample.id).limit(COMPANION_ROW_LIMIT).all()
         ],
@@ -499,6 +529,9 @@ def read_run_companions(
         "assay_quality_exclusions": quality_exclusions,
         "sample_total": samples.count(),
         "assay_result_total": assay_total,
+        "reported_assay_total": reported.count()
+        if len(reported_rows) == COMPANION_ROW_LIMIT
+        else len(reported_rows),
         "assay_censored_total": assay_censored_total,
         "events": read_cohort_events(db, [str(run_id)], kinded_run_event_summary)[str(run_id)],
         "phases": read_cohort_phases(db, [str(run_id)])[str(run_id)],
@@ -507,4 +540,8 @@ def read_run_companions(
         companions,
         descriptors.describe_rows(assay_rows),
         descriptors.describe_rows(censored_rows),
+        descriptors.describe_rows(
+            [(r, m, u, c, a) for r, m, u, c, a, _ in reported_rows],
+            {r.id: why for r, _, _, _, _, why in reported_rows if why is not None},
+        ),
     )

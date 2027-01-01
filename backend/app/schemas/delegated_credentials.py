@@ -55,6 +55,15 @@ class DelegatedCredentialCreate(BaseModel):
                 )
         elif self.run_ids:
             raise ValueError("run_ids belong only to a fixed-run credential")
+        if "files:stage" in self.scopes and (
+            self.scopes != ["files:stage"]
+            or self.role_ceiling != "technician"
+            or self.resource_mode != "workspace"
+            or not self.name.strip()
+        ):
+            raise ValueError(
+                "Use a named, upload-only workspace credential with a technician ceiling"
+            )
         if "artifacts:draft" in self.scopes and self.role_ceiling == "viewer":
             raise ValueError("the draft scope requires at least a technician ceiling")
         if "experiments:draft" in self.scopes and self.role_ceiling != "scientist":

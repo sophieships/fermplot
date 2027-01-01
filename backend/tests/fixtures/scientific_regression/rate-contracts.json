@@ -381,7 +381,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 6,
+        "evaluator_version": 7,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -613,7 +613,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 6,
+        "evaluator_version": 7,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -729,7 +729,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 6,
+          "evaluator_version": 7,
           "fit": {
             "n": 3,
             "r_squared": {
@@ -834,7 +834,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 6,
+          "evaluator_version": 7,
           "fit": {
             "n": 3,
             "r_squared": {
@@ -937,7 +937,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 6,
+        "evaluator_version": 7,
         "fit": {
           "n": 3,
           "r_squared": {

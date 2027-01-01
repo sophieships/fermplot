@@ -21,6 +21,7 @@ from tests.unit_resolution_support import (
     ingest,
     mapping_for,
     prepare_ingest_env,
+    run_data_admission,
 )
 
 pytestmark = pytest.mark.integration
@@ -101,8 +102,11 @@ def test_the_seeded_catalog_cannot_convert_dissolved_oxygen_from_mmhg_to_percent
     )
     assert detail["status"] == "completed", detail
 
-    assert channel_rows(run_id, "DO (mmHg)") == []
-    assert detail["step_details"]["curate"]["rows_curated"] == 0
+    (source,) = channel_rows(run_id, "DO (mmHg)")
+    assert source.measurement_type_id is None and source.value == [40]
+    admitted, exclusions = run_data_admission(client, api_key, run_id)
+    assert admitted == {}
+    assert [(reason, count) for _, reason, count in exclusions] == [("mapping_unconfirmed", 1)]
     question = mapping_for(run_id, "DO (mmHg)")
     assert question.measurement_type_id is None
     assert question.candidates_json == ["do"]

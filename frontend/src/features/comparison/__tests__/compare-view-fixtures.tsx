@@ -26,7 +26,9 @@ import { cohortXDomain } from '../lib/compare-cohort';
 import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
 
 export const COMPARE = '/api/runs/compare';
-type CompareRequest = components['schemas']['RunComparisonRequest-Input'];
+export const METRICS = '/api/runs/compare/metrics';
+type CompareRequest = components['schemas']['ComparisonMetricSelection'] &
+  Partial<components['schemas']['RunComparisonRequest-Input']>;
 export const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 export const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
@@ -263,18 +265,23 @@ type CompareReply = RunComparisonResponse | Response | Promise<RunComparisonResp
 
 export function serveCompare(
   api: ApiFetchStub,
-  respond: (request: CompareRequest) => CompareReply
+  respond: RunComparisonResponse | ((request: CompareRequest) => CompareReply)
 ) {
-  api.on('post', COMPARE, ({ body }) => respond(body as CompareRequest));
+  const reply = ({ body }: { body: unknown }) =>
+    typeof respond === 'function' ? respond(body as CompareRequest) : respond;
+  api.on('post', COMPARE, reply);
+  api.on('post', METRICS, reply);
 }
 
 /** The body of each compare request sent, in order. */
 export const compared = (api: ApiFetchStub) =>
-  api.requestsTo('post', COMPARE).map(({ body }) => body as CompareRequest);
+  api.requests
+    .filter(({ path }) => path === COMPARE || path === METRICS)
+    .map(({ body }) => body as CompareRequest);
 
 /** The requests for the drawn series; the others only list the cohort's metrics. */
 export const plottedRequests = (api: ApiFetchStub) =>
-  compared(api).filter((body) => body.max_points_per_series !== 10);
+  api.requestsTo('post', COMPARE).map(({ body }) => body as CompareRequest);
 
 // happy-dom cannot paint a canvas, so the options handed to ECharts, and the patches merged
 // into a live chart through its instance, are what gets asserted.
@@ -369,6 +376,6 @@ export function stubCompareApi(): ApiFetchStub {
     }))
   );
   api.on('get', '/api/experiments', { experiments: [], total: 0, limit: 200, offset: 0 });
-  api.on('post', COMPARE, comparison([series(RUN_A), series(RUN_B)]));
+  serveCompare(api, comparison([series(RUN_A), series(RUN_B)]));
   return api;
 }

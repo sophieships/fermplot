@@ -370,3 +370,23 @@ def test_ambiguous_run_name_explains_why_previous_events_stay(logbook):
     review = _preview(logbook, file)
     assert "2 matches" in review["skipped"][0]["reason"]
     assert review["changes"][0]["keep"] == "Kept because multiple active runs have this name"
+
+
+def test_take_out_and_restore_an_event_file_keeps_handwritten_events(logbook):
+    client, headers, path = logbook
+    assert client.post(
+        f"{path}/events", headers=keyed(headers), json={"event_type": "Hand note"}
+    ).is_success
+    body = _csv("0,Inoculation\n2,Harvest")
+    _apply(logbook, body, _preview(logbook, body))
+    source = client.get(f"{path}/data-sources", headers=headers).json()["data_sources"][0]
+    change = f"/api/data-sources/{source['id']}/change"
+    for action, count in [("remove", 1), ("restore", 3)]:
+        review = client.post(change + "/preview", headers=headers, json={"action": action}).json()
+        assert review["impact"]["events"] == 2
+        assert client.post(
+            change,
+            headers=keyed(headers),
+            json={"action": action, "review": review["review"], "change_reason": "correction"},
+        ).is_success
+        assert len(client.get(f"{path}/events", headers=headers).json()["events"]) == count

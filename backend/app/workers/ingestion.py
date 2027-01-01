@@ -586,6 +586,7 @@ class IngestionWorker:
                 details = job.step_details or {}
                 scientific_rows = (
                     (details.get("assay_ingest") or {}).get("assay_results_created", 0)
+                    + (details.get("assay_ingest") or {}).get("endpoint_readings", 0)
                     if payload.kind == "assay"
                     else (details.get("curate") or {}).get("rows_curated", 0)
                 )
@@ -870,7 +871,8 @@ class IngestionWorker:
                 rows = sum(column.get("row_count") or 0 for column in uncurated)
                 if rows:
                     warnings.append(
-                        f"Left {rows} rows in {len(uncurated)} columns uncurated: {sentence}"
+                        f"Excluded {rows} rows in {len(uncurated)} columns "
+                        f"from calculations because {sentence}"
                     )
         replay = _step(details, "curation_replay")
         orphaned_action_ids = replay.get("orphaned_action_ids")

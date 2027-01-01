@@ -11,7 +11,7 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FigureButton, visibleOption } from '@/components/charts/figure-menu';
 import { NotePins } from '@/components/notes/note-pins';
 import type {
@@ -22,13 +22,19 @@ import type {
 import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { lightChartTheme, useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
+import {
+  type ChartWindow,
+  type DataZoomEvent,
+  dataZoomWindow,
+  keyboardWindow,
+} from './chart-window';
 import { EChart } from './echart';
 import type { YAxisScale } from './metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from './run-chart-height';
 import { drawnAxes } from './run-time-series-layout';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import { hasRunTimeSeriesPoints, type RunAssayOverlay } from './run-time-series-options';
+import { useChartZoom } from './use-chart-zoom';
 
 echarts.use([
   ToolboxComponent,
@@ -65,6 +71,7 @@ interface RunTimeSeriesChartProps {
   showLegend?: boolean;
   /** Fixed x bounds; omitted, the axis fits the data. */
   xDomain?: ChartWindow;
+  visibleWindow?: ChartWindow | null;
   /** Colour slot by series id or assay group key; omitted, series are coloured in plot order. */
   seriesSlots?: ReadonlyMap<string, number>;
 }
@@ -83,9 +90,11 @@ export function RunTimeSeriesChart({
   axisScales,
   showLegend,
   xDomain,
+  visibleWindow,
   seriesSlots,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
+  const controlsId = useId();
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -99,6 +108,7 @@ export function RunTimeSeriesChart({
   domainRef.current = domain;
   const eventsRef = useRef({
     datazoom: (event: DataZoomEvent) => zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
+    restore: () => zoomRef.current?.(null),
   });
 
   // A single axis is never measured: a rebuilt option resets the zoom, and its margins do not
@@ -120,23 +130,41 @@ export function RunTimeSeriesChart({
     return () => observer.disconnect();
   }, [needsWidth]);
 
-  const overlay: RunAssayOverlay | undefined =
-    assayResults && assayResults.length > 0
-      ? { results: assayResults, samples: samples ?? [] }
-      : undefined;
+  const overlay = useMemo<RunAssayOverlay | undefined>(
+    () =>
+      assayResults && assayResults.length > 0
+        ? { results: assayResults, samples: samples ?? [] }
+        : undefined,
+    [assayResults, samples]
+  );
 
-  const build = (theme: ReturnType<typeof lightChartTheme>) =>
-    buildRunTimeSeriesOption(data, layout, {
-      theme,
-      width,
-      overlay,
-      events,
-      axisScales,
-      showLegend,
-      xDomain,
-      seriesSlots,
-    });
-  const option = hasRunTimeSeriesPoints(data, overlay) ? build(theme) : null;
+  const build = useCallback(
+    (theme: ReturnType<typeof lightChartTheme>) =>
+      buildRunTimeSeriesOption(data, layout, {
+        theme,
+        width,
+        overlay,
+        events,
+        axisScales,
+        showLegend,
+        xDomain,
+        seriesSlots,
+      }),
+    [data, layout, width, overlay, events, axisScales, showLegend, xDomain, seriesSlots]
+  );
+  const option = useMemo(
+    () => (hasRunTimeSeriesPoints(data, overlay) ? build(theme) : null),
+    [data, overlay, build, theme]
+  );
+  useChartZoom(instance, option, domain, visibleWindow);
+
+  function navigate(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (!instance || !onZoomChange || event.altKey || event.ctrlKey || event.metaKey) return;
+    const next = keyboardWindow(event, domain, visibleWindow ?? domain);
+    if (!next) return;
+    event.preventDefault();
+    instance.dispatchAction({ type: 'dataZoom', startValue: next[0], endValue: next[1] });
+  }
 
   return (
     <div ref={containerRef}>
@@ -158,14 +186,28 @@ export function RunTimeSeriesChart({
         // On a wrapper: `echarts-for-react` spreads its own `{ height: 300 }` inline style
         // (`lib/core.js`), which beats a class on the chart element.
         <div className={`relative ${RUN_CHART_HEIGHT_CLASS}`}>
-          <EChart
-            echarts={echarts}
-            onChartReady={setInstance}
-            option={option}
-            notMerge={true}
-            onEvents={eventsRef.current}
-            style={{ height: '100%', width: '100%' }}
-          />
+          {onZoomChange && (
+            <span id={controlsId} className="sr-only">
+              Plus and minus zoom. Shift with left or right arrow pans.
+            </span>
+          )}
+          <div
+            role="img"
+            aria-label="Run overlay against elapsed hours"
+            aria-describedby={onZoomChange ? controlsId : undefined}
+            tabIndex={onZoomChange ? 0 : undefined}
+            onKeyDown={navigate}
+            className="size-full"
+          >
+            <EChart
+              echarts={echarts}
+              onChartReady={setInstance}
+              option={option}
+              notMerge={true}
+              onEvents={eventsRef.current}
+              style={{ height: '100%', width: '100%' }}
+            />
+          </div>
           <NotePins
             instance={instance}
             runClock={runClock}

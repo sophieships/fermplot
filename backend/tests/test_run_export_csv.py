@@ -31,7 +31,7 @@ def test_embedded_delimiters_and_line_breaks_survive_interleaved_channels(export
         "Second",
         '\'=A,"µ"\r\nB',
     ]
-    assert [row["value"] for row in rows] == ["-1.0", "", "3.0"]
+    assert [row["value"] for row in rows] == ["-1.0", "1.0", "3.0"]
     assert rows[1]["ineligibility_reason"] == "unit_evidence_unreviewed"
     assert (series[rows[2]["series_key"]]["column_name"], rows[2]["source_row_index"]) == (
         'value,"one"',

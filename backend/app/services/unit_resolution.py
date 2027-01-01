@@ -40,14 +40,10 @@ ASSAY_UNIT_INCOMPATIBLE_CODE = "assay_unit_incompatible"
 UNIT_INCOMPATIBLE_CODE = "unit_incompatible"
 UNIT_VALUE_NOT_FINITE_CODE = "unit_value_not_finite"
 
-# The two states a normalized row can hold that keep it out of the curated measurements,
-# each with the reason the reader is told. Curation and the reader-facing notice read one
-# definition, so a state can never be uncurated and silent.
 UNIT_NOTICE_REASONS: dict[str, str] = {
     UnitResolutionState.EXPLICIT_UNRESOLVED.value: "unresolved",
     UnitResolutionState.INCOMPATIBLE.value: "incompatible",
 }
-UNCURATABLE_UNIT_STATES = tuple(UNIT_NOTICE_REASONS)
 
 # Header-only spellings never override a catalogue entry or repair a rejected alias.
 _HEADER_ALIASES = {

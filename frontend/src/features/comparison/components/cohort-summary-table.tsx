@@ -15,6 +15,7 @@ import {
   type RefObject,
   useCallback,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -23,23 +24,26 @@ import {
 import { LineSample } from '@/components/charts/line-sample';
 import { ColumnValue } from '@/components/column-value';
 import { StatusBadge } from '@/components/ui/badge';
-import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
+
 import {
-  type CompareColumn,
   columnHeaderText,
   columnKey,
-  plottedUnits,
-  type SummaryValue,
+  meetingSheet,
+  rankRuns,
   summaryColumnFormat,
 } from '@/features/comparison/lib/compare-summary';
-import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
+import { dynamic } from '@/lib/dynamic';
 import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatDuration } from '@/lib/run-utils';
-import { exclusionReasonLabels } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol } from '@/lib/units';
+import {
+  type CohortSummaryTableProps,
+  type SummaryRow,
+  useSummaryRows,
+} from '../hooks/use-summary-rows';
+import type { MeetingColumn } from '../lib/meeting-columns';
 import { AddColumnPopover } from './add-column-popover';
-import type { CohortRun } from './cohort-strip';
 
 interface SummaryColumnMeta {
   align?: 'right';
@@ -55,29 +59,6 @@ const features = tableFeatures({
   // The sorted row model belongs on the feature set, not on `useTable`.
   sortedRowModel: createSortedRowModel(),
 });
-
-interface SummaryCell extends SummaryValue {
-  note: string | null;
-  atTime?: AtTimeResult;
-}
-
-type ComparisonTimeResult = NonNullable<RunComparisonResponse['at_time_results']>[number];
-type AtTimeResult = Extract<ComparisonTimeResult, { run_id: string }>;
-
-function emptyCellNote({ reason, series_count, tie_count }: AtTimeResult): string | null {
-  if (reason === null) return null;
-  if (reason === 'multiple_series') return `${series_count} series · withheld`;
-  if (reason === 'tie') return `${tie_count} tied`;
-  return exclusionReasonLabels[reason];
-}
-
-interface SummaryRow {
-  run: CohortRun;
-  summary: RunSummary | undefined;
-  durationHours: number | null;
-  rawPoints: number;
-  cells: Record<string, SummaryCell>;
-}
 
 const helper = createColumnHelper<typeof features, SummaryRow>();
 
@@ -103,139 +84,32 @@ function useOverflowsEnd(ref: RefObject<HTMLElement | null>): [boolean, () => vo
   return [overflows, measure];
 }
 
-interface CohortSummaryTableProps {
-  cohort: readonly CohortRun[];
-  runsById: ReadonlyMap<string, RunSummary>;
-  panels: readonly CohortPanel[];
-  metricOptions: readonly { code: string; name: string; unit: string | null }[];
-  plottedMetrics: CohortSummaryTableProps['metricOptions'];
-  atTimeResults?: readonly ComparisonTimeResult[];
-  anchorEvent?: string | null;
-  loading?: boolean;
-  columns: readonly CompareColumn[];
-  onColumnsChange: (columns: readonly CompareColumn[]) => void;
-  slotColor: (slot: number) => string;
-  failedRunIds: ReadonlySet<string>;
-  seriesCounts: ReadonlyMap<string, number>;
-}
+const MeetingPicker = dynamic(() => import('./meeting-picker').then((m) => m.MeetingPicker), {
+  loading: () => <></>,
+});
 
-export function CohortSummaryTable({
-  cohort,
-  runsById,
-  panels,
-  metricOptions,
-  plottedMetrics,
-  atTimeResults,
-  anchorEvent = null,
-  loading,
-  columns,
-  onColumnsChange,
-  slotColor,
-  failedRunIds,
-  seriesCounts,
-}: CohortSummaryTableProps) {
+export function CohortSummaryTable(props: CohortSummaryTableProps) {
+  const {
+    catalog,
+    comparisonRuns,
+    columns,
+    metricOptions,
+    plottedMetrics,
+    panels,
+    anchorEvent = null,
+    slotColor,
+    onColumnsChange,
+  } = props;
+  const [selected, setSelected] = useState<string[]>([]);
+  const [calculations, setCalculations] = useState<MeetingColumn[]>([]);
+  const [picker, setPicker] = useState<boolean>();
   const [sorting, setSorting] = useState<SortingState>([]);
   const headingId = useId();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [overflowsEnd, measureOverflow] = useOverflowsEnd(scrollerRef);
 
-  const panelByCode = useMemo(() => new Map(panels.map((panel) => [panel.code, panel])), [panels]);
-  const unitsByMetric = useMemo(() => plottedUnits(panels), [panels]);
-  const atTimeByCell = useMemo(
-    () =>
-      new Map(
-        atTimeResults
-          ?.filter((result) => 'run_id' in result)
-          .map((result) => [
-            JSON.stringify([result.run_id, result.metric_code, result.requested_hours]),
-            result,
-          ])
-      ),
-    [atTimeResults]
-  );
-
-  const data: SummaryRow[] = useMemo(
-    () =>
-      cohort.map((run) => {
-        const cells: Record<string, SummaryCell> = {};
-        for (const column of columns) {
-          if (column.aggregation === 'at_t') {
-            const canRead = plottedMetrics.some((metric) => metric.code === column.metricCode);
-            const cellKey = JSON.stringify([run.id, column.metricCode, column.atHours ?? 0]);
-            const atTime = canRead ? atTimeByCell.get(cellKey) : undefined;
-            const value = atTime?.value ?? null;
-            const symbol = formatUnitSymbol(atTime?.unit);
-            // Strict units leave a run off every panel, and its value out of the table.
-            if (value !== null && unitsByMetric.get(column.metricCode)?.has(symbol) === false) {
-              cells[columnKey(column)] = { value: null, note: symbol ?? 'no unit' };
-              continue;
-            }
-            let note: string | null = 'not plotted';
-            if (atTime) note = emptyCellNote(atTime);
-            else if (canRead) note = loading ? 'Loading…' : 'Unavailable';
-            cells[columnKey(column)] = { value, unit: atTime?.unit, note, atTime };
-            continue;
-          }
-          if (!plottedMetrics.some((metric) => metric.code === column.metricCode)) {
-            cells[columnKey(column)] = { value: null, note: 'not plotted' };
-            continue;
-          }
-          const panel = panelByCode.get(column.metricCode);
-          const matches = panels
-            .filter((entry) => entry.metricCode === column.metricCode)
-            .flatMap((entry) => entry.series.filter((series) => series.runId === run.id));
-          const count = seriesCounts.get(JSON.stringify([run.id, column.metricCode])) ?? 0;
-          const series = matches.length === 1 ? matches[0] : undefined;
-          if (failedRunIds.has(run.id)) {
-            cells[columnKey(column)] = { value: null, note: 'not loaded' };
-          } else if (count > 1) {
-            cells[columnKey(column)] = { value: null, note: `${count} series · withheld` };
-          } else if (!series || count !== 1) {
-            const excluded = panel?.excluded.find((entry) => entry.runId === run.id);
-            cells[columnKey(column)] = {
-              value: null,
-              note: excluded ? (formatUnitSymbol(excluded.unit) ?? 'no unit') : 'no series',
-            };
-          } else {
-            const ties = series.summary?.last_tie_count ?? 0;
-            cells[columnKey(column)] = {
-              value: series.summary?.[column.aggregation] ?? null,
-              unit: series.unit,
-              note: column.aggregation === 'last' && ties > 1 ? `${ties} tied` : null,
-            };
-          }
-        }
-        const summary = runsById.get(run.id);
-        return {
-          run,
-          summary,
-          durationHours: summary?.duration_hours ?? null,
-          rawPoints: panels.reduce((total, panel) => {
-            return (
-              total +
-              panel.series
-                .filter((entry) => entry.runId === run.id)
-                .reduce((sum, entry) => sum + entry.originalPointCount, 0)
-            );
-          }, 0),
-          cells,
-        };
-      }),
-    [
-      cohort,
-      runsById,
-      columns,
-      plottedMetrics,
-      atTimeByCell,
-      unitsByMetric,
-      loading,
-      panelByCode,
-      panels,
-      failedRunIds,
-      seriesCounts,
-    ]
-  );
-
+  const { data, unitsByMetric } = useSummaryRows(props, calculations);
+  const ranking = useMemo(() => rankRuns(data, sorting[0]), [data, sorting]);
   const tableColumns = useMemo(
     () =>
       helper.columns([
@@ -244,6 +118,18 @@ export function CohortSummaryTable({
           header: 'Run',
           cell: ({ row }) => (
             <span className="flex items-center gap-2 whitespace-nowrap">
+              <input
+                type="checkbox"
+                aria-label={`Select ${row.original.run.name}`}
+                checked={selected.includes(row.id)}
+                onChange={(e) =>
+                  setSelected(
+                    e.target.checked
+                      ? [...selected, row.id]
+                      : selected.filter((id) => id !== row.id)
+                  )
+                }
+              />
               <LineSample
                 color={
                   row.original.run.failed
@@ -253,6 +139,7 @@ export function CohortSummaryTable({
                 dash={row.original.run.dash}
               />
               <span className="font-medium">{row.original.run.name}</span>
+              {ranking.get(row.id) && <span className="text-xs">{ranking.get(row.id)}</span>}
               {row.original.summary && row.original.summary.status !== 'completed' && (
                 <StatusBadge status={row.original.summary.status} />
               )}
@@ -263,7 +150,6 @@ export function CohortSummaryTable({
           id: 'program',
           // `program`, not `experiment_id`: the list response leaves `experiment_id` null for every corpus run.
           header: 'Program',
-          enableSorting: false,
           cell: ({ getValue }) => (
             <span className="text-muted-foreground">{getValue() ?? '—'}</span>
           ),
@@ -271,7 +157,6 @@ export function CohortSummaryTable({
         helper.accessor((row) => row.summary?.site ?? null, {
           id: 'site',
           header: 'Site',
-          enableSorting: false,
           cell: ({ getValue }) => (
             <span className="text-muted-foreground">{getValue() ?? '—'}</span>
           ),
@@ -292,22 +177,29 @@ export function CohortSummaryTable({
           meta: { align: 'right' },
           cell: ({ getValue }) => (getValue() > 0 ? formatCount(getValue()) : '—'),
         }),
-        ...columns.map((column) => {
-          const key = columnKey(column);
-          const matchingPanels = panels.filter((panel) => panel.metricCode === column.metricCode);
-          const option = metricOptions.find((entry) => entry.code === column.metricCode);
+        ...[...columns, ...calculations].map((column) => {
+          const calculated = 'key' in column;
+          const key = calculated ? column.key : columnKey(column);
+          const code = calculated ? key : column.metricCode;
+          const matchingPanels = panels.filter((panel) => panel.metricCode === code);
+          const option = metricOptions.find((entry) => entry.code === code);
           const { name, unit, mixed, digits } = summaryColumnFormat(
-            option ?? { name: column.metricCode, unit: null },
+            option ?? { name: code, unit: null },
             matchingPanels.length === 1 ? matchingPanels[0].name : undefined,
             data.map((row) => row.cells[key]),
-            unitsByMetric.get(column.metricCode)
+            unitsByMetric.get(code)
           );
-          const header = columnHeaderText(name, unit, column, anchorEvent);
-          return helper.accessor((row) => row.cells[key]?.value ?? null, {
+          const header = calculated
+            ? column.name
+            : columnHeaderText(name, unit, column, anchorEvent);
+          return helper.accessor((row) => row.cells[key]?.value ?? undefined, {
             id: key,
             meta: {
               align: 'right' as const,
-              onRemove: () => onColumnsChange(columns.filter((entry) => columnKey(entry) !== key)),
+              onRemove: () =>
+                calculated
+                  ? setCalculations(calculations.filter((c) => c.key !== key))
+                  : onColumnsChange(columns.filter((entry) => columnKey(entry) !== key)),
             },
             // A run with no number sorts last in both directions.
             sortUndefined: 'last',
@@ -322,7 +214,19 @@ export function CohortSummaryTable({
                   {cell.value !== null ? (
                     <>
                       <ColumnValue text={formatColumnValue(cell.value, decimals)} places={places} />
-                      {mixed && symbol && ` ${symbol}`}
+                      {(mixed || calculated) && symbol && ` ${symbol}`}
+                      {cell.source && cell.time && (
+                        <span className="block font-sans text-xs text-muted-foreground">
+                          {cell.mixedSource && <strong>Mixed sources · </strong>}
+                          {cell.source} · {cell.time}
+                          {cell.detail && (
+                            <details className="max-w-72 whitespace-normal">
+                              <summary>Scale assumptions</summary>
+                              {cell.detail}
+                            </details>
+                          )}
+                        </span>
+                      )}
                     </>
                   ) : (
                     <span className="text-muted-foreground">{cell.note ?? '—'}</span>
@@ -341,7 +245,19 @@ export function CohortSummaryTable({
           });
         }),
       ]),
-    [data, columns, unitsByMetric, panels, metricOptions, anchorEvent, onColumnsChange, slotColor]
+    [
+      ranking,
+      selected,
+      calculations,
+      data,
+      columns,
+      unitsByMetric,
+      panels,
+      metricOptions,
+      anchorEvent,
+      onColumnsChange,
+      slotColor,
+    ]
   );
 
   const columnVisibility = useMemo(
@@ -367,6 +283,25 @@ export function CohortSummaryTable({
     onSortingChange: setSorting,
   });
 
+  function sheet(onlySelected: boolean) {
+    return meetingSheet(
+      table
+        .getRowModel()
+        .rows.filter((r) => !onlySelected || selected.includes(r.id))
+        .map((r) => r.original),
+      table
+        .getHeaderGroups()
+        .flatMap((group) => group.headers.map((h) => h.column))
+        .filter((c) => c.columnDef.meta?.onRemove)
+        .map((c) => ({ key: c.id, header: String(c.columnDef.header) })),
+      ranking
+    );
+  }
+  useImperativeHandle(props.meetingRef, () => () => sheet(false));
+  async function copyRows() {
+    const { copyMeeting } = await import('../lib/meeting-copy');
+    await copyMeeting(sheet(true));
+  }
   return (
     <section
       className="relative rounded-lg border bg-card"
@@ -378,6 +313,21 @@ export function CohortSummaryTable({
           Cohort summary
         </h2>
         <span className="flex-1" />
+        {selected.length > 0 && (
+          <button type="button" className="text-sm underline" onClick={() => void copyRows()}>
+            Copy selected ({selected.length})
+          </button>
+        )}
+        {catalog && comparisonRuns && (
+          <button
+            type="button"
+            className="text-sm underline"
+            aria-expanded={picker ?? false}
+            onClick={() => setPicker(!picker)}
+          >
+            Calculated columns
+          </button>
+        )}
         <AddColumnPopover
           metrics={plottedMetrics}
           columns={columns}
@@ -385,6 +335,16 @@ export function CohortSummaryTable({
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
       </header>
+      {picker !== undefined && catalog && comparisonRuns && (
+        <div hidden={!picker}>
+          <MeetingPicker
+            catalog={catalog}
+            runs={comparisonRuns}
+            selected={calculations}
+            onSelect={setCalculations}
+          />
+        </div>
+      )}
       <div ref={scrollerRef} className="overflow-auto" onScroll={measureOverflow}>
         <table className="w-full border-separate border-spacing-0 text-sm">
           <thead>

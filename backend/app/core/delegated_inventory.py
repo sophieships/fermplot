@@ -11,8 +11,15 @@ class DelegatedAllowance:
     scopes: frozenset[str]
     resource_modes: frozenset[str]
 
+    def accepts(self, scopes: frozenset[str]) -> bool:
+        # Even zero-scope discovery routes are closed to a folder watcher.
+        if "files:stage" in scopes:
+            return self.scopes == scopes == {"files:stage"}
+        return self.scopes <= scopes
+
 
 ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
+    "POST /api/source-files": DelegatedAllowance(frozenset({"files:stage"}), WORKSPACE_MODE),
     "GET /api/capabilities": DelegatedAllowance(frozenset(), EITHER_MODE),
     "GET /api/event-kinds": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/operation-modes": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
@@ -167,6 +174,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/curation/measurements/restore-quality",
         "POST /api/curation/measurements/edit-value",
         "POST /api/curation/metric-mappings/{mapping_id}/remap",
+        "POST /api/data-sources/{data_source_id}/change",
+        "POST /api/data-sources/{data_source_id}/change/preview",
         "POST /api/data-sources/{data_source_id}/channel-rules",
         "DELETE /api/data-sources/{data_source_id}/clock-alignment",
         "PUT /api/data-sources/{data_source_id}/clock-alignment",
@@ -234,6 +243,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/runs/summary",
         "POST /api/runs/compare",
         "POST /api/runs/export.xlsx",
+        "POST /api/runs/compare/metrics",
         "POST /api/runs/compare/pca",
         "DELETE /api/runs/{run_id}",
         "PATCH /api/runs/{run_id}",
@@ -295,6 +305,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "DELETE /api/runs/{run_id}/solutions/{solution_id}",
         "POST /api/runs/{run_id}/solutions/{solution_id}/additions",
         "DELETE /api/runs/{run_id}/solutions/{solution_id}/additions/{addition_id}",
+        "GET /api/runs/{run_id}/scale",
         "PUT /api/runs/{run_id}/vessel",
         "GET /api/vessels",
         "POST /api/vessels",
@@ -317,7 +328,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "PUT /api/settings/{key}",
         "GET /api/source-files",
         "GET /api/source-files/count",
-        "POST /api/source-files",
         "GET /api/source-files/{source_file_id}",
         "DELETE /api/source-files/{source_file_id}",
         "GET /api/source-files/{source_file_id}/inspection",
@@ -376,5 +386,5 @@ def granted_operations(scopes: frozenset[str], resource_mode: str) -> list[str]:
     return sorted(
         operation
         for operation, allowance in ALLOWED_OPERATIONS.items()
-        if allowance.scopes <= scopes and resource_mode in allowance.resource_modes
+        if allowance.accepts(scopes) and resource_mode in allowance.resource_modes
     )

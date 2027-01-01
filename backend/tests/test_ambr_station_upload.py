@@ -301,7 +301,8 @@ def test_total_o2_flow_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
         mapping.unit_resolution,
     ) == (None, "mL/min", "explicit_unresolved")
     assert curated_codes(run_id) == {"temperature"}
-    assert _channel(detail["data_source_id"], token) is None
+    stored = _channel(detail["data_source_id"], token)
+    assert stored is not None and stored.measurement_type_id is None
     parsed = {
         variable["variable_key"]: variable
         for variable in detail["step_details"]["parse"]["variables"]
@@ -309,7 +310,7 @@ def test_total_o2_flow_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
     assert parsed[O2_FLOW_KEY]["point_count"] == 300
 
 
-def test_a_channel_matching_no_metric_is_named_by_its_variable_key_in_the_failure(
+def test_an_unassigned_channel_is_plotted_under_its_source_label(
     ingest_env, client, ambr_station_zip
 ):
     run_id = create_run("ambr-o2-flow-only")
@@ -321,14 +322,15 @@ def test_a_channel_matching_no_metric_is_named_by_its_variable_key_in_the_failur
     _run_worker()
 
     detail = _job(client, ingest_env, response.json()["job_id"])
-    assert detail["status"] == "dead_letter"
-    assert detail["error_code"] == "no_columns_matched_metric_catalog"
-    with SessionLocal() as db:
-        job = db.get_one(IngestionJob, UUID(response.json()["job_id"]))
-        assert job.error_message == (
-            "No ambr250 channels matched the metric catalog; 0 of 300 rows normalized. "
-            "Unmatched channels: Total O₂ flow (mL/min)"
-        )
+    assert detail["status"] == "completed"
+    data = client.get(
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
+        headers={"Authorization": ingest_env},
+    ).json()
+    (display,) = data["reported_variables"]
+    assert display["variable_display_name"] == O2_FLOW_KEY
+    assert display["unit"] == "mL/min"
+    assert not data["variables"]
 
 
 def test_a_nan_between_readings_breaks_the_plotted_line(ingest_env, client, ambr_station_zip):
