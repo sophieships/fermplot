@@ -37,7 +37,11 @@ function linksByRun(train: ExportOptions['seedTrain']) {
   return links;
 }
 
-function runTable(runs: RunView[], links: Map<string, string[]>, filters = '') {
+function runTable(
+  runs: RunView[],
+  links: Map<string, string[]>,
+  { filters = '', metrics }: ExportOptions
+) {
   const headers = [
     'Name',
     'Status',
@@ -54,6 +58,7 @@ function runTable(runs: RunView[], links: Map<string, string[]>, filters = '') {
 
   const linked = runs.some((run) => links.has(run.id));
   if (linked) headers.push('Seed links');
+  if (metrics) headers.push(...metrics.headers);
   const rows = runs.map((run) => [
     run.name,
     run.status,
@@ -67,6 +72,7 @@ function runTable(runs: RunView[], links: Map<string, string[]>, filters = '') {
     run.timezone ?? '',
     filters,
     ...(linked ? [links.get(run.id)?.join(' | ') ?? ''] : []),
+    ...(metrics ? metrics.cellsFor(run.id) : []),
   ]);
 
   return [headers, ...rows];
@@ -100,7 +106,7 @@ export async function exportRuns(runs: RunView[], options: ExportOptions): Promi
     return;
   }
 
-  const table = runTable(runs, links, options.filters);
+  const table = runTable(runs, links, options);
   if (options.format === 'xlsx') {
     // The deployed script policy blocks the blob workers used to zip large sheets.
     const { default: writeWorkbook } = await import('write-excel-file/universal-single-thread');
@@ -112,6 +118,8 @@ export async function exportRuns(runs: RunView[], options: ExportOptions): Promi
     return;
   }
 
-  const csv = table.map((row) => row.map(sanitizeCsvCell).join(',')).join('\n');
+  const csv = table
+    .map((row) => row.map((cell) => sanitizeCsvCell(String(cell))).join(','))
+    .join('\n');
   downloadFile(new Blob([csv], { type: 'text/csv' }), filename);
 }

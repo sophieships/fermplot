@@ -13,6 +13,7 @@ describe('SelectionToolbar', () => {
         selectedCount={selectedCount}
         onClearSelection={vi.fn()}
         onExport={vi.fn()}
+        exporting={null}
         onCompare={vi.fn()}
         onArchive={vi.fn()}
       />

@@ -83,4 +83,5 @@ export interface ExportOptions {
   format: 'csv' | 'json' | 'xlsx';
   filters?: string;
   seedTrain: components['schemas']['SeedTrain'];
+  metrics?: { headers: string[]; cellsFor: (runId: string) => (string | number)[] };
 }
