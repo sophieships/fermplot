@@ -75,9 +75,8 @@ the same time retain their readings.
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
   the five-point minimum from [Hall et al. (2014)][hall-2014].
 - **Run comparison:** [comparison methods](contracts/run-comparison.md) describe
-  how treatment lines, requested times and saved results use readings. Interpolation
-  follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
-  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+  how treatment lines, requested times and saved results use readings. An unread
+  final assay withholds the last value on the selected time axis.
 
 - **Run ranking (`competition:v1`):** rank = 1 + the count of strictly better
   values in one column ([SciPy rankdata, min](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rankdata.html)).
@@ -262,9 +261,6 @@ keep stored results tied to the calculation and input versions they used.
 
 [si-prefixes]: https://www.bipm.org/en/measurement-units/si-prefixes
 [hall-2014]: https://doi.org/10.1093/molbev/mst187
-[dlmf-3-3-14]: https://dlmf.nist.gov/3.3.E14
-[nist-eda352]: https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm
-[nist-eda356]: https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm
 [doran]: https://www.sciencedirect.com/book/9780122208515/bioprocess-engineering-principles
 [macdonald-2022]: https://doi.org/10.1080/19420862.2022.2083465
 [metiner-2026]: https://doi.org/10.1007/s00449-026-03370-2

@@ -663,3 +663,23 @@ def test_a_bad_reading_cannot_restore_the_previous_number_after_a_missing_sample
     assert response.status_code == 200, response.text
     (series,) = response.json()["assay_series"]
     assert series["summary"]["last"] is None
+
+
+@pytest.mark.reference
+def test_absolute_last_uses_instants_even_when_only_one_sample_has_hours(client, assay_auth):
+    run = create_run("Mixed sample clocks")
+    job = ingest(
+        client,
+        assay_auth,
+        "mixed.csv",
+        "sample_code,sample_timestamp,sample_time_hours,analyte,value,unit\n"
+        "A,2026-04-02T13:00:00Z,,glucose,5,g/L\n"
+        "B,2026-04-02T14:00:00Z,2,glucose,n.d.,g/L\n",
+        run,
+        file_kind="assay",
+    )
+    assert job["status"] == "completed", job
+    response = _compare(client, assay_auth, [run], alignment="absolute")
+    assert response.status_code == 200, response.text
+    (series,) = response.json()["assay_series"]
+    assert series["summary"]["last"] is None

@@ -91,6 +91,7 @@ def create_sample(
         sample_time_hours=hours_on_origin(
             "sample_time_hours", sample_ts_utc, run_origin, sample_time_hours
         ),
+        manual_time_hours=sample_time_hours if source_type != "csv_upload" else None,
         sample_ts_utc=sample_ts_utc,
         sample_ts_raw=sample_ts_raw,
         timezone=timezone,

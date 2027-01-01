@@ -245,7 +245,11 @@ flowchart LR
   Direct and folder uploads follow moves and replacements to the live source.
   Other imports or results keep a sample live. Each import records its fields so
   removal preserves shared fields and corrections. Reprocess legacy assays first.
-  Without a derived zero, timestamped samples recover supplied hours. A returning
+  Each sample and phase keeps manually entered hours separately from hours
+  calculated on the current run clock. Imports retain their own reported sample
+  hours. When the last timestamped source leaves, only supplied hours remain.
+  For older records with an existing origin, the stored timestamp alone cannot
+  establish whether someone originally provided hours too. A returning
   zero reprojects sample and phase hours. A first import checks supplied hours.
   Pins and seed links stay with the run. Event files group all sheets by run and
   filename, retaining row evidence. Linked events block removal.

@@ -1,7 +1,9 @@
 # Run comparison
 
-See the [scientific methods](../scientific-methods.md#scalar-methods) for the
-interpolation and summary statistics references.
+Treatment interpolation follows [NIST DLMF 3.3.E14][dlmf-3-3-14]. The
+summary statistics follow [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+See the [scientific methods](../scientific-methods.md#scalar-methods) for how
+these methods relate to other calculations.
 
 Treatment lines interpolate between bracketing readings. Requested-time cells
 use the nearest reading within 1 h for channels or 4 h for assays. They never
@@ -53,7 +55,9 @@ calculated results. Different methods or bases also trigger the mixed source
 warning even when the units match.
 
 The last reading and its time come from the full eligible series before
-chart reduction. Minimum and maximum use the earliest matching hour.
+chart reduction. For clock-time comparisons, order measured and unread assay
+results by timestamp, even when only some samples have elapsed hours.
+Minimum and maximum use the earliest matching hour.
 Mean shows the observed span. An anchored column retains the requested
 time, actual nearest reading and distance. A final value need not be a
 harvest measurement. For both summary and requested-time readings, the file
@@ -67,3 +71,7 @@ sheet is a snapshot of displayed columns in sorted order. Its cells are
 client-supplied, independently of the scientific sheets read by the server.
 Data cells allow 2,048 characters to include the equipment reference with
 its assumptions and warning. Column headings allow 512 characters.
+
+[dlmf-3-3-14]: https://dlmf.nist.gov/3.3.E14
+[nist-eda352]: https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm
+[nist-eda356]: https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm

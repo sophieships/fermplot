@@ -1022,6 +1022,8 @@ class ProcessPhase(Base):
     end_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     start_time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     end_time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    supplied_start_hours: Mapped[float | None] = mapped_column(Float)
+    supplied_end_hours: Mapped[float | None] = mapped_column(Float)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     phase_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -1668,6 +1670,7 @@ class Sample(Base):
     sample_code: Mapped[str] = mapped_column(String(100), nullable=False)
     sample_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     sample_time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    manual_time_hours: Mapped[float | None] = mapped_column(Float)
     sample_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     sample_ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)

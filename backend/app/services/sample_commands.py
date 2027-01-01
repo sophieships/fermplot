@@ -395,6 +395,7 @@ def correct_sample(
                     ) from exc
             before.update(_sample_time(sample))
             sample.sample_time_hours = hours
+            sample.manual_time_hours = payload.sample_time_hours
             sample.sample_ts_utc = timestamp
             sample.sample_ts_raw = sample.timezone = None
             sample.time_source = "manual"

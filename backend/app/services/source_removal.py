@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import case, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -218,24 +218,33 @@ def refresh_frame(db: Session, run: Run) -> None:
                 .limit(1)
                 .scalar_subquery()
             )
+            corrected = Sample.correction_history.path_exists(
+                text("""'$[*].after.sample_time_hours'::jsonpath""")
+            )
             db.execute(
                 update(Sample)
                 .where(Sample.run_id == run.id, Sample.sample_ts_utc.is_not(None))
-                .where(
-                    ~Sample.correction_history.path_exists(
-                        text("""'$[*].after.sample_time_hours'::jsonpath""")
+                .values(
+                    sample_time_hours=case(
+                        (corrected, Sample.manual_time_hours),
+                        else_=func.coalesce(Sample.manual_time_hours, supplied),
                     )
                 )
-                .values(sample_time_hours=supplied)
             )
-            for stamp, hours in (
-                (ProcessPhase.start_ts_utc, ProcessPhase.start_time_hours),
-                (ProcessPhase.end_ts_utc, ProcessPhase.end_time_hours),
-            ):
+            if previous is not None:
                 db.execute(
                     update(ProcessPhase)
-                    .where(ProcessPhase.run_id == run.id, stamp.is_not(None))
-                    .values({hours: None})
+                    .where(
+                        ProcessPhase.run_id == run.id,
+                        or_(
+                            ProcessPhase.start_ts_utc.is_not(None),
+                            ProcessPhase.end_ts_utc.is_not(None),
+                        ),
+                    )
+                    .values(
+                        start_time_hours=ProcessPhase.supplied_start_hours,
+                        end_time_hours=ProcessPhase.supplied_end_hours,
+                    )
                 )
         run.origin_ts_utc = origin
         run.origin_kind = RunOriginKind.DERIVED.value if origin is not None else None

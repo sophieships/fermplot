@@ -234,7 +234,7 @@ class _RunSources:
 
 
 def phase_audit_payload(phase: ProcessPhase) -> dict[str, object]:
-    """Return the plot-visible phase fields the audit snapshot compares."""
+    """Include supplied bounds even when the current run clock masks an edit."""
     return {
         "run_id": str(phase.run_id),
         "phase_type": phase.phase_type,
@@ -244,6 +244,8 @@ def phase_audit_payload(phase: ProcessPhase) -> dict[str, object]:
         "end_ts_utc": str(phase.end_ts_utc) if phase.end_ts_utc else None,
         "start_time_hours": phase.start_time_hours,
         "end_time_hours": phase.end_time_hours,
+        "supplied_start_hours": phase.supplied_start_hours,
+        "supplied_end_hours": phase.supplied_end_hours,
         "description": phase.description,
         "metadata": phase.phase_metadata,
     }
