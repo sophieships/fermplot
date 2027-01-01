@@ -33,7 +33,6 @@ from app.schemas.scientific_specs import (
 from app.services.balance.evaluator import evaluate_balance_spec
 from app.services.balance.kernel import Series
 from app.services.balance.run_facts import SolutionFacts
-from app.services.growth_suggestion import SuggestionPoint, suggest_growth
 from app.services.scientific_methods import Outcome, ScalarResult, evaluate
 from app.services.solution_strengths import Strengths
 from scripts.analysis_scoring.amounts import (
@@ -76,6 +75,7 @@ from scripts.analysis_scoring.corpus import (
     ledger_net_formed_g,
     truth_window,
 )
+from scripts.analysis_scoring.growth_suggestion import SuggestionPoint, suggest_growth
 from scripts.analysis_scoring.productivity import score_productivity
 from scripts.analysis_scoring.results import Measured, Quantity, Refused, RunScore, rate_coverage
 from scripts.analysis_scoring.specific_rates import score_cho_qp, score_specific_rate

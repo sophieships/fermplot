@@ -8,7 +8,7 @@ const MAX_MEMBER = 50 * MIB;
 const MAX_TOTAL = 128 * MIB;
 const MAX_RATIO = 100;
 
-export type ArchiveItem = { path: string; file: File } | { path: string; error: string };
+export type ArchiveItem<T = File> = { path: string; file: T } | { path: string; error: string };
 
 function refusal(entry: Entry): string | null {
   const path = entry.filename;

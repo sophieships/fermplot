@@ -36,8 +36,11 @@ from app.services.balance.retained import (
     ResponsePlanAdmission,
     balance_approvals,
 )
-from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
-from app.services.pilot_plan_selection import active_plan_registration, current_schema
+from app.services.pilot_plan_selection import (
+    active_plan_registration,
+    current_schema,
+    registered_plan,
+)
 from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import (
     ResponseCatalogue,
@@ -207,14 +210,10 @@ def prepared_refresh_dependencies(
     references: dict[UUID, Row[UUID, str, datetime | None]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Return eligible (run_id, response_id) dependencies for system refresh, or empty dict."""
-    if (
-        not experiment_allows_system_refresh(experiment.status)
-        or plan is None
-        or changed_plan_rows(db, plan, epoch) is not None
-    ):
+    if not experiment_allows_system_refresh(experiment.status) or plan is None:
         return {}
     result = {}
-    admission = ResponsePlanAdmission(db, plan.plan)
+    admission = ResponsePlanAdmission(db, plan, epoch)
     for response in responses:
         spec = specs[response.id]
         if admission.spec_refusal(spec.spec):
@@ -399,7 +398,11 @@ class CurrentResponseDigests:
                 if active
                 else None
             )
-            self.approval_digests[spec_id] = plan_approval_digest(spec, approval, rate)
+            partner = None
+            if active and spec.formula and spec.formula.right:
+                metric_id = spec.formula.right.input.metric_id
+                partner = next((a for a in active.metrics if a.metric_id == metric_id), None)
+            self.approval_digests[spec_id] = plan_approval_digest(spec, approval, rate, partner)
         return ResponseInputDigests(catalogue, self.approval_digests[spec_id])
 
     def _registration(self, registration_id: UUID) -> PilotCataloguePlan:

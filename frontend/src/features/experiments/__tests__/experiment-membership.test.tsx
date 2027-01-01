@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { TestAuthProvider } from '@/__tests__/test-app';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
@@ -56,31 +57,13 @@ function offerUnits(...units: PlannedUnit[]) {
   api.on('get', UNITS, () => versioned({ units, total: units.length, limit: 20, offset: 0 }));
 }
 function run(index = 1): RunListItem {
-  return {
-    timezone: null,
-    origin_ts_utc: null,
-    origin_kind: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    duration_hours: null,
+  return runListItemFixture({
     id: runId(index),
     name: `Execution ${index}`,
     status: RunStatus.RUNNING,
     data_revision: '0',
     created_at: experiment.created_at,
-    experiment_id: null,
-    experiment_name: null,
-    program: null,
-    site: null,
-    scale_l: null,
-    organism: null,
-    product: null,
-    model_key: null,
-    operation_mode: null,
-    campaign: null,
-    seed: null,
-    tags: null,
-  };
+  });
 }
 const receipt: ExperimentReceipt = {
   receipt_id: id,

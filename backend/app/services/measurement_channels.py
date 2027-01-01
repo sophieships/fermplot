@@ -36,7 +36,7 @@ class ChannelPoint:
     acquisition_source_segment_id: UUID
     row_index: int
     column_name: str
-    measurement_type_id: UUID
+    measurement_type_id: UUID | None
     measurement_type_version: int | None
     variable_name: str | None
     variable_display_name: str | None
@@ -65,7 +65,7 @@ def _channel_constants(point: ChannelPoint, zone: str | None) -> dict[str, objec
         "data_source_id": str(point.data_source_id),
         "acquisition_id": str(point.acquisition_id),
         "column_name": point.column_name,
-        "measurement_type_id": str(point.measurement_type_id),
+        "measurement_type_id": point.measurement_type_id,
         "measurement_type_version": point.measurement_type_version,
         "variable_name": point.variable_name,
         "variable_display_name": point.variable_display_name,
@@ -206,7 +206,12 @@ def write_generation_channels(
                 f"Point at row {point.row_index} of {point.column_name!r} in job {job_id} "
                 f"has non-finite time_hours {point.time_hours!r}"
             )
-        if not instants_validated and point.ts_utc is not None and point.time_source != "projected":
+        if (
+            not instants_validated
+            and point.ts_utc is not None
+            and point.time_source != "projected"
+            and point.measurement_type_id is not None
+        ):
             instant_key = (point.acquisition_id, point.measurement_type_id, point.ts_utc)
             if instant_key in seen_instants:
                 raise ValueError(

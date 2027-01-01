@@ -85,13 +85,19 @@ def current_censoring(cell: PreparedCell) -> bool:
         return cell.scalar.bounds is not None
     if cell.evidence is None:
         return False
+    if (
+        cell.scalar is not None
+        and cell.scalar.evaluator_version >= 7
+        and cell.scalar.method in {"last:v1", "event_value:v1"}
+    ):
+        return cell.scalar.censoring is not None or cell.scalar.reason == "assay_not_detected"
     bounds = cell.evidence.censoring_bounds
     if bounds is None:
         return bool(cell.evidence.resolver_exclusions.get(RESULT_CENSORED))
     if not (bounds.left_count or bounds.right_count):
         return False
     value = current_value(cell)
-    if value is None or cell.scalar is None:
+    if value is None or cell.scalar is None or cell.scalar.calculated is not None:
         return True
     if cell.scalar.method == "max:v1":
         limit = bounds.largest_left_limit

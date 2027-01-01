@@ -171,7 +171,7 @@ def test_one_response_version_reports_the_missing_phase_without_fallback(
         {
             "responses": [
                 {"label": "Phase mean", "position": 1, "is_primary": True, "spec": restricted},
-                {"label": "Last", "position": 2, "spec": _spec(catalogue, "last:v1")},
+                {"label": "Peak", "position": 2, "spec": _spec(catalogue, "max:v1")},
             ]
         },
     )
@@ -193,7 +193,7 @@ def test_one_response_version_reports_the_missing_phase_without_fallback(
             )
         return version_id
 
-    publish("Last", [run_ids[1]])
+    publish("Peak", [run_ids[1]])
     restricted_version_id = publish("Phase mean", run_ids)
 
     matrix = client.get(f"/api/experiments/{experiment_id}/matrix")
@@ -203,7 +203,7 @@ def test_one_response_version_reports_the_missing_phase_without_fallback(
         for row in matrix.json()["rows"]
         for cell in row["cells"]
     }
-    assert cells[run_ids[1], definitions["Last"]["id"]]["scalar"]["value"] == 3
+    assert cells[run_ids[1], definitions["Peak"]["id"]]["scalar"]["value"] == 3
 
     history = client.get("/api/analysis-runs", params={"run_id": run_ids[0]})
     assert history.status_code == 200, history.text

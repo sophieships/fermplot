@@ -155,7 +155,9 @@ export function buildRunMetricPanels(
         descriptor: variable.descriptor,
         descriptors: [variable.descriptor],
         observationOrigins: variable.observation_origins,
-        name: metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
+        name:
+          metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null) +
+          (variable.display_only_reason ? ' · As reported' : ''),
         unit: variable.descriptor.unit_symbol,
         points: variablePoints(variable),
         qualities: [...variable.qualities],

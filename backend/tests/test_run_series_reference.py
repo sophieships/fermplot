@@ -95,7 +95,17 @@ def test_plot_reduction_preserves_sparse_samples_and_summarizes_the_full_series(
     curve, samples, other = result["series"]
     assert other["values"] == [4, 6]
     assert curve["frame"] == "run_relative"
-    assert curve["summary"] == {"min": 0, "max": 48, "last": 48, "last_tie_count": 1, "mean": 12.96}
+    assert curve["summary"] == {
+        "min": 0,
+        "max": 48,
+        "last": 48,
+        "first_hours": 0,
+        "last_hours": 24,
+        "min_hours": 0,
+        "max_hours": 24,
+        "last_tie_count": 1,
+        "mean": 12.96,
+    }
     variables = {v["variable_name"]: v for v in data["variables"]}
     for row in (curve, variables["dense_probe"]):
         assert row["times"] == [0, 1, 5, 6, 11, 12, 17, 18, 23, 24]

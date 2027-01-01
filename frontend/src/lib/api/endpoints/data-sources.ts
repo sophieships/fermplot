@@ -14,7 +14,22 @@ const ClockAlignmentOffsets = z.looseObject({
   ),
 });
 
+export type SourceChange = components['schemas']['SourceChange'];
+export type SourceImpact = components['schemas']['SourceImpact'];
+
 export const dataSourcesAPI = {
+  previewChange: (id: string, body: SourceChange, signal: AbortSignal) =>
+    openapiRequest(
+      'post',
+      '/api/data-sources/{data_source_id}/change/preview',
+      { params: { path: { data_source_id: id } }, body },
+      { signal }
+    ),
+  change: (id: string, body: components['schemas']['ConfirmSourceChange'], key: string) =>
+    openapiRequest('post', '/api/data-sources/{data_source_id}/change', {
+      params: { path: { data_source_id: id }, header: { 'Idempotency-Key': key } },
+      body,
+    }),
   listForRun: (
     runId: string,
     params: { limit: number; offset: number; omission_offset?: number },

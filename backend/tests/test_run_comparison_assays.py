@@ -193,10 +193,14 @@ def test_compare_assays_match_the_data_tab_population(client, assay_auth, subtes
                 if warning["code"] == "non_numeric_skipped"
             ]
             assert series["summary"] == {
-                "last": 4.0,
+                "last": None,
                 "min": 2.0,
                 "max": 4.0,
                 "mean": 3.0,
+                "first_hours": 1,
+                "last_hours": 2,
+                "min_hours": 1,
+                "max_hours": 2,
                 "last_tie_count": 1,
             }
             [missing] = payload["missing_series"]
@@ -431,6 +435,10 @@ def test_phase_filter_and_point_budget_apply_to_assay_series(client, assay_auth)
         "min": 3.0,
         "max": 15.0,
         "mean": 9.0,
+        "first_hours": 3,
+        "last_hours": 15,
+        "min_hours": 3,
+        "max_hours": 15,
         "last_tie_count": 1,
     }
     [warning] = [
@@ -639,3 +647,19 @@ def test_compare_with_a_run_of_another_workspace_is_not_found(
     assert hidden.status_code == unknown.status_code == 404
     assert hidden.json()["detail"] == {"code": "comparison_runs_not_found"}
     assert hidden.content == unknown.content
+
+
+def test_a_bad_reading_cannot_restore_the_previous_number_after_a_missing_sample(
+    client, assay_auth
+):
+    run = create_run("off scale")
+    _upload_assays(
+        client,
+        assay_auth,
+        run,
+        "A,,24,glucose,5,g/L,good\nB,,48,glucose,n.d.,g/L,good\nC,,72,glucose,9,g/L,bad\n",
+    )
+    response = _compare(client, assay_auth, [run], quality=["good", "bad"])
+    assert response.status_code == 200, response.text
+    (series,) = response.json()["assay_series"]
+    assert series["summary"]["last"] is None

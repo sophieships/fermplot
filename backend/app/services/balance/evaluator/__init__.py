@@ -1,6 +1,6 @@
 """Scientific balance evaluation and result projection."""
 
-from app.services.balance.evaluator.admission import classify_balance_observations
+from app.services.balance.evaluator.admission import balance_window, classify_balance_observations
 from app.services.balance.evaluator.closure import (
     closure_entries,
     unused_closure_species,
@@ -61,6 +61,7 @@ __all__ = [
     "evaluate_balance_spec",
     "gas_source_conflict",
     "gas_totals",
+    "balance_window",
     "method_implementation_digest",
     "reduce_assay_repeats",
     "refused",

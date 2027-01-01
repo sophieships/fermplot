@@ -59,7 +59,11 @@ def test_mass_closure_converts_cumulative_gas_exchange_from_kilograms(jobs_lab):
     spec = balance_spec("mass_closure:v1", **inputs)
     for given in spec["inputs"].values():
         given["source_kind"] = "measurements"
-    _declare_probe(lab, density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"})
+    _declare_probe(
+        lab,
+        density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"},
+        evaporation={"form": "constant", "g_per_h": 0, "source": "Closed vessel"},
+    )
     spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
     definitions = _define(lab, Closure=spec)
     _activate(lab)

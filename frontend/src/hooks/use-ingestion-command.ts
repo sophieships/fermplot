@@ -34,7 +34,7 @@ export function useIngestionCommand() {
       }),
     reprocess: (
       mapping: MetricMapping,
-      body: RequiredChangeReason,
+      body: RequiredChangeReason & { apply_mapping_to_layout?: string },
       onFailure: (error: string) => void
     ) =>
       run(

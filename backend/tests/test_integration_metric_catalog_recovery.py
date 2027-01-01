@@ -66,7 +66,7 @@ def _empty_the_metric_catalog() -> None:
 
 @pytest.mark.core
 @pytest.mark.integration
-def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
+def test_empty_catalog_preserves_readings_and_reprocess_recovers_compare(
     requires_postgres, client, monkeypatch
 ):
     auth = ingest_session()
@@ -79,42 +79,13 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
     for payload in payloads:
         assert payload["job"]["step_details"]["parse"]["total_rows"] > 0
-        assert payload["status"] == "dead_letter"
-        assert payload["job"]["error_code"] == "no_columns_matched_metric_catalog"
-        assert "'OD 600'" in payload["job"]["safe_error_message"]
-
+        assert payload["status"] == "completed"
+        data = client.get(
+            f"/api/runs/{payload['run_id']}/data?series_representation=acquisition-v2",
+            headers={"Authorization": auth},
+        ).json()
+        assert data["reported_variables"] and not data["variables"]
     run_ids = [payload["run_id"] for payload in payloads]
-    with SessionLocal() as db:
-        for payload in payloads:
-            job = (
-                db.query(IngestionJob)
-                .filter(IngestionJob.data_source_id == UUID(payload["data_source_id"]))
-                .order_by(IngestionJob.created_at.desc())
-                .first()
-            )
-            assert job is not None
-            assert job.status == "dead_letter"
-            assert job.failure_kind == "permanent"
-            assert job.error_detail["code"] == "no_columns_matched_metric_catalog"
-            assert job.error_detail["rows_normalized"] == 0
-            assert job.error_detail["metric_catalog_size"] == 0
-            assert job.error_message and job.error_message.endswith(
-                "The metric catalog is empty; seed it with 'python -m app.db.seeds.runner metrics'"
-            )
-
-            uploaded_file = db.get_one(UploadedFile, UUID(payload["file_id"]))
-            assert uploaded_file.status == "failed"
-            assert uploaded_file.upload_metadata is not None
-            assert uploaded_file.upload_metadata["ingestion_error"] == job.error_message
-
-            run = db.get_one(Run, UUID(payload["run_id"]))
-            assert run.status == "draft"
-            assert run.data_revision == 0
-            assert run.run_start_ts_utc is None
-            assert (
-                db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count()
-                == 0
-            )
 
     comparison = client.post(
         "/api/runs/compare",
@@ -129,15 +100,6 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     empty_body = comparison.json()
     assert empty_body["series"] == []
     assert empty_body["metrics"] == []
-    assert [warning["code"] for warning in empty_body["warnings"]] == [
-        "no_curated_measurements",
-        "no_curated_measurements",
-    ]
-    assert {warning["detail"]["run_id"] for warning in empty_body["warnings"]} == set(run_ids)
-    assert all(
-        warning["detail"]["unresolved_mapping_count"] > 0 for warning in empty_body["warnings"]
-    )
-
     with SessionLocal() as db:
         with pytest.raises(ReprocessUploadsError):
             reprocess_workspace_uploads(db, workspace_slug=INGEST_WORKSPACE_SLUG)
@@ -192,7 +154,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
             run = db.get_one(Run, UUID(payload["run_id"]))
             assert run.status == "completed"
-            assert run.data_revision == 1
+            assert run.data_revision == 2
             moves = [
                 (row.before_json["status"], row.after_json["status"])
                 for row in db.query(AuditLog).filter(
@@ -236,7 +198,7 @@ def test_the_sweep_command_exits_non_zero_when_a_source_fails(
     auth = ingest_session()
     _empty_the_metric_catalog()
     payload = _upload(auth, client, "run_1001_clean.csv")
-    assert payload["status"] == "dead_letter"
+    assert payload["status"] == "completed"
     with SessionLocal() as db:
         seed_metrics(db)
         db.commit()

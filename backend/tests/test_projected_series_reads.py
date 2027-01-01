@@ -140,5 +140,9 @@ def test_phase_bounded_by_instants_keeps_the_projected_points_inside_it(
         "min": 11.0,
         "max": 12.0,
         "mean": 11.5,
+        "first_hours": 0.1,
+        "last_hours": 2.0,
+        "min_hours": 0.1,
+        "max_hours": 2.0,
         "last_tie_count": 1,
     }
