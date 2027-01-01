@@ -194,7 +194,14 @@ def series_question(
         )
     if viable and optional.issuperset(viable):
         columns = tuple(sorted(viable))
-        default = Option("none", "One run · labels not imported", {"series": None})
+        sample_fields = [p for p, name in enumerate(header) if SAMPLE_NAME.fullmatch(name.strip())]
+        default = Option(
+            "none",
+            "One run · keep sample IDs"
+            if len(sample_fields) == 1 and sample_fields == viable
+            else "One run",
+            {"series": None},
+        )
         shown_labels = tuple(
             Cell(sheet.header_index + 1, c, ", ".join(k for k in distinct[c] if k)) for c in columns
         )

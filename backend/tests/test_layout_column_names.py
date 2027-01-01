@@ -92,3 +92,23 @@ def test_sample_names_that_do_not_explain_a_restart_are_not_offered():
     assert [option.label for option in series.options] == [
         "Time goes back at row 4. Split the file there or add a column that names the run."
     ]
+
+
+def test_sample_labels_follow_the_readings_when_every_code_is_different():
+    data = b"Time (h),Proben-ID,pH\n0,001,7\n1,002,6"
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    codes = result["metadata"]["accounting"]["sample_codes"]
+    assert [(codes[str(r["row_index"])], r["value_numeric"]) for r in result["raw_records"]] == [
+        ("001", 7),
+        ("002", 6),
+    ]
+
+
+@pytest.mark.parametrize("second_tube", ["A1", "A2"])
+def test_one_run_does_not_promise_ambiguous_sample_ids(second_tube):
+    data = f"Time (h),Sample,Tube,pH\n0,S1,A1,7\n1,S2,{second_tube},6".encode()
+    draft = propose(data)
+    series = next(q for q in draft.defaults if q.kind == "series")
+    assert series.option("none").label == "One run"
+    result = execute(data, answer(draft, {}), timezone=None)
+    assert "sample_codes" not in result["metadata"]["accounting"]

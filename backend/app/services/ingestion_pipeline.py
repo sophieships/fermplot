@@ -1039,7 +1039,13 @@ class IngestionPipeline:
                 **clock_gaps(self._db, accounting),
                 **{
                     k: accounting[k]
-                    for k in ("excel_time_rows", "omissions", "source_marks", "clock_review")
+                    for k in (
+                        "excel_time_rows",
+                        "omissions",
+                        "source_marks",
+                        "clock_review",
+                        "sample_codes",
+                    )
                     if k in accounting
                 },
                 "total_rows": result["metadata"].get("total_rows", 0),
