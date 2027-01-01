@@ -15,8 +15,8 @@ holds the recipe, the files to hand to the scientist, and three private records.
 - `imports.json` compares the actual reader output with those readings. It
   records refusals and questions, exercises every offered series when that is
   the only question, and maps the two named Cedex tests. Timeseries are scored
-  by position, vessel, label, unit, clock and value. Look at unread columns for
-  lost identifiers. Assay reads also check sample IDs. This checks parsing,
+  by position, vessel, label, unit, clock and value. Time series and assay
+  reads both check sample IDs when the file provides them. This checks parsing,
   before metric approval or storage.
 
 ## Add a lab
