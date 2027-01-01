@@ -11,6 +11,8 @@ from app.models.domain import AuditLog
 from tests.delegated_fixtures import FIRST_RUN, HUMAN, _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.migration_fixtures import _alembic
+from tests.source_change_fixtures import _confirm, _review
+from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import PLAIN_CSV, _ingest, _plain_upload, _stage
 
 pytestmark = pytest.mark.integration
@@ -77,7 +79,7 @@ def test_watched_copy_links_to_the_run_of_a_manual_upload(inbox):
     assert "same_file" not in changed["inbox"]
 
 
-def test_imported_version_is_visible_before_another_is_promoted(inbox):
+def test_imported_version_follows_a_move_and_restore(inbox):
     client, _, stage, _, _ = inbox
     first = stage(1).json()["result"]["id"]
     response = client.post(
@@ -87,13 +89,28 @@ def test_imported_version_is_visible_before_another_is_promoted(inbox):
     )
     assert response.status_code == 202, response.text
     _ingest()
-    assert stage(2).status_code == 201
-    reading = client.get("/api/source-files?inbox=true", headers=HUMAN).json()["items"][0]["inbox"]
-    assert reading["previous"] == {
-        "version": 1,
-        "run_id": response.json()["run_id"],
-        "processing": False,
-    }
+    second = stage(2)
+    assert second.status_code == 201
+
+    def previous():
+        (file,) = client.get("/api/source-files?inbox=true", headers=HUMAN).json()["items"]
+        return file["inbox"]["previous"]
+
+    source = response.json()
+    assert previous() == {"version": 1, "run_id": source["run_id"], "processing": False}
+    path = f"/api/data-sources/{source['data_source_id']}/change"
+    move, _ = _review(client, HUMAN, path, "move", destination_id=str(FIRST_RUN))
+    _confirm(client, keyed(HUMAN), path, move)
+    assert previous()["run_id"] == str(FIRST_RUN)
+    restore, _ = _review(client, HUMAN, path, "restore")
+    _confirm(client, keyed(HUMAN), path, restore)
+    assert previous()["run_id"] == source["run_id"]
+    replace, _ = _review(
+        client, HUMAN, path, "replace", staged_file_id=second.json()["result"]["id"]
+    )
+    _confirm(client, keyed(HUMAN), path, replace)
+    assert stage(3).status_code == 201
+    assert previous() == {"version": 2, "run_id": source["run_id"], "processing": False}
 
 
 @pytest.mark.parametrize(

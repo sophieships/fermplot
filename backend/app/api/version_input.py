@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.upload_files import (
     cleanup_upload_file,
     finish_upload_accounting,
+    inbox_metadata,
     remove_promoted_staged_copy,
     upload_file_exclusion,
 )
@@ -108,13 +109,13 @@ def import_again(
             for c in mapping.columns
             if c.name not in {"id", "data_source_id", "created_at", "updated_at"}
         ]
+        mappings = select(literal(source.id), *kept).where(
+            MetricMapping.data_source_id == earlier.id, KEPT_MAPPING
+        )
+        if earlier.checksum != checksum:
+            mappings = mappings.where(MetricMapping.column_layout.is_not(None))
         db.execute(
-            insert(mapping).from_select(
-                ["data_source_id", *(col.name for col in kept)],
-                select(literal(source.id), *kept).where(
-                    MetricMapping.data_source_id == earlier.id, KEPT_MAPPING
-                ),
-            )
+            insert(mapping).from_select(["data_source_id", *(col.name for col in kept)], mappings)
         )
     stage_required_audit(
         db,
@@ -142,7 +143,9 @@ def import_again(
         )
     except CodedError as exc:
         raise Refusal(
-            RefusalKind.INVALID, exc.code, message=safe_failure_message(exc.code, exc.context)
+            RefusalKind.CONFLICT if exc.code == "source_layout_changed" else RefusalKind.INVALID,
+            exc.code,
+            message=safe_failure_message(exc.code, exc.context),
         ) from exc
     except (ValueError, OSError) as exc:
         raise Refusal(
@@ -190,6 +193,7 @@ def read_version(
         file_size=staged.size_bytes,
         status="completed",
         upload_metadata={
+            **inbox_metadata(staged),
             "interpretation": profile.as_dict(),
             "file_kind": profile.kind,
             "timezone": profile.timezone,

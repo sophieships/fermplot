@@ -133,6 +133,7 @@
   "source_file_type_unsupported": "This file type is unsupported.\nExport a CSV or .xlsx copy.",
   "source_interpretation_conflict": "The file was read with different settings.\nUpload this file to a new run.",
   "source_interpretation_unsupported": "The original file settings are unavailable.\nReview the layout and import a new copy.",
+  "source_layout_changed": "The layout or units differ from the saved mapping.\nImport the file separately.",
   "source_kind_conflict": "The file was read as a different kind of data.\nReview the original upload in the data library.",
   "source_preview_cancelled": "Review cancelled.\nRetry to start again.",
   "source_preview_failed": "Could not finish reading this file.\nRetry or ask an administrator to check the worker.",

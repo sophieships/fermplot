@@ -97,6 +97,13 @@ def publish_staged_upload(staged: Path, destination: Path, storage_root: Path) -
     fsync_directory(storage_root)
 
 
+def inbox_metadata(claimed: StagedSourceFile | None) -> dict[str, dict[str, object]]:
+    """Keep the watched path and version without retaining the sender's folder details."""
+    if claimed is None or claimed.inbox is None:
+        return {}
+    return {"inbox": {key: claimed.inbox[key] for key in ("path_id", "version")}}
+
+
 def new_uploaded_file(
     db: Session,
     staged: StagedUpload,
@@ -105,10 +112,8 @@ def new_uploaded_file(
     claimed: StagedSourceFile | None = None,
 ) -> UploadedFile:
     """Insert the processing upload row that every source of a staged upload names."""
-    metadata = {}
+    metadata = inbox_metadata(claimed)
     if claimed is not None:
-        if claimed.inbox is not None:
-            metadata["inbox"] = {key: claimed.inbox[key] for key in ("path_id", "version")}
         db.delete(claimed)
     uploaded = UploadedFile(
         id=uuid.UUID(staged.file_id),

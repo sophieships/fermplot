@@ -1133,6 +1133,11 @@ class IngestionPipeline:
                 .first()
             )
             if existing is not None:
+                # Long tables can change a tag's units without changing the header.
+                if existing.column_layout is not None and existing.column_layout != keys[col_name]:
+                    message = "The layout or units differ from the saved mapping."
+                    self._fail_step(job, step, message, code="source_layout_changed")
+                    raise CodedIngestionInputError(message, code="source_layout_changed")
                 existing.column_layout = keys[col_name]
                 mapping_cache[col_name] = existing
                 retained_mappings[col_name] = existing
