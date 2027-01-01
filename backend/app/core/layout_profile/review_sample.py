@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 
 from app.core.layout_profile.across import time_row
 from app.core.layout_profile.column_names import (
@@ -12,9 +13,20 @@ from app.core.layout_profile.column_names import (
     metadata,
 )
 from app.core.layout_profile.quality_proposal import quality_signal
-from app.core.layout_profile.sections import looks_valued, title_key
-from app.core.layout_profile.units import marks_units_row
+from app.core.layout_profile.sections import looks_valued, names_clock, title_key
+from app.core.layout_profile.units import header_unit, marks_units_row
 from app.core.layout_profile.vessels import vessel_label
+
+
+def possible_sample_clock(header: str) -> bool:
+    """Keep possible collection times out of untimed sample measurements."""
+    key = title_key(header)
+    return (
+        names_clock(header)
+        or header_unit(header) is not None
+        or key in {"eft", "collectedat", "sampledat"}
+        or re.match(r"^(?:sample|sampling|collection|elapsed)?(?:time|date)", key) is not None
+    )
 
 
 def needs_layout_review(header: list[str], text: str) -> bool:

@@ -20,6 +20,7 @@ class SampleImport(Base):
     """
 
     __tablename__ = "sample_imports"
+    endpoint_readings: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     reported: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     __table_args__ = (
         Index("idx_sample_imports_ingestion_job_id", "ingestion_job_id"),

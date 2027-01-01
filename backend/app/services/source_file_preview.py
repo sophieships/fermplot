@@ -419,7 +419,8 @@ def _read_preview(
             **{
                 key: value
                 for key, value in metadata["accounting"].items()
-                if key not in {"records_per_channel", "omissions", "omitted_channels"}
+                if key
+                not in {"records_per_channel", "omissions", "omitted_channels", "gap_intervals"}
             },
         ),
         refusal=refusal,

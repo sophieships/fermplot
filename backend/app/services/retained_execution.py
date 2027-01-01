@@ -51,6 +51,7 @@ from app.services.retained_input_files import MAX_CHUNK_BYTES, MAX_CHUNKS, Retai
 from app.services.retained_reservation import ScalarReservation, retained_bytes
 from app.services.retained_snapshot import (
     RecordContext,
+    SnapshotBudget,
     output_reason,
     resolve_window,
     select_acquisition,
@@ -59,16 +60,6 @@ from app.services.retained_storage import RetainedStorageError, storage_transact
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import ReasonCode, ScalarResult, evaluate, version_digest
 from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
-
-
-@dataclass(frozen=True, slots=True)
-class SnapshotBudget:
-    wall_seconds: float
-    statement_ms: int
-    lock_ms: int
-    row_limit: int
-    count_before_extraction: bool
-
 
 RETAINED_BUDGET = SnapshotBudget(
     wall_seconds=600,
@@ -86,7 +77,7 @@ PREVIEW_LOCK_MS = 250
 PREVIEW_ROW_LIMIT = 1_000_000
 
 
-RESOLVER_VERSION = 14
+RESOLVER_VERSION = 15
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -293,6 +284,11 @@ def _stream_scalar_snapshot(
         stream = retained_records.ScalarObservationStream(
             given, window, endpoints_only=endpoints_only
         )
+        if isinstance(source_input, ChannelInputs):
+            bounds = stream.bounds
+            source_input.apply_clock_gaps(
+                float(bounds[0]) if bounds else None, float(bounds[1]) if bounds else None
+            )
         raw = source_input.records(
             RecordContext(acquisition, unresolved, given, units, run, checkpoint)
         )

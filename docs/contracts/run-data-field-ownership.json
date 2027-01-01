@@ -26,6 +26,16 @@
     "kind": "data_revision",
     "schema_version": "data_revision"
   },
+  "EndpointReading": {
+    "data_source_id": "data_revision",
+    "field": "data_revision",
+    "name": "data_revision",
+    "quality": "data_revision",
+    "row_number": "data_revision",
+    "sample_code": "data_revision",
+    "unit": "data_revision",
+    "value": "data_revision"
+  },
   "ManualAssaySet": {
     "measurement_type_id": "data_revision",
     "method": "data_revision"
@@ -117,7 +127,9 @@
     "warnings": "data_revision",
     "reported_variables": "data_revision+catalog_fingerprint+request",
     "reported_assays": "data_revision+catalog_fingerprint+request",
-    "reported_assay_total": "data_revision+catalog_fingerprint+request"
+    "reported_assay_total": "data_revision+catalog_fingerprint+request",
+    "endpoints": "data_revision",
+    "endpoints_truncated": "data_revision"
   },
   "RunDataUnresolvedUnit": {
     "column_name": "data_revision",

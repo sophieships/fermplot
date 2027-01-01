@@ -62,6 +62,7 @@ def test_run_workbook_preserves_unavailable_and_repeated_readings(export_run):
         (2, 1, None),
     ]
     assert book["Online tidy"]["J5"].value == "reported_unit_missing"
+    assert book["Online tidy"]["G5"].value == 11
     assert book["Offline tidy"]["I2"].value == "@tube"
     assert book["Offline wide"]["F2"].value == 4.2
 
@@ -190,6 +191,19 @@ def test_wide_only_keeps_every_aligned_value_with_its_column(export_run, monkeyp
         (0.5, 1, 0, 7),
         (1, 1, -2, 6),
     ]
+
+
+def test_wide_only_separates_reported_values_from_approved_columns(export_run, monkeypatch):
+    monkeypatch.setattr(excel_selection, "MAX_TIDY_ONLINE", 2)
+    export_run.channel([0, 1], [3, 4], column="Probe A")
+    export_run.channel([0, 1], [7, 8], column="Probe B", reason="reported_unit_missing")
+    book = _workbook(export_run)
+    headers, *rows = book["Online wide"].values
+    approved = next(i for i, label in enumerate(headers) if "Probe A" in label)
+    reported = next(i for i, label in enumerate(headers) if "Probe B" in label)
+    assert "As reported" in headers[reported]
+    assert [(row[1], row[approved], row[reported]) for row in rows] == [(0, 3, 7), (1, 4, 8)]
+    assert ("reported_unit_missing", 2) in [row[4:6] for row in book["About"].values]
 
 
 def test_wide_only_keeps_a_repeat_across_channel_chunks(export_run, monkeypatch):

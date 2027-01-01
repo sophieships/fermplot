@@ -36,6 +36,7 @@ class _SuggestionSeries:
     unit: str | None
     points: ChannelPoints | list[PlotReading]
     assay_method: str | None = None
+    import_gap: bool = False
 
     def suggestion_points(self, approval: PilotMetricApproval) -> list[PlotReading]:
         points = self.points
@@ -88,20 +89,16 @@ def numeric_series(
     approvals: dict[UUID, PilotMetricApproval],
 ) -> dict[UUID, list[_SuggestionSeries]]:
     numeric: dict[UUID, list[_SuggestionSeries]] = {}
-    channels = read_channel_series(db, actor, run_ids=[run_id]).series
-    gaps = {
-        (item.identity.measurement_type_id, item.identity.acquisition.id)
-        for item in channels
-        if item.import_gap
-    }
-    for channel in channels:
+    for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
         identity = channel.identity
         if identity.measurement_type_id is None:
             continue
-        if (identity.measurement_type_id, identity.acquisition.id) in gaps:
-            continue
         series = _SuggestionSeries(
-            identity.acquisition, identity.unit_id, identity.unit, channel.points
+            identity.acquisition,
+            identity.unit_id,
+            identity.unit,
+            channel.points,
+            import_gap=channel.import_gap,
         )
         numeric.setdefault(identity.measurement_type_id, []).append(series)
     for metric_id, series in _assay_series(

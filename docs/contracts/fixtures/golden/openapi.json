@@ -16592,6 +16592,68 @@
         "title": "EmptyParameters",
         "type": "object"
       },
+      "EndpointReading": {
+        "description": "A numeric cell attached to a sample without a reported collection time.",
+        "properties": {
+          "data_source_id": {
+            "format": "uuid",
+            "title": "Data Source Id",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quality": {
+            "enum": [
+              "good",
+              "suspect",
+              "bad"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "row_number": {
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "sample_code": {
+            "title": "Sample Code",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sample_code",
+          "data_source_id",
+          "row_number",
+          "field",
+          "name",
+          "value",
+          "unit",
+          "quality"
+        ],
+        "title": "EndpointReading",
+        "type": "object"
+      },
       "EntryRoleOption": {
         "additionalProperties": false,
         "description": "An input and its metric kind within an element closure's species entry.",
@@ -32608,6 +32670,11 @@
             "title": "Budget Exceeded",
             "type": "boolean"
           },
+          "clock_gap": {
+            "default": false,
+            "title": "Clock Gap",
+            "type": "boolean"
+          },
           "event_tolerance_hours": {
             "title": "Event Tolerance Hours",
             "type": "number"
@@ -33913,6 +33980,8 @@
           "event_span_reversed",
           "native_time_frame_incompatible",
           "no_eligible_observations",
+          "endpoint_unreadable",
+          "assay_not_detected",
           "result_censored",
           "no_candidate_within_tolerance",
           "non_finite_value",
@@ -40161,7 +40230,8 @@
               3,
               4,
               5,
-              6
+              6,
+              7
             ],
             "title": "Evaluator Version",
             "type": "integer"
@@ -42807,6 +42877,18 @@
             },
             "title": "Eligibility Exclusions",
             "type": "array"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/EndpointReading"
+            },
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "endpoints_truncated": {
+            "default": false,
+            "title": "Endpoints Truncated",
+            "type": "boolean"
           },
           "events": {
             "items": {
@@ -45911,6 +45993,12 @@
             "default": 0,
             "minimum": 0.0,
             "title": "Series Count",
+            "type": "integer"
+          },
+          "skipped_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Skipped Readings",
             "type": "integer"
           },
           "tie_count": {

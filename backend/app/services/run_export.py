@@ -13,7 +13,7 @@ from typing import IO, Any, Literal, overload
 from typing import cast as type_cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased, undefer
 from sqlalchemy.orm.query import RowReturningQuery
 
@@ -27,7 +27,6 @@ from app.models.domain import (
     AssayResult,
     AuditLog,
     CurationAction,
-    DataSource,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -38,6 +37,7 @@ from app.models.domain import (
 from app.models.run_events import event_order
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
+    ENDPOINTS_HEADER,
     EVENTS_HEADER,
     MANIFEST_MEMBER,
     PHASES_HEADER,
@@ -46,6 +46,7 @@ from app.portable.fermplot.workspace_bundle_models import (
 )
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
+from app.services import endpoint_readings
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
@@ -57,8 +58,8 @@ from app.services.run_detail import export_run_detail
 from app.services.run_export_sources import (
     Source,
     SourceSelection,
-    curation_action_in_scope,
     delegated_allowed_run_ids,
+    live_curation_actions,
     resolve_sources,
 )
 from app.services.run_export_timeseries import (
@@ -330,11 +331,13 @@ def _iter_members(
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
     with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
-        _write_json(
-            archive,
-            MANIFEST_MEMBER,
-            _manifest(db, run, include, sources=sources, audit_included=audit_included),
+        manifest = _manifest(db, run, include, sources=sources, audit_included=audit_included)
+        endpoints = (
+            "assays" in include and next(endpoint_readings.readings(db, run.id), None) is not None
         )
+        if endpoints:
+            manifest["components"]["assays"]["members"].append("endpoints.csv")
+        _write_json(archive, MANIFEST_MEMBER, manifest)
         yield from _drain(buffer)
 
         if "metadata" in include:
@@ -359,6 +362,14 @@ def _iter_members(
             yield from _write_csv(
                 archive, buffer, "assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
             )
+            if endpoints:
+                yield from _write_csv(
+                    archive,
+                    buffer,
+                    "endpoints.csv",
+                    ENDPOINTS_HEADER,
+                    endpoint_readings.csv_rows(db, run.id),
+                )
         if "events" in include:
             yield from _write_csv(
                 archive, buffer, "events.csv", EVENTS_HEADER, _event_rows(db, run)
@@ -793,28 +804,8 @@ def _curation_actions(
         CurationAction.workspace_id == run.workspace_id,
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
     )
-    removed = {
-        str(key)
-        for key in db.scalars(
-            select(DataSource.id).where(
-                DataSource.run_id == run.id, DataSource.removed_at.is_not(None)
-            )
-        )
-    }
-    for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
-        if not curation_action_in_scope(action, allowed_run_ids):
-            continue
-        targets = action.target_identity
-        if isinstance(targets, dict):
-            targets = [targets]
-        if (
-            removed
-            and bool(targets)
-            and all(
-                str(item.get("primary", item).get("data_source_id")) in removed for item in targets
-            )
-        ):
-            continue
+    actions = _keyset_rows(query, CurationAction.created_at, CurationAction.id)
+    for action in live_curation_actions(db, run, actions, allowed_run_ids):
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
 
 

@@ -446,11 +446,18 @@ def test_compare_warns_when_a_later_sample_is_not_detected(ingest_env, client):
     response = client.post(
         "/api/runs/compare",
         headers={"Authorization": ingest_env},
-        json={"series_representation": "acquisition-v2", "run_ids": [run]},
+        json={
+            "series_representation": "acquisition-v2",
+            "run_ids": [run],
+            "alignment": "absolute",
+            "event_anchor_kind": None,
+            "metrics": ["glucose"],
+        },
     )
     assert response.status_code == 200, response.text
     assert [
         w["detail"]["variable_name"]
         for w in response.json()["warnings"]
-        if w["code"] == "import_gap"
+        if w["code"] == "non_numeric_skipped"
     ] == ["glucose"]
+    assert response.json()["assay_series"][0]["summary"]["last"] is None

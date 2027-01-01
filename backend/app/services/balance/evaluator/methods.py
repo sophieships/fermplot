@@ -42,7 +42,7 @@ def _specific_rate_censored_role(
 
 BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
     "net_formation:v1": BalanceMethodDefinition(
-        5,
+        6,
         evaluate_amount,
         _net_formation,
         opening_role="concentration",
@@ -52,7 +52,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "volumetric_productivity:v1": BalanceMethodDefinition(
-        7,
+        8,
         evaluate_amount,
         opening_role="concentration",
         species_keyed=True,
@@ -60,41 +60,41 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "yield:v1": BalanceMethodDefinition(
-        5,
+        6,
         evaluate_amount,
         _yield,
         censored_role=_yield_censored_role,
         interval_withheld="not_propagated_through_balance",
     ),
     "growth_rate_on_amounts:v1": BalanceMethodDefinition(
-        6,
+        7,
         evaluate_amount,
         _growth,
         logged_role="concentration",
         interval_covers="scatter_about_fit",
     ),
     "specific_rate:v1": BalanceMethodDefinition(
-        8,
+        9,
         evaluate_amount,
         opening_role="species",
         censored_role=_specific_rate_censored_role,
         interval_withheld="not_propagated_through_balance",
     ),
     "mean_specific_rate:v1": BalanceMethodDefinition(
-        8,
+        9,
         evaluate_amount,
         opening_role="species",
         censored_role=_specific_rate_censored_role,
         interval_withheld="not_propagated_through_balance",
     ),
     "viable_cell_integrals:v1": BalanceMethodDefinition(
-        4, evaluate_amount, reduce_viable_cell_integrals
+        5, evaluate_amount, reduce_viable_cell_integrals
     ),
     "closure:v1": BalanceMethodDefinition(
-        5, evaluate_element_closure, interval_withheld="not_propagated_through_balance"
+        6, evaluate_element_closure, interval_withheld="not_propagated_through_balance"
     ),
     "mass_closure:v1": BalanceMethodDefinition(
-        8, evaluate_mass, interval_withheld="not_propagated_through_balance"
+        9, evaluate_mass, interval_withheld="not_propagated_through_balance"
     ),
 }
 

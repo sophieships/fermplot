@@ -27,6 +27,7 @@ from app.models.domain import AuditLog, Experiment, MeasurementChannel, Run, Wor
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
     AUDIT_MEMBER,
+    ENDPOINTS_HEADER,
     EVENTS_HEADER,
     MANIFEST_MEMBER,
     PHASES_HEADER,
@@ -46,6 +47,7 @@ from app.portable.fermplot.workspace_bundle_models import (
 )
 from app.portable.fermplot.workspace_bundle_schemas import bundle_json_schemas
 from app.schemas.auth import Principal
+from app.services import endpoint_readings
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.notes import export_notes
 from app.services.run_export import (
@@ -402,6 +404,15 @@ def _iter_workspace_members(
             yield from _write_csv(
                 archive, buffer, f"{prefix}/assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
             )
+            endpoints = endpoint_readings.csv_rows(db, run.id)
+            if (first := next(endpoints, None)) is not None:
+                yield from _write_csv(
+                    archive,
+                    buffer,
+                    f"{prefix}/endpoints.csv",
+                    ENDPOINTS_HEADER,
+                    chain([first], endpoints),
+                )
             yield from _write_csv(
                 archive, buffer, f"{prefix}/events.csv", EVENTS_HEADER, _event_rows(db, run)
             )

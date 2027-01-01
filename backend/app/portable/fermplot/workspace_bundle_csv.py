@@ -233,7 +233,7 @@ def verify_run_csvs(
         )
     if "assays.csv" in rel_members:
         _validate_assays_csv(archive, f"{prefix}/assays.csv", run_bundle_format_version, errors)
-    for csv_name in ("events.csv", "phases.csv"):
+    for csv_name in ("endpoints.csv", "events.csv", "phases.csv"):
         if csv_name in rel_members:
             _check_csv_header(archive, f"{prefix}/{csv_name}", CSV_MEMBER_HEADERS[csv_name], errors)
     return sample_count

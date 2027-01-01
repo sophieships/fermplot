@@ -24,6 +24,7 @@ The file name is the run name and the start of the run ID, for example
 | `timeseries.csv` | One row for each reading, after curation |
 | `samples.csv` | One row for each physical sample, including withdrawal samples without assays |
 | `assays.csv` | One row for each assay result |
+| `endpoints.csv` | One row per untimed sample or well reading when present, also included under the run in workspace bundles |
 | `events.csv` | The run events |
 | `phases.csv` | The process phases |
 | `sources/<file name>` | The uploaded files, byte for byte |

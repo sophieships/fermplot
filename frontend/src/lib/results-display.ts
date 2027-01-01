@@ -104,6 +104,8 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   event_kind_mismatch: 'the bound event has a different kind',
   native_time_frame_incompatible: 'the observations and the window use different time frames',
   no_eligible_observations: 'no observation passed the selection',
+  endpoint_unreadable: 'the selected reading has no usable value',
+  assay_not_detected: 'the selected sample was below detection',
   result_censored: 'the selected reading is a reporting limit',
   no_candidate_within_tolerance: 'no observation fell within the event tolerance',
   non_finite_value: 'the selected observation or result is not a finite number',

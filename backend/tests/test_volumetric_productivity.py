@@ -15,7 +15,12 @@ from app.services.balance.evaluator import evaluate_balance_spec, retain_balance
 from app.services.balance.kernel import OpeningContext
 from app.services.balance.run_facts import sample_withdrawals
 from app.services.balance.run_facts.terms import SampleFacts
-from app.services.scientific_methods import Observation, ResolvedEventInstant, ResolvedInterval
+from app.services.scientific_methods import (
+    NonDetect,
+    Observation,
+    ResolvedEventInstant,
+    ResolvedInterval,
+)
 from tests.balance_response_fixtures import _define, _inoculate, _write
 from tests.balance_response_fixtures import balance_spec as api_balance_spec
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
@@ -353,6 +358,17 @@ def test_a_censored_harvest_cannot_be_replaced_by_an_earlier_product_reading():
     result = _evaluate(case, extra_readings=[(36, 8.2)], limits=[limit])
     assert (result.value, result.reason, result.time_hours) == (None, "result_censored", 40)
     assert "<0.1" in result.message
+
+
+@pytest.mark.reference
+def test_earlier_non_detect_is_outside_a_production_phase_with_a_measured_start():
+    result = _evaluate(
+        FED_BATCH,
+        "production_phase",
+        limits=[NonDetect("before", ACQUISITION, "good", None, 8)],
+    )
+    counts = result.accounting["concentration"]
+    assert (counts.missing_value, counts.outside_window) == (0, 2)
 
 
 @pytest.mark.reference

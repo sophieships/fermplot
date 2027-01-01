@@ -1,13 +1,8 @@
 """Collect workbook rows using the run bundle, matrix and comparison read paths."""
 
 from collections import Counter, defaultdict
-from collections.abc import Iterator
-from itertools import batched
-from math import isfinite
-from typing import Any
 from uuid import UUID
 
-import numpy as np
 from pydantic import MISSING
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -15,28 +10,26 @@ from sqlalchemy.orm import Session
 from app.auth import active_workspace
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
-    CHANNEL_QUALITY_CODES,
     Acquisition,
     AssayResult,
     ExperimentResponseDefinition,
     MeasurementChannel,
-    Run,
+    Sample,
+    SampleImport,
 )
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.schemas.run_series import RunComparisonAssaySeries
 from app.schemas.runs import RunComparisonRequest, RunComparisonResponse, RunComparisonTimeResult
-from app.schemas.series import SeriesDescriptor, SeriesView
 from app.schemas.vessels import ScaleMetric
 from app.services.assay_reads import assay_projection
-from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, fetch_stored_channels
-from app.services.channel_series import point_reasons
-from app.services.excel import ExcelData, ExcelSeries, OnlineGrid
+from app.services.channel_fetch import EPOCH, MICROSECOND
+from app.services.excel import ExcelData, ExcelSeries
+from app.services.excel_readings import raw_readings, series_frame, series_label
 from app.services.excel_study import add_study, label_with_unit
 from app.services.prepared_study import prepare_cohort
 from app.services.run_comparison import build_run_comparison, run_summary_from_model
-from app.services.run_export import _event_rows, assay_export_rows
-from app.services.run_export_timeseries import _channel_series_metadata
+from app.services.run_export import _event_rows
 from app.services.scale_windows import read_scale_window
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.series_queries import resolve_series_scope
@@ -59,7 +52,13 @@ def _check_count(data: ExcelData, db: Session, run_ids: list[str]) -> None:
         .where(AssayResult.run_id.in_(run_ids), ~assay_projection())
         .scalar_subquery()
     )
-    _limit(data, *db.execute(select(online, offline)).one())
+    endpoints = (
+        select(func.coalesce(func.sum(func.jsonb_array_length(SampleImport.endpoint_readings)), 0))
+        .join(Sample, Sample.id == SampleImport.sample_id)
+        .where(Sample.run_id.in_(run_ids), SampleImport.endpoint_readings.is_not(None))
+        .scalar_subquery()
+    )
+    _limit(data, *db.execute(select(online, offline + endpoints)).one())
 
 
 def _limit(data: ExcelData, online: int, offline: int) -> None:
@@ -78,139 +77,6 @@ def _limit(data: ExcelData, online: int, offline: int) -> None:
             "For full rows, choose Export bundle > Time series (timeseries.csv) on each run."
         )
         data.about.append(("Online tidy", data.notice))
-
-
-def _series_label(descriptor: SeriesDescriptor, *fields: str | None) -> str:
-    acquisition = descriptor.acquisition
-    return " · ".join(
-        dict.fromkeys(
-            v
-            for v in (
-                acquisition.instrument_label,
-                acquisition.channel_label,
-                acquisition.technical_replicate_label,
-                descriptor.method,
-                *fields,
-            )
-            if v is not None and v != ""
-        )
-    )
-
-
-def _frame(descriptor: SeriesDescriptor) -> str:
-    view = descriptor.view
-    origin = descriptor.acquisition.native_origin
-    if view.frame == "absolute":
-        return "Clock time"
-    if view.frame == "anchor_relative":
-        return f"Hours from {view.anchor_event_type}"
-    if origin.kind == "source_relative" and view.run_origin_kind != "declared":
-        return f"Source relative · {origin.data_source_id}"
-    if view.run_origin_ts_utc is not None:
-        return "Run relative"
-    if origin.kind == "sample_collection":
-        return f"Sample relative · {descriptor.acquisition.run_id}"
-    return f"Native hours · {descriptor.acquisition.id}"
-
-
-def _raw(
-    data: ExcelData, db: Session, run: Run, index: int, fingerprints: dict[str, str], catalog: str
-) -> Iterator[tuple[Any, ...]]:
-    channels = db.scalars(
-        select(MeasurementChannel.id)
-        .where(
-            MeasurementChannel.run_id == run.id, MeasurementChannel.workspace_id == run.workspace_id
-        )
-        .order_by(
-            MeasurementChannel.acquisition_id,
-            MeasurementChannel.data_source_id,
-            MeasurementChannel.column_name,
-            MeasurementChannel.chunk_no,
-        )
-    )
-    view = SeriesView(
-        frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
-    )
-    # Above the tidy limit, aligned columns need only one time vector and eight
-    # bytes per reading. A repeat, gap or exclusion needs the ordinary row pivot.
-    aligned = data.notice is not None and len(data.summary) == 1
-    grid = None
-    for ids in batched(channels, 16, strict=False):
-        for channel in fetch_stored_channels(
-            db, run.workspace_id, run_ids=[run.id], channel_ids=ids, include_source_value=False
-        ):
-            identity, entry = _channel_series_metadata(channel, catalog, view)
-            descriptor = SeriesDescriptor.model_validate_json(entry[-1])
-            label = _series_label(
-                descriptor, channel.channel.variable_display_name, channel.channel.column_name
-            )
-            column = data.column(
-                "Online",
-                ExcelSeries(index, channel.metric_code, channel.unit, " · ".join(identity), label),
-            )
-            frame = _frame(descriptor)
-            reasons = point_reasons(channel, fingerprints)
-            if aligned:
-                hours = channel.time_hours
-                if grid is None:
-                    grid = OnlineGrid(frame, hours, [])
-                if (
-                    frame == grid.frame
-                    and column == len(grid.columns)
-                    and np.array_equal(grid.hours, hours)
-                    and np.all(hours[1:] > hours[:-1])
-                    and np.isfinite(channel.value).all()
-                    and not reasons.any()
-                    and not (channel.quality == CHANNEL_QUALITY_CODES.index("bad")).any()
-                ):
-                    grid.columns.append(channel.value)
-                    continue
-                grid.spill(data.spool)
-                grid = None
-                aligned = False
-            for i, hour in enumerate(channel.time_hours):
-                instant = int(channel.instants[i])
-                value = float(channel.value[i])
-                reason = reasons[i] or ("unavailable" if not isfinite(value) else None)
-                yield (
-                    "Online",
-                    column,
-                    frame,
-                    float(hour),
-                    None if instant == NO_INSTANT else instant,
-                    None if reason is not None else value,
-                    CHANNEL_QUALITY_CODES[channel.quality[i]],
-                    int(channel.row_index[i]),
-                    reason,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-    data.online_grid = grid
-    for sample_id, repeat, assay in assay_export_rows(db, run):
-        sample, hour, stamp, metric, _, unit, value, quality = assay[:8]
-        method, key, description = assay[8], assay[11], assay[12]
-        desc = SeriesDescriptor.model_validate_json(description) if description else None
-        label = _series_label(desc) if desc else method or "unresolved"
-        column = data.column("Offline", ExcelSeries(index, metric, unit, key or label, label))
-        yield (
-            "Offline",
-            column,
-            _frame(desc) if desc else f"Unresolved · {run.id}",
-            hour,
-            (stamp - EPOCH) // MICROSECOND if stamp else None,
-            value,
-            quality,
-            sample,
-            assay[14],
-            assay[16],
-            assay[15],
-            assay[17],
-            str(sample_id),
-            repeat,
-        )
 
 
 def _comparison(
@@ -297,7 +163,7 @@ def _comparison(
     for series in series_list:
         index = positions[series.run_id]
         key = series.series_id
-        frame = _frame(series.descriptor)
+        frame = series_frame(series.descriptor)
         if series.downsampled:
             data.about.append(
                 (
@@ -318,7 +184,7 @@ def _comparison(
                 series.variable_name,
                 series.unit,
                 key,
-                _series_label(series.descriptor, *probes, series.variable_display_name),
+                series_label(series.descriptor, *probes, series.variable_display_name),
                 series.original_point_count if series.downsampled else None,
             ),
         )
@@ -481,5 +347,7 @@ def collect_excel(
             )
         )
         for index, run in enumerate(scope.runs):
-            data.add(_raw(data, db, run, index, fingerprints, scope.catalog_rows_fingerprint))
+            data.add(
+                raw_readings(data, db, run, index, fingerprints, scope.catalog_rows_fingerprint)
+            )
     return run_ids
