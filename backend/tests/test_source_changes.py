@@ -27,49 +27,19 @@ from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership
 from tests.ingestion_job_fixtures import ingestion_job_loop
 from tests.run_export_fixtures import _archive
+from tests.source_change_fixtures import CSV, _confirm, _import, _review
+from tests.source_change_fixtures import scientist as scientist
 from tests.unit_resolution_support import (
     choose_mapping_and_reprocess,
     create_run,
-    ingest,
     ingest_session,
     keyed,
-    prepare_ingest_env,
     session_user,
     upload,
 )
 from tests.upload_fixtures import _approved_revision, _staged
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
-CSV = "Timestamp,pH\n2026-07-01T07:00:00Z,6.8\n2026-07-01T08:00:00Z,6.9\n"
-
-
-@pytest.fixture
-def scientist(requires_postgres, monkeypatch, tmp_path):
-    prepare_ingest_env(monkeypatch, tmp_path)
-    return {"Authorization": ingest_session("scientist")}
-
-
-def _review(client, headers, path, action="remove", **fields):
-    body = {"action": action, **fields}
-    response = client.post(path + "/preview", json=body, headers=headers)
-    assert response.status_code == 200, response.text
-    return {
-        **body,
-        "review": response.json()["review"],
-        "change_reason": "correction",
-    }, response.json()["impact"]
-
-
-def _confirm(client, headers, path, body):
-    response = client.post(path, headers=headers, json=body)
-    assert response.status_code == 200, response.text
-    return response
-
-
-def _import(client, headers, run_id, csv=CSV, kind="timeseries", name="daily.csv"):
-    job = ingest(client, headers["Authorization"], name, csv, run_id, file_kind=kind)
-    assert job["status"] == "completed", job
-    return f"/api/data-sources/{job['data_source_id']}/change"
 
 
 def test_remove_rebases_remaining_channels_and_restores_original_generation(client, scientist):
@@ -145,6 +115,22 @@ def test_restore_assay_preserves_id_and_shared_samples(client, scientist):
     _confirm(client, keyed(scientist), path, restore)
     with SessionLocal() as db:
         assert {result.id for result in db.query(AssayResult)} == ids
+
+
+def test_review_counts_endpoint_cells_on_a_shared_sample(client, scientist):
+    run = create_run("Shared plate")
+    plate = _import(client, scientist, run, "well,Reader (RFU),OD\nA1,47,0.4\n", "assay")
+    _import(
+        client,
+        scientist,
+        run,
+        "sample_code,analyte,value,unit,sample_time_hours\nA1,glucose,2,g/L,3\nA2,glucose,1,g/L,\n",
+        "assay",
+    )
+    for action in ("remove", "restore"):
+        body, impact = _review(client, scientist, plate, action)
+        assert (impact["readings"], impact["results"], impact["samples"]) == (2, 0, 0)
+        _confirm(client, keyed(scientist), plate, body)
 
 
 def test_one_concurrent_removal_then_upload_identical_bytes(client, scientist):

@@ -42,3 +42,38 @@ def test_evidence_flags_a_second_copy_even_when_the_value_is_right(tmp_path):
     assert result.unexpected == 1
     assert result.first_unexpected is not None
     assert result.first_unexpected.row == 4
+
+
+def test_reader_detects_a_substituted_sample_even_when_times_and_values_match(tmp_path):
+    from tests.proving_ground.generate import Point
+    from tests.proving_ground.imports import inspect_file
+
+    path = tmp_path / "sensor.csv"
+    path.write_text("Time (h),Sample ID,Temperature (C)\n0,S9,21\n1,S2,22\n")
+    expected = [
+        Point(
+            row=2,
+            column=3,
+            vessel="V01",
+            metric="Temperature",
+            unit="C",
+            time=0,
+            value=21,
+            sample="S1",
+        ),
+        Point(
+            row=3,
+            column=3,
+            vessel="V01",
+            metric="Temperature",
+            unit="C",
+            time=1,
+            value=22,
+            sample="S2",
+        ),
+    ]
+    result = inspect_file(path, expected)
+    assert result.status == "silently wrong import"
+    assert (result.missing, result.unexpected) == (1, 1)
+    assert result.first_missing is not None and result.first_missing.sample == "S1"
+    assert result.first_unexpected is not None and result.first_unexpected.sample == "S9"

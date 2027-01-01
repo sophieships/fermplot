@@ -8,6 +8,9 @@ the shared catalog. PostgreSQL requires the source mapping and forbids a metric
 version, unit binding, review or evidence until reprocessing assigns the metric.
 Only the run plot and export include those channels. A saved layout decision is
 scoped to the source workspace and the parser, header, column and units.
+Only active files contribute reusable mappings and suggestions. Leaving a suggested
+metric's unit unset saves no unit rule. The catalog still determines whether the
+reading can be used in calculations. Choosing a metric explicitly requires a unit.
 
 ## Untimed sample readings
 
@@ -15,7 +18,8 @@ Untimed sample or well readings stay on the sample import association with their
 original source rows, labels and units. This scopes replacement to a single source
 generation. Another file that dates the same physical sample cannot turn the untimed
 values into timed results. The run snapshot bounds the table like other companions
-and the export streams all readings.
+and the export streams all readings. Removal and restore previews count each untimed
+cell as a reading even when another file keeps the sample in the run.
 
 ## Coverage and calculation gaps
 
@@ -92,14 +96,21 @@ in this format supplies no numeric value.
 Taking out or restoring a file recomputes derived time zero from the earliest remaining
 timestamped source. Elapsed-only measurements and declared origins stay fixed. Other
 timestamped readings and sample times shift by the full difference between origins.
-If no timestamped source remains, the derived zero is cleared. Saved results retain
+If no timestamped source remains, the derived zero is cleared. Samples and phase
+bounds recover their supplied hours. Hours computed only from the former origin
+are cleared. Gaps in withdrawn files no longer block live results. Saved results retain
 their original input revision. See [source history](architecture.md#ingestion-layers-channel-rows-and-curation).
 
 ## Comparing daily exports
 
 A scientist can check a newer time-series file against an existing source. Matching
 requires the same interpretation, columns, metrics and units. The comparison uses each
-column's original instant or elapsed hour and its reported value before curation.
+column's original instant or elapsed hour and its recorded sample ID, when present.
+A different sample at the same time counts as a missing reading and a new one.
+Changes to the reported value, value condition or instrument quality leave the
+previous reading's corrections with the previous file. This applies even when
+the displayed numbers are equal. A change in a tag's reported unit invalidates
+the prior mapping even when the headings are unchanged.
 Repeated times in one column cannot be paired unambiguously. The review counts
 additions, omissions and changes, and shows old and new values for the first 200 changes. Confirmation either
 keeps both acquisitions or withdraws the earlier generation and reapplies point edits,
@@ -129,7 +140,10 @@ The interim revision has no readings from either version.
 
 A sample ID that recurs at different times can name a series. For example,
 alternating rows for Flask A and Flask B at hours 0 and 2 prompt a series choice.
-A different sample ID at every time needs no such choice.
+A different sample ID at every time needs no such choice. When a workbook
+groups columns under a merged heading, the label below that heading identifies
+the sample column. Splitting the workbook by vessel keeps each selected row's
+sample ID when the sample column is unambiguous.
 
 Two results compete only when the sample, time and every other label match
 and both rows hold a number for the same analyte. Complementary columns contribute

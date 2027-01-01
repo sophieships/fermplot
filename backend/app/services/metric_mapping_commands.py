@@ -38,21 +38,17 @@ def candidate_codes(mapping: MetricMapping) -> list[str]:
     return codes
 
 
-def _scoped(db: Session, workspace_id: UUID, mapping_id: UUID) -> Query[MetricMapping]:
+def _scoped(db: Session, workspace_id: UUID) -> Query[MetricMapping]:
     return (
         db.query(MetricMapping)
         .join(DataSource, MetricMapping.data_source_id == DataSource.id)
-        .filter(
-            DataSource.workspace_id == workspace_id,
-            DataSource.removed_at.is_(None),
-            MetricMapping.id == mapping_id,
-        )
+        .filter(DataSource.workspace_id == workspace_id, DataSource.removed_at.is_(None))
     )
 
 
 def visible_mapping(db: Session, workspace_id: UUID, mapping_id: UUID) -> MetricMapping:
     """Return the mapping whose source is inside the workspace, or the generic not-found refusal."""
-    mapping = _scoped(db, workspace_id, mapping_id).first()
+    mapping = _scoped(db, workspace_id).filter(MetricMapping.id == mapping_id).first()
     if mapping is None:
         raise workspace_not_found()
     return mapping
@@ -60,7 +56,10 @@ def visible_mapping(db: Session, workspace_id: UUID, mapping_id: UUID) -> Metric
 
 def _locked_mapping(db: Session, context: CommandContext, mapping_id: UUID) -> MetricMapping:
     mapping = (
-        _scoped(db, context.workspace_id, mapping_id).with_for_update(of=MetricMapping).first()
+        _scoped(db, context.workspace_id)
+        .filter(MetricMapping.id == mapping_id)
+        .with_for_update(of=MetricMapping)
+        .first()
     )
     if mapping is None:
         raise workspace_not_found()
@@ -272,10 +271,8 @@ def apply_layout_choice(
         )
     metric = db.get_one(MeasurementType, choice.measurement_type_id)
     matches = (
-        db.query(MetricMapping)
-        .join(DataSource, DataSource.id == MetricMapping.data_source_id)
+        _scoped(db, context.workspace_id)
         .filter(
-            DataSource.workspace_id == context.workspace_id,
             MetricMapping.column_layout == choice.column_layout,
             MetricMapping.unit_symbol_raw.is_not_distinct_from(choice.unit_symbol_raw),
             MetricMapping.column_name == choice.column_name,

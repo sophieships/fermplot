@@ -352,7 +352,7 @@ def stage_change(
         for item in companions:
             item.replacement_group = group
             linked.append(_withdraw_companion(db, run, item))
-    count = impact.readings + impact.results + sum(item.results for item in linked)
+    count = impact.readings + impact.results + sum(item.readings + item.results for item in linked)
     if change.action in ("replace", "keep_both") and change.staged_file_id is not None:
         staged = visible_staged_file(db, workspace, change.staged_file_id)
         # New exports grow. Estimate their reading count at the prior export's byte density.

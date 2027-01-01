@@ -24,9 +24,11 @@ export type ChannelChoice =
 
 export type ChannelChoices = ReadonlyMap<string, ChannelChoice>;
 
-function seedChoice(series: PreviewSeries): ChannelChoice {
-  const metric = series.binding?.metric ?? null;
-  return { action: 'metric', metric, unitId: metric && (series.binding?.unit?.id ?? null) };
+function seedChoice({ binding }: PreviewSeries): ChannelChoice {
+  const metric = binding?.metric ?? null;
+  const unitId =
+    metric && binding?.unit_resolution === 'resolved' ? (binding.unit?.id ?? null) : null;
+  return { action: 'metric', metric, unitId };
 }
 
 /** Each editable series' choice: the person's, else the metric and unit the resolver binds. */

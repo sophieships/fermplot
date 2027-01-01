@@ -95,7 +95,7 @@ async function approveMetric({ api, headers }: Workspace, directory: string) {
 }
 
 /** Give the workspace retained storage, without which the worker refuses every response job. */
-async function allowRetainedStorage(workspaceId: string, directory: string) {
+export async function allowRetainedStorage(workspaceId: string, directory: string) {
   const command = ['app.db.retained_storage', '--workspace', workspaceId] as const;
   const output = join(directory, 'storage');
   const measured: { capacity_configured: boolean; budget_configured: boolean } =

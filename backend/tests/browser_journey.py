@@ -90,24 +90,15 @@ def playwright(shutdown: Shutdown, env: dict[str, str], config: Path | None) -> 
 
 
 def _bootstrap(password: str) -> None:
-    seed_workspaces(
-        password,
-        ("browser-journey", "browser-journey-other"),
-        None,
-    )
+    seed_workspaces(password, ("browser-journey", "browser-journey-other"))
 
 
-def seed_workspaces(password: str, workspaces: Sequence[str], units: dict[str, str] | None) -> None:
+def seed_workspaces(password: str, workspaces: Sequence[str]) -> None:
     from app.db.database import SessionLocal
     from app.db.seeds.runner import seed_metrics
-    from app.models.domain import Unit
-    from tests.unit_resolution_support import adopt_default_units
 
     with SessionLocal() as db:
-        seed_metrics(db, starter=units is None)
-        symbols = {u.symbol for u in db.query(Unit)} if units else set()
-    if units is not None:
-        adopt_default_units({code: unit for code, unit in units.items() if unit in symbols})
+        seed_metrics(db, starter=True)
     for index, workspace in enumerate(workspaces):
         with SessionLocal() as db:
             bootstrap_admin(

@@ -7,7 +7,7 @@ from itertools import islice
 from app.core.elapsed import elapsed_hours, project_instant
 from app.core.layout_profile.across import AcrossTable
 from app.core.layout_profile.cells import When, is_missing
-from app.core.layout_profile.column_names import SAMPLE_NAME
+from app.core.layout_profile.column_names import SAMPLE_NAME, sample_columns
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.numbers import header_parts
@@ -30,9 +30,8 @@ class SampleLabels:
         self.across = None
         positions = [
             p
-            for p, name in enumerate(profile.read_header())
-            if SAMPLE_NAME.fullmatch(name.strip())
-            and profile.columns[p].role in {"unread", "identifier", "series_key"}
+            for p in sample_columns(profile.read_header())
+            if profile.columns[p].role in {"unread", "identifier", "series_key"}
         ]
         if isinstance(table, AcrossTable):
             left = table.source.left

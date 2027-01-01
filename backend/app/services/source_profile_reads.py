@@ -4,7 +4,7 @@ import json
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
@@ -83,13 +83,26 @@ def _source_counts(
     workspace_id: UUID,
     revision_ids: list[UUID],
     column: InstrumentedAttribute[UUID | None],
+    *criteria: ColumnElement[bool],
 ) -> dict[UUID | None, int]:
     return dict(
         db.execute(
             select(column, func.count())
-            .where(DataSource.workspace_id == workspace_id, column.in_(revision_ids))
+            .where(DataSource.workspace_id == workspace_id, column.in_(revision_ids), *criteria)
             .group_by(column)
         ).all()
+    )
+
+
+def _pin_counts(
+    db: Session, workspace_id: UUID, revision_ids: list[UUID]
+) -> dict[UUID | None, int]:
+    return _source_counts(
+        db,
+        workspace_id,
+        revision_ids,
+        DataSource.channel_rules_revision_id,
+        DataSource.removed_at.is_(None),
     )
 
 
@@ -116,9 +129,7 @@ def read_profile(db: Session, workspace_id: UUID, profile_id: UUID) -> SourcePro
     )
     revision_ids = [row.id for row in revisions]
     counts = _source_counts(db, workspace_id, revision_ids, DataSource.source_profile_revision_id)
-    pin_counts = _source_counts(
-        db, workspace_id, revision_ids, DataSource.channel_rules_revision_id
-    )
+    pin_counts = _pin_counts(db, workspace_id, revision_ids)
     stale = stale_rules_by_revision(db, revisions)
     return SourceProfileRead(
         **_summary(profile, latest).model_dump(),
@@ -140,9 +151,7 @@ def read_revision(
     """Read one revision of the workspace's profile with the layout and rules its body holds."""
     revision = visible_revision(db, workspace_id, profile_id, revision_id)
     rules = revision_rules(revision)
-    pin_counts = _source_counts(
-        db, workspace_id, [revision_id], DataSource.channel_rules_revision_id
-    )
+    pin_counts = _pin_counts(db, workspace_id, [revision_id])
     return SourceProfileRevisionRead(
         **_revision_status(
             revision, stale_rules(db, rules), pin_counts.get(revision_id, 0)
@@ -166,6 +175,7 @@ def read_pinned_sources(
     visible_revision(db, workspace_id, profile_id, revision_id)
     scope = (
         DataSource.workspace_id == workspace_id,
+        DataSource.removed_at.is_(None),
         DataSource.channel_rules_revision_id == revision_id,
     )
     total = db.scalar(select(func.count()).select_from(DataSource).where(*scope)) or 0

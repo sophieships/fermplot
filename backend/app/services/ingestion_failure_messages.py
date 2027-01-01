@@ -135,6 +135,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The retained source file no longer matches the uploaded file."
         ),
         "source_file_missing": "The retained source file is unavailable.",
+        "source_layout_changed": (
+            "The layout or units differ from the saved mapping. Import the file separately."
+        ),
         "source_read_failed": "The retained source file could not be read.",
         "source_profile_rules_stale": (
             "A channel rule names a metric or unit that changed after the source profile "

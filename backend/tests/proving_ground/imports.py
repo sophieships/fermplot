@@ -90,6 +90,7 @@ def _read(data, profile):
     read = execute(data, profile, timezone="UTC")
     if not read["success"]:
         raise LayoutRefusal(read["error_code"], read["error"], read.get("error_context", {}))
+    samples = read["metadata"]["accounting"].get("sample_codes", {})
     points = []
     for row in read["raw_records"]:
         desc = row["channel_descriptor"]
@@ -102,6 +103,7 @@ def _read(data, profile):
                 row=row["row_index"] + 1,
                 column=row["column_position"] + 1,
                 vessel=vessel,
+                sample=samples.get(str(row["row_index"])),
                 metric=split_unit(label)[0],
                 unit=desc["unit"],
                 value=row["value_numeric"],
@@ -145,9 +147,6 @@ def inspect_file(path: Path, expected: list[Point]) -> Check:
             message=f"{error.code}: {error}",
         )
     profile = profiles[0]
-    # Timeseries retain the reading at its source coordinates but have no sample identity.
-    if profile.target == "timeseries":
-        expected = [p.model_copy(update={"sample": None}) for p in expected]
     check = compare(expected, observed)
     check.questions = questions
     check.unread_columns = [profile.read_header()[i] for i in profile.positions("unread")]

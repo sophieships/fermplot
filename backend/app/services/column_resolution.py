@@ -346,6 +346,7 @@ def reusable_layout_mappings(
         .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
         .where(
             DataSource.workspace_id == data_source.workspace_id,
+            DataSource.removed_at.is_(None),
             MetricMapping.column_layout.in_(list(keys.values())),
             MetricMapping.reuse_layout,
             MetricMapping.is_confirmed,

@@ -47,6 +47,7 @@ def channel_import_gap() -> Exists:
         .correlate(MeasurementChannel, MeasurementType)
         .where(
             DataSource.run_id == MeasurementChannel.run_id,
+            DataSource.removed_at.is_(None),
             IngestionJob.status == "completed",
             (
                 (same_source | parse["clock_gaps"].is_(None))
@@ -87,6 +88,7 @@ class ImportWindows:
                 .where(
                     DataSource.run_id == run,
                     DataSource.workspace_id == self.workspace,
+                    DataSource.removed_at.is_(None),
                     IngestionJob.status == "completed",
                     parse["omitted_channels"].is_not(None),
                 )

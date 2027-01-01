@@ -46,7 +46,7 @@ job="Review the second measurement"
             answers=[answer], readings={name: [dict(point, row=2, column=2)]}, left_out=omissions
         )
         (step / "truth.json").write_text(json.dumps(key))
-    tasks, _, workspaces, _ = build_tasks(tmp_path, ["bad", "cups"], scratch, False)
+    tasks, workspaces, _ = build_tasks(tmp_path, ["bad", "cups"], scratch, False)
     assert (broken / "error.txt").exists()
     assert [t["brief"]["job"] for t in tasks] == [
         "Review the first measurement",

@@ -15,8 +15,8 @@ holds the recipe, the files to hand to the scientist, and three private records.
 - `imports.json` compares the actual reader output with those readings. It
   records refusals and questions, exercises every offered series when that is
   the only question, and maps the two named Cedex tests. Timeseries are scored
-  by position, vessel, label, unit, clock and value. Look at unread columns for
-  lost identifiers. Assay reads also check sample IDs. This checks parsing,
+  by position, vessel, label, unit, clock and value. Time series and assay
+  reads both check sample IDs when the file provides them. This checks parsing,
   before metric approval or storage.
 
 ## Add a lab
@@ -51,8 +51,9 @@ The database test uses `make test-integration TEST_PATHS=tests/proving_ground/te
 
 With the Compose test database available, run `make proving-ground` or
 `make proving-ground LAB=screen`. The regular browser journey launcher
-migrates the guarded test database, seeds the catalog with the lab units,
+migrates the guarded test database, installs the release's starter catalog,
 starts the worker and servers, and signs into one empty workspace per lab.
+All labs use the same starter approvals regardless of the selected recipes.
 Chromium uses the upload forms and reads the requested or final row
 from **View as table** on the imported run.
 
@@ -69,11 +70,19 @@ reset, migration, seeding and server startup.
 
 Each invocation prints its own folder under `backend/generated-data/proving-ground`.
 Open `scoreboard.html` or `scoreboard.json` there. The report includes the
-runner commit and dirty flag, a row per lab with the total question count and
+driver, scope, runner commit and dirty flag, a row per lab with the total question count and
 first stop across deliveries, and a table grouping those stops by cause.
 Each delivery includes screen captures, visible text, answers and stored evidence.
 Browser timeouts count as **stuck**. Driver failures and invalid numbers are
 runner errors. The command fails after reporting the remaining labs.
+
+**A finished grade means the readback checks passed.** The brief for scripted,
+model and custom drivers can supply vessel assignments, metric codes and
+input times from the answer key. The scripted driver selects metrics by code
+and calculates derived answers from exported chart data. The scorer checks
+the displayed inputs and submitted answer. Independent task completion,
+such as creating an experiment or calculating a result in the app, needs
+separate evidence.
 
 The scripted driver records questions and responses in order. It uses the
 brief, file headers and visible choices to resolve layouts and stops at an
@@ -128,7 +137,7 @@ means there was no separate proposal.
   input names a metric on the same vessel or gives a `vessel`, `metric`
   and optional `time`. A driver must capture the inputs on the corresponding
   run tables and submit the computed result within the stated tolerance.
-  The scripted driver reads tables. Use an adapter to perform calculations.
+  The scripted driver supports the sample calculations listed below.
 - To require a question, set `answers` to an empty list and supply
   `questions` in the key. The scorer checks the questions actually asked,
   ignoring case and repeated whitespace. The brief omits expected questions.

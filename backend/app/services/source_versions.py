@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import CurationAction, DataSource, MeasurementChannel
+from app.models.domain import CurationAction, DataSource, IngestionJob, MeasurementChannel
 from app.schemas.source_changes import ChangedReading, VersionComparison
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
@@ -31,9 +31,23 @@ def _columns(
     }
 
 
+def _sample_codes(db: Session, source: DataSource) -> dict[str, str]:
+    generation = select(MeasurementChannel.ingestion_job_id).where(
+        MeasurementChannel.data_source_id == source.id
+    )
+    return (
+        db.scalars(
+            select(IngestionJob.step_details["parse"]["sample_codes"]).where(
+                IngestionJob.id.in_(generation)
+            )
+        ).one()
+        or {}
+    )
+
+
 def _points(
     db: Session, source: DataSource, column: str
-) -> Iterator[tuple[datetime | float, int, float | None, int]]:
+) -> Iterator[tuple[datetime | float, int, float | None, int, int]]:
     for channel in db.scalars(
         select(MeasurementChannel)
         .where(
@@ -56,6 +70,7 @@ def _points(
                 row,
                 value if value is not None and isfinite(value) else None,
                 channel.value_condition[i] if channel.value_condition is not None else 0,
+                channel.quality[i] if channel.quality is not None else 0,
             )
 
 
@@ -167,12 +182,13 @@ def compare_source_versions(
     same = added = missing = 0
     changed_count = 0
     changes = []
+    samples = {source.id: _sample_codes(db, source) for source in (old, new)}
     for column, _, _, _ in sorted(columns, key=lambda c: c[0]):
         earlier = {}
         seen = set()
         for source in [old, new]:
             seen.clear()
-            for time, row, value, condition in _points(db, source, column):
+            for time, row, value, condition, quality in _points(db, source, column):
                 if time in seen:
                     raise Refusal(
                         RefusalKind.CONFLICT,
@@ -180,13 +196,14 @@ def compare_source_versions(
                         message=f"Several readings of {column} at {time}. Keep the files separate.",
                     )
                 seen.add(time)
+                key = time, samples[source.id].get(str(row))
                 if source is old:
-                    earlier[time] = (row, value, condition)
+                    earlier[key] = (row, value, condition, quality)
                     continue
-                prior = earlier.pop(time, None)
+                prior = earlier.pop(key, None)
                 if prior is None:
                     added += 1
-                elif prior[1:] != (value, condition):
+                elif prior[1:] != (value, condition, quality):
                     changed_count += 1
                     if changed_count > 200:
                         continue

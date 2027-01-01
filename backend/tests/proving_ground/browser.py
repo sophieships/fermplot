@@ -10,7 +10,6 @@ from tempfile import TemporaryDirectory
 
 from sqlalchemy import select
 
-from app.db.seeds.metrics import get_metrics
 from app.db.test_processes import handle_shutdown, reap_detached_children
 from tests import browser_journey
 from tests.proving_ground.manifest import CEDEX
@@ -82,8 +81,7 @@ def brief(lab, folder, truth=None):
 
 
 def build_tasks(root, names, scratch, external):
-    tasks, units, workspaces, trials = [], {}, {}, []
-    seeded = {m["code"] for m in get_metrics()}
+    tasks, workspaces, trials = [], {}, []
     for index, name in enumerate(names):
         outputs = deliveries(root / name)
         slug = os.environ["PROVING_WORKSPACE"] if external else f"lab-{index + 1}"
@@ -105,13 +103,6 @@ def build_tasks(root, names, scratch, external):
                 if not task["files"]:
                     raise ValueError("A delivery needs at least one input file")
                 workspace = existing_workspace(slug) if external else None
-                units.update(
-                    {
-                        m.code: m.unit
-                        for m in lab.catalog(truth).values()
-                        if m.unit and m.code in seeded
-                    }
-                )
             except Exception as exc:  # noqa: BLE001 - isolate malformed lab inputs
                 (output / "error.txt").write_text(f"{type(exc).__name__}: {exc}")
                 continue
@@ -125,7 +116,7 @@ def build_tasks(root, names, scratch, external):
                     checkpoint=slug if output != root / name else None,
                 )
             )
-    return tasks, units, workspaces, trials
+    return tasks, workspaces, trials
 
 
 def existing_workspace(slug):
@@ -166,10 +157,12 @@ def run(root, names, driver, agent):
         reap_detached_children(),
     ):
         scratch = Path(temp).resolve()
-        tasks, units, workspaces, trials = build_tasks(root, names, scratch, external)
+        tasks, workspaces, trials = build_tasks(root, names, scratch, external)
         config = HERE / "playwright.config.ts"
         instructions = scratch / "tasks.json"
         instructions.write_text(json.dumps(tasks))
+        if agent:
+            driver = HERE / "agent.mjs"
         extra = dict(
             LAB_TASKS=str(instructions),
             LAB_DRIVER=driver.as_uri(),
@@ -177,9 +170,7 @@ def run(root, names, driver, agent):
             LAB_PYTHON=sys.executable,
         )
         if agent:
-            extra.update(
-                LAB_AGENT=str(agent.resolve(strict=True)), LAB_DRIVER=(HERE / "agent.mjs").as_uri()
-            )
+            extra["LAB_AGENT"] = str(agent.resolve(strict=True))
         if not tasks:
             code = 1
         elif external:
@@ -196,11 +187,10 @@ def run(root, names, driver, agent):
             seed = partial(
                 browser_journey.seed_workspaces,
                 workspaces=list(dict.fromkeys(workspaces.values())),
-                units=units,
             )
             code = browser_journey.launch(shutdown, scratch, seed, config=config, extra=extra)
         if shutdown.signum is None:
-            errors = report(root, trials, workspaces)
+            errors = report(root, trials, workspaces, driver)
             if errors:
                 return 1
         return shutdown.exit_status(code)

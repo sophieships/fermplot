@@ -16,7 +16,17 @@ from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType
 from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from tests.layout_profile_fixtures import HOURS, profile, value
-from tests.unit_resolution_support import create_run, ingest, ingest_session
+from tests.source_change_fixtures import _confirm, _import, _review
+from tests.source_change_fixtures import scientist as scientist
+from tests.unit_resolution_support import (
+    adopt_default_units,
+    create_run,
+    ingest,
+    ingest_session,
+    keyed,
+    mapping_for,
+    run_ingestion_worker,
+)
 from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
 from tests.upload_fixtures import previewing as previewing
 
@@ -31,14 +41,23 @@ def _data(client, headers, run_id):
     return response.json()
 
 
-def _last(client, headers, run_id):
+def _summary(client, headers, run_id, column):
     response = client.get(
         "/api/runs/summary",
-        params={"ids": run_id, "columns": "metric:glucose:last"},
+        params={"ids": run_id, "columns": column},
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    return response.json()["runs"][0]["metrics"][0]["value"]
+    return response.json()["runs"][0]["metrics"][0]
+
+
+def _last(client, headers, run_id):
+    return _summary(client, headers, run_id, "metric:glucose:last")["value"]
+
+
+def _change(client, headers, path, action):
+    body, _ = _review(client, headers, path, action)
+    _confirm(client, keyed(headers), path, body)
 
 
 @pytest.mark.parametrize("probe_headers", ["pH (pH),DO (%),OD600 (AU)", "pH,DO (%),OD600"])
@@ -173,14 +192,46 @@ def test_a_source_column_keeps_its_review_reason_and_its_omitted_cell(previewing
     ]
 
 
-def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, tmp_path, client):
-    from tests.unit_resolution_support import (
-        adopt_default_units,
-        keyed,
-        mapping_for,
-        run_ingestion_worker,
-    )
+@pytest.mark.reference
+def test_only_active_sources_with_unplaced_readings_withhold_a_maximum(previewing, client):
+    run = create_run("Missing pH time")
+    _import(client, previewing, run, "Time (h),pH (pH)\n0,6.8\n1,6.9\n2,7.1\n")
+    columns = ["Time (h)", "Temp (°C)", "pH"]
+    content = (",".join(columns) + "\n0,32,\n1,31,\n2,33,\n,,6.9\n").encode()
+    staged = _staged(client, previewing, "missing.csv", content)
+    layout = profile(columns, [HOURS, value(), value()])
+    job_id = _promoted(client, previewing, staged, layout, "UTC", run)
+    _ingest()
+    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
+    path = f"/api/data-sources/{job['data_source_id']}/change"
 
+    def maximum():
+        metric = _summary(client, previewing, run, "metric:ph:max")
+        return metric["value"], metric["unavailable_reason"]
+
+    assert maximum() == (None, "import_gap")
+    _change(client, previewing, path, "remove")
+    assert maximum() == (7.1, None)
+    _change(client, previewing, path, "restore")
+    assert maximum() == (None, "import_gap")
+
+
+def _apply_glucose_layout(client, headers, mapping):
+    response = client.patch(
+        f"/api/metric-mappings/{mapping.id}",
+        headers=keyed(headers),
+        json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", "confirm": True},
+    )
+    assert response.status_code == 200, response.text
+    response = client.post(
+        f"/api/ingestions/{mapping.data_source_id}/reprocess",
+        headers=keyed(headers),
+        json={"change_reason": "recalibration", "apply_mapping_to_layout": str(mapping.id)},
+    )
+    assert response.status_code == 202, response.text
+
+
+def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, tmp_path, client):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     adopt_default_units({"glucose": "g/L"})
     auth = ingest_session()
@@ -207,19 +258,7 @@ def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, 
         rows = list(csv.DictReader(io.StringIO(bundle.read("timeseries.csv").decode())))
     assert [float(row["value"]) for row in rows] == [470, 510]
     assert all(row["ineligibility_reason"] == "mapping_unconfirmed" for row in rows)
-    mapping = mapping_for(runs[0], column)
-    response = client.patch(
-        f"/api/metric-mappings/{mapping.id}",
-        headers=keyed(headers),
-        json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", "confirm": True},
-    )
-    assert response.status_code == 200, response.text
-    response = client.post(
-        f"/api/ingestions/{mapping.data_source_id}/reprocess",
-        headers=keyed(headers),
-        json={"change_reason": "recalibration", "apply_mapping_to_layout": str(mapping.id)},
-    )
-    assert response.status_code == 202, response.text
+    _apply_glucose_layout(client, headers, mapping_for(runs[0], column))
     for _ in range(2):
         job = run_ingestion_worker()
         assert job and job.status == "completed"
@@ -235,6 +274,26 @@ def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, 
     for run in runs[:3]:
         assert _last(client, headers, run) == pytest.approx(0.51)
     assert _last(client, headers, runs[3]) is None
+
+
+def test_withdrawn_sources_neither_receive_nor_supply_layout_choices(scientist, client):
+    column = "Detector 37 (mg/L)"
+    content = f"Time (h),{column}\n0,470\n1,510\n"
+    owner, sibling, later = [create_run(name) for name in ("Owner", "Sibling", "Later")]
+    owner_path = _import(client, scientist, owner, content)
+    sibling_path = _import(client, scientist, sibling, content)
+    _change(client, scientist, sibling_path, "remove")
+    _apply_glucose_layout(client, scientist, mapping_for(owner, column))
+    _ingest()
+    assert _last(client, scientist, owner) == pytest.approx(0.51)
+    _change(client, scientist, sibling_path, "restore")
+    assert mapping_for(sibling, column).measurement_type_id is None
+
+    _change(client, scientist, owner_path, "remove")
+    _import(client, scientist, later, content)
+    mapping = mapping_for(later, column)
+    assert mapping.measurement_type_id is None
+    assert "glucose" not in (mapping.candidates_json or [])
 
 
 def test_unrecognised_reading_survives_ingestion(requires_postgres, monkeypatch, tmp_path, client):

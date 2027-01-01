@@ -43,6 +43,15 @@ _STATUS = re.compile(
 _UNIT_TOKEN = re.compile(r"[%°/]|^(?:pH|rpm|vvm|s|min|h|[µmk]?g|m?l|[µmn]?m|au)$", re.I)
 
 
+def sample_columns(names: Sequence[str]) -> list[int]:
+    """Use the leaf of a grouped heading to identify the specimen column."""
+    return [
+        p
+        for p, name in enumerate(names)
+        if SAMPLE_NAME.fullmatch(name.rsplit(" / ", 1)[-1].strip())
+    ]
+
+
 def explicit_tag(header: str) -> bool:
     return TAG_COLUMN.fullmatch(header) is not None
 

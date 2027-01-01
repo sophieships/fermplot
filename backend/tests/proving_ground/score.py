@@ -356,8 +356,9 @@ def _page(report):
     nav a{display:block;margin:.4rem 0}nav{margin-top:1rem}a{color:#045c75}pre{white-space:pre-wrap}
     section{border-top:2px solid #23756c;margin:2rem 0}summary{cursor:pointer}
     </style><h1>Lab scoreboard</h1><a href="scoreboard.json">Download JSON</a>""" + (
+        f"<p>{escape(report['scope'])}</p>"
         f"<p>{report['commit']} {'(dirty)' if report['dirty'] else ''}</p>"
-        "<table><tr><th>Lab</th><th>Outcome</th><th>Questions</th><th>First stop</th></tr>"
+        "<table><tr><th>Lab</th><th>Readback</th><th>Questions</th><th>First stop</th></tr>"
         f"{overview}</table><h2>Stops by cause</h2>"
         f"<table><tr><th>Cause</th><th>Count</th><th>Labs</th></tr>{causes}</table>"
         + "".join(sections)
@@ -410,7 +411,19 @@ def _trial(folder, workspace):
     )
 
 
-def report(root: Path, names: list[str], workspaces):
+def report(root: Path, names: list[str], workspaces, driver: Path):
+    mode = {
+        Path(__file__).with_name("scripted.mjs"): "scripted",
+        Path(__file__).with_name("agent.mjs"): "model",
+    }.get(driver, "custom")
+    scope = (
+        f"{mode.capitalize()} readback. The brief can supply vessels, metrics and input times "
+        "from the answer key. "
+    )
+    if mode == "scripted":
+        scope += "The script calculates derived answers from chart exports. "
+    scope += "A finished grade means the checks passed. Independent task completion is untested."
+    print(scope)
     scores = {}
     for name in names:
         try:
@@ -431,6 +444,8 @@ def report(root: Path, names: list[str], workspaces):
         print(name, row["outcome"], row["question_count"], "questions", row["first_stop"])
     document = dict(
         **json.loads((root / "revision.json").read_text()),
+        driver=mode,
+        scope=scope,
         labs=scores,
         summary=summary,
         stops=stops,

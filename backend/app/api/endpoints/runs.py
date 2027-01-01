@@ -92,10 +92,7 @@ from app.schemas.runs import (
 )
 from app.services.command_receipts import command_body
 from app.services.comparison_metrics import comparison_metrics
-from app.services.run_commands import (
-    INVALID_PROCESS_PHASE,
-    visible_run,
-)
+from app.services.phase_intervals import INVALID_PROCESS_PHASE
 from app.services.run_commands import (
     archive_run as archive_run_command,
 )
@@ -111,6 +108,7 @@ from app.services.run_commands import (
 from app.services.run_commands import (
     update_run_phase as update_run_phase_command,
 )
+from app.services.run_commands import visible_run
 from app.services.run_companions import (
     process_phase_read,
     read_run_companions,

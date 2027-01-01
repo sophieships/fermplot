@@ -1,13 +1,16 @@
 """Retract one input to a physical sample without losing another input or human work."""
 
 import json
+from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import text
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, Run, Sample
+from app.models.domain import DataSource, ProcessPhase, Run, Sample
 from app.services.endpoint_readings import readings
 from app.services.source_removal import put_back, refresh_frame, take_out
+from tests.migration_fixtures import _alembic
 from tests.run_export_fixtures import _archive
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
@@ -155,3 +158,118 @@ def test_corrected_upload_restores_phase_bounds(lab, client):
     assert bounds() == (None, None)
     add(csv.replace("6.9", "7.0"), "timeseries")
     assert bounds() == (0.5, 1)
+
+
+def test_refresh_preserves_supplied_hours_and_clears_only_derived_hours(lab, client):
+    run, auth, add = lab
+    headers = {"Authorization": auth}
+    relative = add("Time (h),pH\n0,7\n1,7.2\n", "timeseries")
+    stamp = "2026-07-01T10:30:00Z"
+    for code, hours in (("typed", 3.5), ("clock", None)):
+        response = client.post(
+            f"/api/runs/{run}/samples",
+            headers=keyed(headers),
+            json={"sample_code": code, "sample_ts_utc": stamp, "sample_time_hours": hours},
+        )
+        assert response.is_success, response.text
+    response = client.post(
+        f"/api/runs/{run}/phases",
+        headers=keyed(headers),
+        json={
+            "phase_type": "growth",
+            "start_ts_utc": stamp,
+            "start_time_hours": 3.5,
+            "end_ts_utc": "2026-07-01T12:00:00Z",
+        },
+    )
+    assert response.is_success, response.text
+
+    def times():
+        with SessionLocal() as db:
+            phase = db.query(ProcessPhase).one()
+            return (
+                {s.sample_code: s.sample_time_hours for s in db.query(Sample)},
+                phase.start_time_hours,
+                phase.end_time_hours,
+            )
+
+    _switch(relative, take_out)
+    assert times() == ({"typed": 3.5, "clock": None}, 3.5, None)
+    _switch(relative, put_back)
+    with SessionLocal() as db:
+        phase_id = db.query(ProcessPhase).one().id
+    edited = client.put(
+        f"/api/runs/{run}/phases/{phase_id}",
+        headers=keyed(headers),
+        json={"start_ts_utc": None, "change_reason": "correction"},
+    )
+    assert edited.is_success, edited.text
+    absolute = add("Timestamp,pH\n2026-07-01T07:00:00Z,7\n", "timeseries")
+    assert times() == ({"typed": 3.5, "clock": 3.5}, 3.5, 5.0)
+    _switch(absolute, take_out)
+    assert times() == ({"typed": 3.5, "clock": None}, 3.5, None)
+
+
+def test_moving_a_clocked_phase_does_not_restore_the_previous_instants_hours(lab, client):
+    run, auth, add = lab
+    source = add("Timestamp,pH\n2026-07-01T07:00:00Z,7\n", "timeseries")
+    path = f"/api/runs/{run}/phases"
+    created = client.post(
+        path,
+        headers=keyed({"Authorization": auth}),
+        json={
+            "phase_type": "growth",
+            "start_ts_utc": "2026-07-01T10:00:00Z",
+            "start_time_hours": 3,
+        },
+    )
+    assert created.is_success, created.text
+    edited = client.put(
+        f"{path}/{created.json()['result']['id']}",
+        headers=keyed({"Authorization": auth}),
+        json={"start_ts_utc": "2026-07-01T11:00:00Z", "change_reason": "correction"},
+    )
+    assert edited.is_success, edited.text
+    _switch(source, take_out)
+    with SessionLocal() as db:
+        phase = db.query(ProcessPhase).one()
+        assert phase.start_time_hours is None
+        assert phase.start_ts_utc == datetime(2026, 7, 1, 11, tzinfo=UTC)
+
+
+def test_upgrade_restores_a_corrected_sample_withdrawn_before_the_upgrade(
+    lab, client, guarded_database
+):
+    _, auth, add = lab
+    source = add(
+        "sample_code,analyte,value,unit,sample_timestamp\nS1,glucose,2,g/L,2026-07-01T08:00:00Z\n"
+    )
+    with SessionLocal() as db:
+        sample_id = db.query(Sample).one().id
+    correction = client.post(
+        f"/api/samples/{sample_id}/corrections",
+        headers=keyed({"Authorization": auth}),
+        json={
+            "sample_time_hours": 4.5,
+            "sample_ts_utc": "2026-07-01T08:30:00Z",
+            "reason": "Logbook",
+        },
+    )
+    assert correction.is_success, correction.text
+    _switch(source, take_out)
+    with SessionLocal() as db:
+        db.execute(
+            text("""
+            UPDATE removed_source_rows SET payload = payload - 'manual_time_hours'
+            WHERE data_source_id = :source AND kind = 'samples'
+        """),
+            {"source": source},
+        )
+        db.commit()
+    for action, version in [("downgrade", "process_units_20261231"), ("upgrade", "head")]:
+        result = _alembic(guarded_database, action, version)
+        assert result.returncode == 0, result.stderr
+    _switch(source, put_back)
+    with SessionLocal() as db:
+        sample = db.get_one(Sample, sample_id)
+        assert sample.sample_time_hours == 4.5

@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from tests.proving_ground.browser import brief
+from tests.proving_ground.browser import HERE, brief
 from tests.proving_ground.figure import readings
 from tests.proving_ground.generate import Answer, Point, Truth
 from tests.proving_ground.manifest import LABS, Metric, Omission, load
@@ -112,7 +112,7 @@ def test_failed_attempts_are_recorded_separately(tmp_path, trial):
     bad["answers"][0]["value"] = "NaN"
     (tmp_path / "bad" / "attempt.json").write_text(json.dumps(bad))
     (tmp_path / "driver" / "attempt.json").write_text('{"error":"cannot click"}')
-    assert report(tmp_path, names, {})
+    assert report(tmp_path, names, {}, HERE / "scripted.mjs")
     results = json.loads((tmp_path / "scoreboard.json").read_text())["labs"]
     assert [r["outcome"] for r in results.values()] == ["runner error"] * 3
     assert "finite" in results["bad"]["message"]
@@ -211,6 +211,22 @@ def test_omissions_cover_ranges_and_named_sheet_notices(trial):
     assert grade(*trial)["outcome"] == "finished"
 
 
+@pytest.mark.parametrize(
+    ("module", "driver"),
+    [("scripted.mjs", "scripted"), ("agent.mjs", "model"), ("other.mjs", "custom")],
+)
+def test_scoreboard_identifies_assisted_readback(tmp_path, module, driver):
+    (tmp_path / "revision.json").write_text('{"commit":"abc","dirty":false}')
+    report(tmp_path, [], {}, HERE / module)
+    result = json.loads((tmp_path / "scoreboard.json").read_text())
+    assert result["driver"] == driver
+    assert "from the answer key" in result["scope"]
+    assert "Independent task completion is untested" in result["scope"]
+    page = (tmp_path / "scoreboard.html").read_text()
+    assert result["scope"] in page
+    assert ("calculates derived answers" in page) == (driver == "scripted")
+
+
 def test_scoreboard_counts_questions_across_deliveries_and_groups_timeouts(trial, tmp_path):
     (tmp_path / "revision.json").write_text('{"commit":"abc","dirty":false}')
     truth, attempt, checks, _ = trial
@@ -233,7 +249,7 @@ def test_scoreboard_counts_questions_across_deliveries_and_groups_timeouts(trial
             imports={k: c.model_dump() for k, c in checks.items()},
         )
         (folder / "snapshot.json").write_text(json.dumps(score))
-    assert not report(tmp_path, names, {})
+    assert not report(tmp_path, names, {}, HERE / "scripted.mjs")
     result = json.loads((tmp_path / "scoreboard.json").read_text())
     assert result["summary"]["first"] == {
         "outcome": "stuck",

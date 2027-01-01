@@ -113,7 +113,9 @@ class _AssayGroup:
             self.missing_point_count += int(numeric)
             return
         sample_at = (
-            time if time is not None else instant.timestamp() if instant is not None else None
+            cast(datetime, instant).timestamp()
+            if self.descriptor.view.frame == "absolute"
+            else time
         )
         if available and sample_at is not None and result.quality in DEFAULT_QUALITY_FILTER:
             if numeric:
@@ -360,6 +362,7 @@ def with_comparison_assays(
         .join(IngestionJob, IngestionJob.data_source_id == DataSource.id)
         .where(
             DataSource.run_id.in_(list(views)),
+            DataSource.removed_at.is_(None),
             IngestionJob.status == "completed",
             omitted.is_not(None),
         )

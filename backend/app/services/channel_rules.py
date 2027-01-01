@@ -215,6 +215,7 @@ def previous_answers(
         .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
         .where(
             DataSource.workspace_id == source.workspace_id,
+            DataSource.removed_at.is_(None),
             DataSource.parser_version == source.parser_version,
             DataSource.id != source.id,
             MetricMapping.column_name.in_(columns),
