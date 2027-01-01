@@ -1,8 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { allowRetainedStorage } from './scientific-fixtures';
-import { test } from './workspace-fixtures';
+import { allowRetainedStorage, test } from './scientific-fixtures';
 
 function exportFile(reading: number) {
   return {
