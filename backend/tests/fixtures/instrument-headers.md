@@ -52,7 +52,7 @@ The annotation table adds 37 constructed cases from the follow-up review,
 including unknown scales, ambiguous sample and feed labels, gas fractions,
 vessel tags, counter exports and translated labels. Some repeat earlier cases.
 The original and annotation tables check exact outcomes. Review and holdout
-labels stay frozen. A code is an intended binding and `none` rules out a
+inputs stay frozen. A code is an intended binding and `none` rules out a
 binding. A wrong binding fails even when unit review would withhold the value.
 
 ## Results
@@ -68,9 +68,8 @@ binding. A wrong binding fails even when unit review would withhold the value.
 | Holdout, final | 65 | 62 | 30 | 8 | 0 |
 | Annotation cases | 17 | 17 | 17 | 3 | 0 |
 
-Every question is counted. The original 10% target for all headers is exceeded
-on the review and holdout tables because every unknown annotation on an
-otherwise matching label now requires review. This includes deliberately
+Every question is counted. An unknown annotation on an otherwise matching
+label requires review of the column. Other columns continue importing. This includes deliberately
 misleading labels such as `DO (controller)`. Eleven original labels changed
 from no match to a question. The tests cap total questions at the observed
 counts and still require at least 85% of intended bindings, with questions on
@@ -82,3 +81,70 @@ first run before V1.PV in the review table led to recognizing V5.PV.
 The feed rule now withholds F3_BTM because F3 could identify a feed.
 The other two holdout misses use a hyphen within a reactor tag and a
 Japanese reading qualifier.
+
+## Expanded analyte catalogue
+
+The [analyte table](analyte-headers.tsv) uses assay names, abbreviations
+and unit placements from the following groups. It includes at least two
+positive forms per new metric. The translations and combinations of names
+and units are adapted examples. Only the analyser tags and the four
+Controller headings come directly from exports or the lab trial.
+
+- Cedex and FLEX use the [public exports](analysers/NOTICE) and
+  [Roche assay details](https://custombiotech.roche.com/content/dam/acadia/productcatalog/189/407/Cedex%20Bio%20Test%20Details_Mar-2023.pdf).
+  Ions also use the [species catalogue](../../app/db/seeds/species.csv),
+  which gives each compound's source identifier and formula.
+- Amino uses [Agilent amino acid standards](https://www.agilent.com/en/product/chemical-standards/biopharma/amino-acid-analysis-standards)
+  and [Shimadzu HPLC applications](https://www.shimadzu.com/an/sites/shimadzu.com.an/files/pim/pim_document_file/applications/application_note/13186/l568_e.pdf#page=7).
+- Acids and Sugars use [Shodex organic acid analysis](https://shodexhplc.com/knowledge-base/organic-acid-column-selection/)
+  and [Thermo Fisher carbohydrate applications](https://tools.thermofisher.com/content/sfs/brochures/AI-71469-Chromatography-Foods-Beverages-Carbohydrates-AI71469-EN.pdf#page=26).
+- Organics uses [Shimadzu headspace GC](https://www.ssi.shimadzu.com/sites/ssi.shimadzu.com/files/pim/pim_document_file/ssi/applications/application_note/14981/GC-2008-Simultaneous-Analysis-Compounds-Content-Beer-Headspace.pdf)
+  and [hydrolysate analytes](https://doi.org/10.1186/s13068-018-1182-0).
+- Language gives translated assay names. Short, Basis, Iron, Salt, Hydrate,
+  Identity and Dimension test deliberately ambiguous or incompatible labels.
+
+## Controller signals
+
+The [controller table](controller-headers.tsv) includes the five Trial
+headings `CSTR10.D (1/h)`, `CSTR10.Flow (L/h)`, `Viscosity (mPa.s)`,
+`Torque (N.m)` and `pH.SP`. DAS and ambr use the controller exports above.
+Power uses [stirred tank power and torque](https://www.eppendorf.com/de-en/lab-academy/applied-industries/bioprocessing/cell-culture-scale-up-using-stirred-tank-single-use-bioreactors/).
+ViaMass uses the [BioPAT ViaMass instructions](https://www.sartorius.co.kr/wp-content/uploads/2021/01/Manual_BioPAT_ViaMass_SBI6015-e_211.pdf#page=68).
+Vessel and the extra variants in each group combine controller terms with
+common units and translations. Guard cases test incompatible roles,
+unidentified equipment and ambiguous units.
+
+## Catalogue comparison
+
+The six tables use the same inputs and expected metric codes on both sides of the
+catalogue update. The four original tables retain all 1,414 input cases. For the
+new catalogue, previously unmatched channels with known identities now have a
+target. For example, `pH.SP` is a pH setpoint. The annotation labels stay unchanged.
+
+The first draft of the extra cases treated `Gln (mM)`, `Lac [mM]` and
+`Lac (g/L)` as questions. These conflict with the accepted glutamine and
+lactate labels in the earlier tables. The comparison keeps the earlier meaning
+on both sides. The comparison checks that each previously bound header keeps its metric.
+The analyte and controller tables use the same coverage rule as the review
+and holdout tables. Each new metric must bind at least two cases. An expected
+question can remain unbound. The counts distinguish those outcomes.
+
+Language cases include German and Spanish translations. Organics and Acids
+also include short forms for compounds whose names contain commas. The parser
+treats commas as unit separators. Those full names may need manual review.
+Identity includes bare numerical and stereochemical fragments that must stay
+unbound.
+
+| Headers after adding catalogue rows | Correct bindings | Asked | No match | Wrong bindings |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 395 | 49 | 255 | 0 |
+| Review | 326 | 184 | 68 | 0 |
+| Holdout | 63 | 30 | 7 | 0 |
+| Annotation | 17 | 17 | 3 | 0 |
+| Analytes | 217 | 28 | 70 | 0 |
+| Controllers | 111 | 30 | 23 | 0 |
+| Total | 1,129 | 338 | 426 | 0 |
+
+The first four sets gained 48 correct bindings, from 753 to 801. The 270
+questions became 280, and unmatched cases fell from 391 to 333. A question
+leaves the rest of the file available for import.

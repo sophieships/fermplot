@@ -12,6 +12,8 @@ from sqlalchemy import select
 from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units, main
 from app.db.database import SessionLocal
 from app.db.development_database import CANONICAL_UNIT_PLANS
+from app.db.seeds.analytes import ANALYTE_METRICS
+from app.db.seeds.process_signals import PROCESS_SIGNALS
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType, Unit
 from app.schemas.catalogue_readiness import PilotCataloguePlan
@@ -102,7 +104,11 @@ def test_filling_the_plans_on_every_start_changes_the_catalogue_once(
         starts.append(_catalogue())
 
     assert starts[0] == starts[1]
-    assert [code for code, (unit, _) in starts[0].items() if unit is None] == ["foam_proxy"]
+    assert {code for code, (unit, _) in starts[0].items() if unit is None} == {
+        "foam_proxy",
+        *(metric["code"] for metric in ANALYTE_METRICS),
+        *(metric["code"] for metric in PROCESS_SIGNALS),
+    }
     with pytest.raises(ValueError, match="airflow_lpm already has another canonical unit"):
         _adopt(read_canonical_unit_plan(PREVIOUS_PLAN))
     assert _defaults(

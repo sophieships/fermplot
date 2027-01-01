@@ -15,6 +15,22 @@ concentration, weight or volume can denote a feed. Both need review.
 A trailing F-number or tank number stays part of the name. Only gas fractions
 accept ppm, and values still need a catalogue conversion.
 
+Controller targets such as `pH.SP` and `Temperature SP` have their own metrics.
+An exact lab metric name takes precedence over new assay and controller terms
+when the reported unit is compatible. Competing lab names still require review.
+Without a lab definition, a bare `Flow` tag does not specify a feed or a vessel flow.
+A reactor prefix alone does not settle this. Redox in mV still needs confirmation because
+that unit can also identify a raw signal.
+
+As with lactate and acetate, acid and anion synonyms share one fixed species
+basis. For example, citrate and citric acid use the mass of citrate(3−).
+Check the reporting basis before comparing mass concentrations. Explicit
+ammonium-ion labels use the ammonium species. Existing NH4+ molar headings
+keep their ammonia metric. Total nitrogen and elemental reporting such as
+`NO3-N` cannot be treated as nitrate mass. Salt and hydrate names need their
+own mass basis. A name containing a comma can need manual mapping. For
+example, use `23-BDO` for 2,3-butanediol.
+
 When multiple columns in a source match one metric, the importer keeps a
 single reading that matched without removing a qualifier or number. If none
 or several qualify, all need review. Each question offers that metric.

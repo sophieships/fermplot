@@ -5,6 +5,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
+from app.db.seeds.analytes import ANALYTE_METRICS
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import Unit
 from app.services.metric_resolver import MetricResolver
@@ -40,6 +41,14 @@ CLASSIFIED = {
     "methanol_delivered": ("methanol", "cumulative_amount_delivered"),
     "vessel_volume": (None, "volume"),
     "sampled_volume": (None, "cumulative_volume_withdrawn"),
+    **{
+        f"{agent}_volume_added": (None, "cumulative_volume_delivered")
+        for agent in ("acid", "base", "antifoam")
+    },
+    **{
+        f"{agent}_pump_rate": (None, "vessel_volume_feed_rate")
+        for agent in ("acid", "base", "antifoam")
+    },
 }
 
 
@@ -88,6 +97,11 @@ def _served_classification(client) -> dict[str, tuple[str | None, str]]:
 
 def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified(seeded, client):
     assert _served_classification(client) == CLASSIFIED | {
+        **{
+            metric["code"]: (metric["species"], "concentration")
+            for metric in ANALYTE_METRICS
+            if "species" in metric
+        },
         "total_cell_density": ("total_cells", "concentration"),
         "dead_cell_density": ("dead_cells", "concentration"),
         "pco2": ("carbon_dioxide", "partial_pressure"),

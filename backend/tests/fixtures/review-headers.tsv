@@ -74,17 +74,17 @@ common	Ethanol (% v/v)		ethanol_conc
 common	Ethanol [% (v/v)]		ethanol_conc
 common	MeOH (g/L)		methanol_conc
 common	Glycerin [g/L]		glycerol_conc
-common	Gly (g/L)		none
+common	Gly (g/L)		ask
 common	Gln (mM)		glutamine_conc
 common	Gln [mmol/L]		glutamine_conc
 common	Glutamine (g/L)		glutamine_conc
 common	Glu (mM)		glutamate_conc
-common	Glu (g/L)		none
+common	Glu (g/L)		ask
 common	NH4 (mM)		ammonia_conc
 common	NH4+ (mmol/L)		ammonia_conc
 common	NH3 (mM)		ammonia_conc
 common	Ammonium (g/L)		ammonia_conc
-common	NH4-N [mg/L]		none
+common	NH4-N [mg/L]		ask
 common	Amm		ammonia_conc
 common	CDW		dry_cell_weight
 common	CDW [g/l]		dry_cell_weight
@@ -110,12 +110,12 @@ common	Feed (mL)		none
 common	Total feed (g)		feed_delivered
 common	Feed weight (g)		none
 common	Base added		base_weight
-common	Base added (mL)		none
+common	Base added (mL)		base_volume_added
 common	Base (g)		base_weight
-common	Acid pump		none
-common	Acid pump [%]		none
-common	Base pump [%]		none
-common	Acid added (mL)		none
+common	Acid pump		ask
+common	Acid pump [%]		ask
+common	Base pump [%]		ask
+common	Acid added (mL)		acid_volume_added
 common	OUR		our
 common	OUR (mmol/L/h)		our
 common	OUR [mmol/(L·h)]		our
@@ -163,10 +163,10 @@ common	Broth volume (mL)		vessel_volume
 common	Culture volume (L)		vessel_volume
 common	Reactor weight (kg)		vessel_weight
 common	Weight (kg)		vessel_weight
-common	Pressure (mbar)		none
+common	Pressure (mbar)		ask
 common	Foam level		none
 common	Foam		foam_proxy
-common	Antifoam (mL)		none
+common	Antifoam (mL)		ask
 common	Titer (g/L)		product_concentration
 common	Titer (mg/L)		product_concentration
 common	IgG (g/L)		product_concentration
@@ -354,7 +354,7 @@ units	Biomass	g/L	dry_cell_weight
 role	Temperatur (Soll)		none
 role	Temperatur (Soll)	°C	none
 role	Temp (Soll) [°C]		none
-role	Temperatur Soll [°C]		none
+role	Temperatur Soll [°C]		temperature_setpoint
 role	Temperatur (Sollwert)	°C	none
 role	pH (Soll)		none
 role	pH (Soll)	pH	none
@@ -365,10 +365,10 @@ role	Température (consigne)	°C	none
 role	Température (cons.)	°C	none
 role	Temperatur (sætpunkt)	°C	none
 role	Temperature (target)	°C	none
-role	pH setpoint		none
-role	pH.SP		none
-role	SP pH		none
-role	pH_SP		none
+role	pH setpoint		ph_setpoint
+role	pH.SP		ph_setpoint
+role	SP pH		ph_setpoint
+role	pH_SP		ph_setpoint
 role	pH (set)	pH	none
 role	DO (set)	%	none
 role	Temperature (set)	°C	none
@@ -409,7 +409,7 @@ quantity	Temperature (°C) (jacket)		none
 quantity	Temperature (condenser)	°C	none
 quantity	Temperature (ambient)	°C	none
 quantity	Temperature (feed)	°C	none
-quantity	Jacket temperature (°C)		none
+quantity	Jacket temperature (°C)		jacket_temperature
 quantity	Exhaust temperature (°C)		none
 quantity	Room temperature (°C)		none
 quantity	Glucose (feed)		none
@@ -518,27 +518,27 @@ quantity	Total (g)		none
 quantity	Total (€)		none
 quantity	Yield (g/g)		yield
 quantity	Foam (mL)		none
-quantity	Galactose (g/L)		none
-quantity	Sucrose (g/L)		none
-quantity	Fructose (g/L)		none
-quantity	Xylose (g/L)		none
-quantity	Mannitol (g/L)		none
-quantity	Formate (g/L)		none
-quantity	Succinate (g/L)		none
-quantity	Pyruvate (g/L)		none
-quantity	Butanol (g/L)		none
-quantity	Isopropanol (g/L)		none
-quantity	Gluconate (g/L)		none
-quantity	Glucosamine (g/L)		none
+quantity	Galactose (g/L)		galactose_conc
+quantity	Sucrose (g/L)		sucrose_conc
+quantity	Fructose (g/L)		fructose_conc
+quantity	Xylose (g/L)		xylose_conc
+quantity	Mannitol (g/L)		mannitol_conc
+quantity	Formate (g/L)		formate_conc
+quantity	Succinate (g/L)		succinate_conc
+quantity	Pyruvate (g/L)		pyruvate_conc
+quantity	Butanol (g/L)		butanol_conc
+quantity	Isopropanol (g/L)		isopropanol_conc
+quantity	Gluconate (g/L)		gluconate_conc
+quantity	Glucosamine (g/L)		glucosamine_conc
 quantity	Galactonate (g/L)		none
-quantity	Glycine (mM)		none
-quantity	Phosphate (mM)		none
-quantity	LDH (U/L)		none
-quantity	Conductivity (mS/cm)		none
-quantity	Turbidity (NTU)		none
-quantity	Turbidity (AU)		none
-quantity	Capacitance (pF/cm)		none
-quantity	Redox (mV)		none
+quantity	Glycine (mM)		glycine_conc
+quantity	Phosphate (mM)		phosphate_conc
+quantity	LDH (U/L)		ldh_activity
+quantity	Conductivity (mS/cm)		conductivity
+quantity	Turbidity (NTU)		turbidity
+quantity	Turbidity (AU)		ask
+quantity	Capacitance (pF/cm)		permittivity
+quantity	Redox (mV)		redox_potential
 quantity	A280 (AU)		none
 quantity	A600		none
 quantity	UV 280 nm (AU)		none
@@ -548,8 +548,8 @@ quantity	GFP (RFU)		none
 quantity	Harvest rate (mL/h)		none
 quantity	Bleed rate (mL/h)		none
 quantity	Perfusion rate (VVD)		none
-quantity	Base pump (mL/h)		none
-quantity	Acid flow (mL/h)		none
+quantity	Base pump (mL/h)		base_pump_rate
+quantity	Acid flow (mL/h)		acid_pump_rate
 quantity	Base (mL)		none
 quantity	Growth rate (1/h)		none
 quantity	mu (1/h)		none

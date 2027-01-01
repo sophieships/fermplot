@@ -68,7 +68,7 @@ def test_every_shipped_metric_has_a_release_decision_and_the_reviewed_rates(inst
         metrics, units, _, _, plan, _ = load_catalogue(db, installed)
         decisions = json.loads(STARTER.read_text())
         assert set(decisions["metrics"]) == {metric.code for metric in metrics.values()}
-        assert set(decisions["units"]) == {unit.symbol for unit in units.values()} - {"1/h"}
+        assert set(decisions["units"]) == {unit.symbol for unit in units.values()}
         expected = {}
         for path in CANONICAL_UNIT_PLANS:
             expected.update(json.loads(path.read_text())["units"])

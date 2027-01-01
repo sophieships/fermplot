@@ -1,0 +1,58 @@
+Trial	CSTR10.D (1/h)|BR01.D [h⁻¹]|Dilution rate [1/h]|Verdünnungsrate (h^-1)		dilution_rate
+Trial	CSTR10.Flow (L/h)|BR01.Flow [mL/h]|Reactor flow rate (L/h)		reactor_flow
+Trial	Viscosity (mPa.s)|Viscosity [mPa·s]|BR01.Viscosity (cP)		broth_viscosity
+Trial	Torque (N.m)|Stirrer torque [N·m]|Drehmoment, N m		stirrer_torque
+Power	Stirrer power [W]|Agitator power (W)|Rührleistung, W		stirrer_power
+Power	Stirrer power per volume (W/L)|P/V [W/L]|Power per volume, W/L		stirrer_power_density
+Vessel	Vessel pressure (kPa)|Head pressure [kPa]|Headspace pressure (bar)		vessel_pressure
+ViaMass	Conductivity (mS/cm)|Leitfähigkeit [mS/cm]		conductivity
+Vessel	Redox (mV)|ORP [mV]|Redox potential, mV		redox_potential
+ViaMass	Capacitance (pF/cm)|Permittivity [pF/cm]		permittivity
+Vessel	Turbidity (NTU)|Trübung [NTU]		turbidity
+Vessel	Jacket temperature (°C)|Jacket temp [C]|Manteltemperatur, °C		jacket_temperature
+Vessel	Exhaust relative humidity (%)|Offgas RH [%]		exhaust_humidity
+Vessel	Back pressure setpoint [kPa]|Backpressure.SP (bar)		back_pressure_setpoint
+DAS	Airflow.SP (mol/h)|FAir1.SP [sL/h]|Air flow SP (L/min)		airflow_setpoint
+Trial	pH.SP|BR01.pH.SP [pH]|pH setpoint|pH_SP (pH)|pH2.SP [pH]		ph_setpoint
+DAS	DO.SP [%]|DO2.SP [%DO]|CSTR10.DO_SP (%)|Dissolved oxygen setpoint (% air sat.)		do_setpoint
+DAS	Temperature setpoint [C]|Temperature_SP (°C)|T1.SP [°C]|BR01.Temp.SP [C]		temperature_setpoint
+DAS	Agitation SP (rpm)|N2.SP [rpm]|Stirrer speed setpoint [RPM]		agitation_setpoint
+ambr	Acid volume pumped (mL)|Acid added [mL]		acid_volume_added
+ambr	Base volume pumped (mL)|Base added [mL]		base_volume_added
+ambr	Antifoam volume pumped (mL)|Antifoam added [mL]		antifoam_volume_added
+ambr	Acid flow rate (mL/h)|Acid pump [L/h]		acid_pump_rate
+ambr	Base flow rate (mL/h)|Base pump [L/h]		base_pump_rate
+ambr	Antifoam flow rate (mL/h)|Antifoam pump [L/h]		antifoam_pump_rate
+DAS	BR01.pH.PV [pH]|CSTR10.pH		ph
+DAS	CSTR10.DO.PV [%]|BR01.DO [%]		do
+DAS	BR01.Temperature [C]|T1.PV [°C]		temperature
+DAS	BR01.Agitation [rpm]|N2.PV [rpm]		agitation
+DAS	FAir1.PV [sL/h]		airflow_lpm
+ambr	Base added (g)		base_weight
+Guard	Flow (L/h)|Flow|BR01.Flow [kg]|CSTR10.D (%)|D|Torque (W)|Stirrer power [W/L]|P/V (W)|pH (mV)|DO (mV)|Turbidity (AU)|Viscosity (mV)|Redox (V)|Redox (nA)|DO.SP (mV)|pH.SP (%)|Temperature_SP (%)|Acid pump [%]|Acid added (g)|Base added|Antifoam added (mL/h)|Base flow rate (mL)|Permittivity (pF)|Capacitance [mS/cm]|Head pressure [rpm]|Exhaust relative humidity (g/L)		ask
+Guard	CSTR10.DO.OUT [%]|BR01.pH.controller|BR01.pH.SP.PID|CSTR10.Flow output|CSTR10.D.SD (1/h)|Other.D (1/h)|Pump10.Flow (L/h)|Exhaust humidity ratio|Jacket temperature output|Reactor pressure SD (kPa)|Power (W)|Oxygen probe signal [mV]		none
+Language	Verdünnungsrate [1/h]|Tasa de dilución [1/h]		dilution_rate
+Language	Reaktorvolumenstrom [L/h]|Caudal del reactor (L/h)		reactor_flow
+Language	Drehmoment (N·m)|Par del agitador [N·m]		stirrer_torque
+Language	Rührleistung (W)|Potencia del agitador (W)		stirrer_power
+Language	Volumenspezifische Rührleistung (W/L)|Potencia por volumen [W/L]		stirrer_power_density
+Language	Reaktordruck (kPa)|Presión del reactor [kPa]		vessel_pressure
+Language	Conductividad [mS/cm]		conductivity
+Language	Redoxpotential|Potencial redox		redox_potential
+Language	Permittivität [pF/cm]|Permitividad (pF/cm)		permittivity
+Language	Turbidez (NTU)		turbidity
+Language	Temperatura de la camisa (°C)		jacket_temperature
+Language	Relative Abluftfeuchte [%]|Humedad relativa del gas de salida (%)		exhaust_humidity
+Language	Gegendruck Soll [kPa]|SP contrapresión [kPa]		back_pressure_setpoint
+Language	pH Soll|SP de pH		ph_setpoint
+Language	DO Soll [%]|SP de oxígeno disuelto (%)		do_setpoint
+Language	Temperatur Soll [°C]|SP de temperatura [°C]		temperature_setpoint
+Language	Drehzahl Soll [rpm]|SP de agitación (rpm)		agitation_setpoint
+Language	Säurevolumen dosiert (mL)|Volumen de ácido añadido (mL)		acid_volume_added
+Language	Laugenvolumen dosiert (mL)|Volumen de base añadido (mL)		base_volume_added
+Language	Antischaumvolumen dosiert (mL)|Volumen de antiespumante añadido (mL)		antifoam_volume_added
+Language	Säurefluss (mL/h)|Caudal de ácido (mL/h)		acid_pump_rate
+Language	Laugenfluss (mL/h)|Caudal de base (mL/h)		base_pump_rate
+Language	Antischaumfluss (mL/h)|Caudal de antiespumante (mL/h)		antifoam_pump_rate
+Language	Luftstrom Soll (mol/h)|SP de caudal de aire (mol/h)		airflow_setpoint
+Language	Volumenfütterungsrate (mL/h)|Caudal de alimentación (mL/h)		feed_volume_rate

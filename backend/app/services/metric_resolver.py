@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.gas_references import excluded_quantity_kinds, is_gas_volume_rate, is_setpoint_label
 from app.core.layout_profile import trailing_unit
+from app.core.metric_terms import EXPORT_TERMS, SUPPLEMENTAL_TERMS
 from app.core.quantity_kinds import CUMULATIVE_KINDS, GAS_FLOW_KINDS
 from app.core.record_producers import (
     NEUTRAL,
@@ -17,210 +18,16 @@ from app.core.record_producers import (
     is_wavelength,
     stated_unit,
 )
+from app.db.seeds.analytes import ANALYTE_METRICS
+from app.db.seeds.process_signals import PROCESS_SIGNALS
 from app.models.domain import MeasurementType, Species, Unit
 from app.services.species_conversion import paired_root
 from app.services.unit_conversion import conversion_root
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
-# Seeding never replaces a lab's existing catalogue rows. Index export spellings
-# with their active metric so installed and freshly seeded catalogues agree.
-_EXPORT_TERMS: dict[str, tuple[str, ...]] = {
-    "ph": ("pH-Wert", "pH値", "OPC_pH"),
-    "do": (
-        "Gelöster Sauerstoff",
-        "Oxygène dissous",
-        "Oxígeno disuelto",
-        "溶存酸素飽和率",
-        "O2 Saturation",
-        "OPC_DO2",
-        "DOT",
-        "Dissolved oxygen tension",
-        "O2 dissous",
-        "Opløst ilt",
-        "Gelöstsauerstoff",
-        "Sauerstoffsättigung",
-        "Sauerstoffpartialdruck",
-        "pO2",
-    ),
-    "temperature": (
-        "Temperatur",
-        "Température",
-        "Temperatura",
-        "温度",
-        "Vessel Temperature",
-        "OPC_Temperature",
-        "media_temp",
-        "Temp.",
-        "Reactor temperature",
-        "Broth temperature",
-        "Culture temp",
-        "T",
-    ),
-    "agitation": (
-        "Stir speed",
-        "Rührerdrehzahl",
-        "Vitesse d’agitation",
-        "Velocidad de agitación",
-        "撹拌速度",
-        "OPC_AgitatorSpeed",
-        "Stirrer",
-        "Stirring",
-        "Stirring speed",
-        "Agitator",
-        "Agitator speed",
-        "Agitation speed",
-        "Impeller speed",
-        "Rührer",
-        "Drehzahl",
-        "Rührgeschwindigkeit",
-        "Omrøring",
-        "Omrøringshastighed",
-        "Vitesse d'agitation",
-        "Agitación",
-        "N",
-    ),
-    "glucose": (
-        "Gluc",
-        "Glukose",
-        "Glucosa",
-        "グルコース",
-        "D-Glucose",
-        "Residual glucose",
-        "Glucose conc.",
-        "Dextrose",
-        "Glucose résiduel",
-    ),
-    "vessel_volume": (
-        "Liquid volume",
-        "Reactor volume",
-        "Volume",
-        "V",
-        "Working volume",
-        "Culture volume",
-        "Broth volume",
-        "Volumen",
-        "Volume réacteur",
-    ),
-    "total_cell_density": (
-        "Total Cell Conc.",
-        "TCD Mean",
-        "Total",
-        "TCD",
-        "Total cells/mL",
-        "Total cells",
-        "Gesamtzellzahl",
-    ),
-    "dead_cell_density": ("Dead Cell Conc.", "Dead"),
-    "viable_cell_density": (
-        "Viable Density",
-        "Viable Cell Conc.",
-        "Live cell concentration",
-        "VCD Mean",
-        "Densité de cellules viables",
-        "Densidad de células viables",
-        "Lebendzelldichte",
-        "生細胞密度",
-        "Live",
-        "Viable cells",
-        "Live Cell Count",
-        "Xv",
-        "VCC",
-        "Viable cells/mL",
-        "Lebendzellzahl",
-    ),
-    "viability_percent": (
-        "Viability Mean",
-        "Viabilité",
-        "Viabilidad",
-        "Zellviabilität",
-        "生存率",
-        "Viable",
-        "Viab.",
-        "Viabilitet",
-        "Viabilität",
-        "Viabilidad celular",
-        "Viabilité cellulaire",
-    ),
-    "lactate_conc": ("Lac", "Laktat", "Lactato", "乳酸", "L-Lactate", "Milchsäure"),
-    "osmolality": ("Osm", "Osmo", "Osmolalité", "Osmolalität", "Osmolalidad"),
-    "cell_diameter": (
-        "Average diameter",
-        "Estimated cell diameter",
-        "Avg Diameter",
-        "Avg. diameter Mean",
-        "Avg. cell size",
-        "Cell size",
-    ),
-    "dry_cell_weight": (
-        "CDW",
-        "DW",
-        "Dry weight",
-        "Cell dry weight",
-        "BTM",
-        "Biotrockenmasse",
-        "Biomasse",
-        "Biomasa",
-        "Tørvægt",
-        "Matière sèche",
-        "Trockenmasse",
-        "Peso seco",
-        "X",
-    ),
-    "o2_percent": (
-        "O2%",
-        "OPC_O2_offgas",
-        "Offgas O2",
-        "Off gas O2",
-        "O2 offgas",
-        "O2 out",
-        "Exhaust O2",
-        "Abgas O2",
-        "Abgas-O2",
-    ),
-    "co2_percent": (
-        "CO2%",
-        "OPC_CO2_offgas",
-        "Offgas CO2",
-        "Off gas CO2",
-        "CO2 offgas",
-        "CO2 out",
-        "Exhaust CO2",
-        "Abgas CO2",
-        "Abluft CO2",
-    ),
-    "inlet_o2_percent": ("O2 fraction inlet",),
-    "inlet_co2_percent": ("CO2 fraction inlet",),
-    "ammonia_conc": ("NH4+", "Ammonium", "NH4", "Amonio"),
-    "od_600": (
-        "OD600nm",
-        "OD 600 nm",
-        "Optische Dichte",
-        "Densité optique",
-        "Densidad óptica",
-        "DO600",
-        "DO 600 nm",
-    ),
-    "acetate_conc": ("Acetat", "Essigsäure", "Acétate", "Acetato", "Eddikesyre"),
-    "ethanol_conc": ("Etanol", "Éthanol"),
-    "glycerol_conc": ("Glycerin",),
-    "glutamine_conc": ("Glutamin", "L-Glutamine"),
-    "lactose_conc": ("Laktose", "Lactosa"),
-    "product_concentration": ("Titer", "Titre"),
-    "cer": ("CPR",),
-    "vessel_weight": ("Reactor weight", "Reaktorgewicht"),
-    "feed_volume_rate": ("Feed rate", "Feed pump"),
-    "feed_mass_rate": ("Feed rate", "Feed pump"),
-    "airflow_lpm": (
-        "Aeration",
-        "Aeration rate",
-        "Luftflow",
-        "Débit d'air",
-        "Begasung",
-        "Luft",
-        "Luftstrom",
-        "Flujo de aire",
-        "FAir",
-    ),
+_PRESET_TERMS = {
+    metric["code"]: {metric["code"], metric["name"], *metric["alternative_names"]}
+    for metric in (*ANALYTE_METRICS, *PROCESS_SIGNALS)
 }
 _SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
 
@@ -302,6 +109,9 @@ def _contradicts(term: str, metric: MeasurementType, species: set[str]) -> bool:
     target = _words(f"{metric.code} {metric.name} {metric.species or ''}")
     if (term, metric.code) in {
         ("ammonium", "ammonia_conc"),
+        ("na+", "sodium_conc"),
+        ("na⁺", "sodium_conc"),
+        ("ethyl acetate", "ethyl_acetate_conc"),
         ("do 600 nm", "od_600"),
         ("co2 out", "co2_percent"),
         ("o2 out", "o2_percent"),
@@ -352,6 +162,8 @@ class MetricResolver:
         metrics = db.query(MeasurementType).filter(MeasurementType.is_active.is_(True)).all()
         self._prefix: dict[str, set[MeasurementType]] = {}
         self._exact: dict[str, set[MeasurementType]] = {}
+        self._name_keys: dict[MeasurementType, str] = {}
+        self._explicit: dict[str, set[MeasurementType]] = {}
         self._terms: dict[MeasurementType, set[str]] = {}
         self._dimensions: dict[str, Unit] = {}
         self._conflicts: set[tuple[str, MeasurementType]] = set()
@@ -362,11 +174,14 @@ class MetricResolver:
             terms: set[str] = set()
             self._terms[metric] = terms
             self._prefix.setdefault(_fold(metric.name).split(" ")[0], set()).add(metric)
+            preset = _PRESET_TERMS.get(metric.code, ())
+            supplemental = SUPPLEMENTAL_TERMS.get(metric.code, ())
             for term in (
                 metric.code,
                 metric.name,
                 *(metric.alternative_names or []),
-                *_EXPORT_TERMS.get(metric.code, ()),
+                *EXPORT_TERMS.get(metric.code, ()),
+                *supplemental,
             ):
                 key = _fold(term)
                 suffix = trailing_unit(term)
@@ -376,10 +191,14 @@ class MetricResolver:
                         self._dimensions.setdefault(metric.code, unit)
                     if unit is not None or is_gas_volume_rate(suffix):
                         key = _fold(header_parts(term)[0])
+                if term == metric.name:
+                    self._name_keys[metric] = key
                 if not key:
                     continue
                 terms.add(key)
                 self._exact.setdefault(key, set()).add(metric)
+                if term not in preset and term not in supplemental:
+                    self._explicit.setdefault(key, set()).add(metric)
                 if _contradicts(key, metric, self._species):
                     self._conflicts.add((key, metric))
 
@@ -522,6 +341,10 @@ class MetricResolver:
             if len(supplied) != 1 or None in supplied:
                 return self._question(matches)
         valid = [m for m in matches if all(self._compatible(m, name, s) for s in symbols or {""})]
+        if len(matches) > 1 and len(explicit := self._explicit.get(name, set())) == 1:
+            (metric,) = explicit
+            if metric in valid and name == self._name_keys[metric]:
+                return ResolveResult(metric, 100.0, [(metric, 100.0)])
         if len(valid) == 1 and (len(matches) == 1 or name in {"po2", "feed rate", "feed pump"}):
             return ResolveResult(valid[0], 100.0, [(valid[0], 100.0)])
         return self._question(matches)
