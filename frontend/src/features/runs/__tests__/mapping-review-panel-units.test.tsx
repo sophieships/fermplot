@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { gasFlowUnits, metricMapping as mapping } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { ingestionJob } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import {
@@ -13,6 +14,7 @@ import {
   giveReason,
   glucose,
   glucoseMapping,
+  JOB,
   keyOf,
   MAPPING,
   MILLIGRAMS_PER_LITRE,
@@ -235,6 +237,35 @@ describe('Confirm and reprocess', () => {
     });
   });
 
+  it('offers a retry if the queued job fails', async () => {
+    api.on('get', JOB, ingestionJob({ ...reprocessJob, status: 'failed' }));
+    await confirmMilligrams();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reprocessing failed.');
+    expect(screen.getByRole('button', { name: 'Retry reprocess' })).toBeEnabled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('identifies a superseded job without reporting completion', async () => {
+    api.on('get', JOB, ingestionJob({ ...reprocessJob, status: 'superseded' }));
+    await confirmMilligrams();
+
+    expect(
+      await screen.findByText('GLC confirmed. A newer reprocess replaced this one.')
+    ).toHaveRole('status');
+    expect(screen.queryByRole('button', { name: 'Retry reprocess' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer another write when access to job status is refused', async () => {
+    api.on('get', JOB, refusal(404, 'Not Found'));
+    await confirmMilligrams();
+
+    expect(
+      await screen.findByText('This status is no longer available in this workspace.')
+    ).toHaveRole('status');
+    expect(screen.queryByRole('button', { name: 'Retry reprocess' })).not.toBeInTheDocument();
+  });
+
   it('stops before the reprocess when the update is refused', async () => {
     api.on('patch', MAPPING, refusal(422, { code: 'unit_not_found' }));
     await confirmMilligrams();
@@ -284,6 +315,8 @@ describe('Confirm and reprocess', () => {
     const reprocess = deferredReply<IngestionAcceptedResponse>();
     api.on('patch', MAPPING, update.promise);
     api.on('post', REPROCESS, reprocess.promise);
+    const result = deferredReply<ReturnType<typeof ingestionJob>>();
+    api.on('get', JOB, result.promise);
     await confirmMilligrams();
     expect(confirmAndReprocess()).toBeDisabled();
     expect(await unitPicker()).toBeDisabled();
@@ -293,6 +326,12 @@ describe('Confirm and reprocess', () => {
     expect(confirmAndReprocess()).toBeDisabled();
 
     await act(async () => reprocess.resolve(reprocessJob));
+    await screen.findByText('GLC confirmed. Reprocessing the source.');
+    expect(confirmAndReprocess()).toBeDisabled();
+    expect(await unitPicker()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Metric for GLC' })).toBeDisabled();
+
+    await act(async () => result.resolve(ingestionJob({ ...reprocessJob, status: 'completed' })));
     await waitFor(() => expect(confirmAndReprocess()).toBeEnabled());
   });
 });

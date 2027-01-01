@@ -5,6 +5,7 @@ import { EventsTab } from '@/features/runs/components/events-tab';
 import { FlaggedPointsPanel } from '@/features/runs/components/flagged-points-panel';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
 import { OverviewTab } from '@/features/runs/components/overview-tab';
+import { useMappingReprocess } from '@/features/runs/hooks/use-mapping-reprocess';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
@@ -47,6 +48,7 @@ export function RunTabs({
   workspaceRole,
 }: RunTabsProps) {
   const counts = useRunTabCounts(run.id);
+  const review = useMappingReprocess(run.id, onRunDataChanged);
   const { pointCell } = useRunPlotParams();
 
   return (
@@ -86,6 +88,7 @@ export function RunTabs({
           </TabsTrigger>
         </TabsList>
       </div>
+      {review.monitors}
       <TabsContent value="overview" className="mt-4 min-w-0">
         <OverviewTab run={run} />
       </TabsContent>
@@ -127,7 +130,7 @@ export function RunTabs({
       </TabsContent>
       <TabsContent value="mappings" className="mt-4 min-w-0 space-y-6">
         <DataSourcesPanel key={run.id} runId={run.id} onRunDataChanged={onRunDataChanged} />
-        <MappingReviewPanel runId={run.id} />
+        <MappingReviewPanel key={run.data_revision} runId={run.id} review={review} />
       </TabsContent>
       <TabsContent value="events" className="mt-4 min-w-0">
         <EventsTab

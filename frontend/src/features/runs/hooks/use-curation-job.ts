@@ -16,7 +16,10 @@ const POLL_MS = 2000;
 export type CurationJobOutcome = { job: IngestionJobDetail } | { error: unknown };
 
 /** Polls the ingestion job a queued curation command named; `onSettled` fires once it ends. */
-function useCurationJob(jobId: string | null, onSettled: (outcome: CurationJobOutcome) => void) {
+export function useCurationJob(
+  jobId: string | null,
+  onSettled: (outcome: CurationJobOutcome) => void
+) {
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: runKeys.curationJob(scopeKey, jobId),

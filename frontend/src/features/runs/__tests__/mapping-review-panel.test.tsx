@@ -317,7 +317,7 @@ describe('reprocess after a lost reply', () => {
   });
 
   it('starts a new job for each metric change after the lost reply', async () => {
-    api.on('post', REPROCESS, inTurn(lost, reprocessJob));
+    api.on('post', REPROCESS, inTurn(lost, { ...reprocessJob, status: 'completed' }));
     await renderMappings();
     await confirmUnit('GLC');
     await rowOf('GLC').findByRole('alert');

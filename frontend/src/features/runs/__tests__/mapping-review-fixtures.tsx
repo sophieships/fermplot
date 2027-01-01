@@ -3,13 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { type ApiFetchStub, type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
 import { metricMapping, renderWithProviders } from '@/__tests__/test-utils';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
+import { useMappingReprocess } from '@/features/runs/hooks/use-mapping-reprocess';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { ingestionJob } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import type { Metric } from '@/lib/api/endpoints/metrics';
 
 export const MAPPINGS = '/api/runs/{run_id}/metric-mappings';
 export const MAPPING = '/api/metric-mappings/{mapping_id}';
+export const JOB = '/api/ingestions/{job_id}';
 export const REPROCESS = '/api/ingestions/{data_source_id}/reprocess';
 export const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
 export const MILLIGRAMS_PER_LITRE = '33333333-3333-3333-3333-333333333333';
@@ -48,14 +51,30 @@ export function serveMetrics(api: ApiFetchStub, metrics: Metric[]) {
 
 export function serveMappings(...mappings: MetricMapping[]): ApiFetchStub {
   const api = stubApiFetch();
-  api.on('get', MAPPINGS, mappingPage(mappings));
-  api.on('get', '/api/units', units);
-  serveMetrics(api, [od600, glucose]);
+  serveMappingReview(api, ...mappings);
   return api;
 }
 
+export function serveMappingReview(api: ApiFetchStub, ...mappings: MetricMapping[]) {
+  api.on('get', '/api/runs/{run_id}/ingestions', { run_id: metricMapping.run_id, jobs: [] });
+  api.on('get', JOB, ({ pathParams }) => ingestionJob({ ...reprocessJob, id: pathParams.job_id }));
+  api.on('get', MAPPINGS, mappingPage(mappings));
+  api.on('get', '/api/units', units);
+  serveMetrics(api, [od600, glucose]);
+}
+
+function Review() {
+  const review = useMappingReprocess(metricMapping.run_id, () => {});
+  return (
+    <>
+      {review.monitors}
+      <MappingReviewPanel runId={metricMapping.run_id} review={review} />
+    </>
+  );
+}
+
 export function renderMappings(role: 'viewer' | 'technician' = 'technician') {
-  return renderWithProviders(<MappingReviewPanel runId={metricMapping.run_id} />, {
+  return renderWithProviders(<Review />, {
     auth: { role },
   });
 }

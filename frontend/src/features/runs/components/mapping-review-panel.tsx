@@ -24,8 +24,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { useIngestionCommand } from '@/hooks/use-ingestion-command';
-import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import {
@@ -38,11 +36,13 @@ import { humanizeCode } from '@/lib/status';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useMappingCommand } from '../hooks/use-mapping-command';
+import type { useMappingReprocess } from '../hooks/use-mapping-reprocess';
 import { MAPPING_REVIEW_DENIED } from '../lib/metric-mapping-write';
 import { UnitCell, UnitConfirm } from './mapping-unit-review';
 
 interface MappingReviewPanelProps {
   runId: string;
+  review: ReturnType<typeof useMappingReprocess>;
 }
 
 const MAPPINGS_PAGE_SIZE = 100;
@@ -57,24 +57,6 @@ const RESOLUTION_METHODS = {
 
 function hasKnownResolutionMethod(mapping: MetricMapping): boolean {
   return Object.hasOwn(RESOLUTION_METHODS, mapping.resolution_method);
-}
-
-function reprocessOutcome(
-  status: IngestionAcceptedResponse['status']
-): { message: string } | { failure: string } {
-  switch (status) {
-    case 'pending':
-    case 'running':
-      return { message: 'Reprocessing the source.' };
-    case 'completed':
-      return { message: 'Source reprocessed.' };
-    case 'superseded':
-      return { message: 'A newer reprocess replaced this one.' };
-    case 'failed':
-      return { failure: 'Reprocessing failed.' };
-    case 'dead_letter':
-      return { failure: 'Reprocessing stopped after a failure and will not restart by itself.' };
-  }
 }
 
 function MetricCell({
@@ -162,16 +144,13 @@ function MappingState({
   );
 }
 
-export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
+export function MappingReviewPanel({ runId, review }: MappingReviewPanelProps) {
   const [mappings, setMappings] = useState<MetricMapping[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [pendingId, setPendingId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  /** Why each confirmed mapping still needs its source reprocessed, by mapping ID. */
-  const [owedReprocess, setOwedReprocess] = useState<ReadonlyMap<string, string>>(new Map());
+  const { pendingId, setPendingId, message, setMessage, owedReprocess } = review;
   const [reprocessTarget, setReprocessTarget] = useState<{
     mapping: MetricMapping;
     unitId?: string;
@@ -181,7 +160,6 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [reprocessNote, setReprocessNote] = useState('');
   const [reprocessReasonError, setReprocessReasonError] = useState<string | null>(null);
   const command = useMappingCommand();
-  const ingestion = useIngestionCommand();
   const { principal } = useCurrentUser();
   const canReview = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
 
@@ -278,25 +256,11 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   async function reprocess(mapping: MetricMapping, changeReason: RequiredChangeReason) {
     setPendingId(mapping.id);
     setMessage(null);
-    const owe = (failure: string) =>
-      setOwedReprocess((current) => new Map(current).set(mapping.id, failure));
-    const body = applyLayout
-      ? { ...changeReason, apply_mapping_to_layout: mapping.id }
-      : changeReason;
-    const job = await ingestion.reprocess(mapping, body, owe);
+    await review.reprocess(
+      mapping,
+      applyLayout ? { ...changeReason, apply_mapping_to_layout: mapping.id } : changeReason
+    );
     setPendingId(null);
-    if (job === null) return;
-    const outcome = reprocessOutcome(job.status);
-    if ('failure' in outcome) {
-      owe(outcome.failure);
-      return;
-    }
-    setOwedReprocess((current) => {
-      const next = new Map(current);
-      next.delete(mapping.id);
-      return next;
-    });
-    setMessage(`${mapping.original_column} confirmed. ${outcome.message}`);
   }
 
   return (
@@ -349,7 +313,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   <TableCell>
                     <MetricCell
                       mapping={mapping}
-                      disabled={!canReview || pendingId !== null}
+                      disabled={!canReview || review.busy(mapping.id)}
                       onAnswer={(code) =>
                         void applyToRow(
                           mapping,
@@ -380,7 +344,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={pendingId !== null}
+                            disabled={review.busy(mapping.id)}
                             onClick={() => openReprocessDialog(mapping)}
                           >
                             Retry reprocess
@@ -392,7 +356,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                           <UnitConfirm
                             key={mapping.current_metric?.id ?? ''}
                             mapping={mapping}
-                            disabled={pendingId !== null}
+                            disabled={review.busy(mapping.id)}
                             onConfirm={(unitId) => openReprocessDialog(mapping, unitId)}
                           />
                         )
@@ -409,7 +373,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   <TableCell className="text-right">
                     <MappingState
                       mapping={mapping}
-                      disabled={!canReview || pendingId !== null}
+                      disabled={!canReview || review.busy(mapping.id)}
                       // The confirm route, not PATCH's `confirm` flag: it records a REVIEW in the audit log.
                       onConfirm={() =>
                         void applyToRow(
