@@ -34,10 +34,8 @@ pytestmark = pytest.mark.integration
 
 SERIES = {
     "pH": ("ph", None),
-    "Temp (g/L)": ("temperature", "reported_unit_incompatible"),
-    "DO (zorp)": ("do", "reported_unit_unresolved"),
+    "DO (percent)": ("do", "reported_unit_unresolved"),
     "CO2 (%)": ("co2_percent", "unit_evidence_unreviewed"),
-    "Glucosee (mg/L)": ("glucose", "mapping_unconfirmed"),
 }
 RULED = {
     "Glucosee (mg/L)": (("glucose", "mg/L"), None),

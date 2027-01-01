@@ -22,13 +22,11 @@ from app.core.parse_refusal_codes import (
     VALUE_NOT_NUMERIC,
 )
 from app.core.record_producers import (
-    HeaderResolution,
-    HeaderResolver,
     OriginKind,
     ParseResult,
     RawRecord,
+    header_unit,
     implements,
-    stated_unit,
     unsupported_interpretation_result,
 )
 from app.core.source_file import read_source_bytes
@@ -497,14 +495,8 @@ class CSVProcessor:
         return column_name
 
     def extract_unit(self, column_name: str) -> Optional[str]:
-        """Extract the unit from the first ``(...)`` or ``[...]`` in ``column_name``.
+        """Extract the bracketed unit or a final comma-separated unit.
 
         Normalized via ``stated_unit`` (trimmed and truncated to DB column width), or None.
         """
-        match = HEADER_UNIT.search(column_name)
-        return stated_unit(match.group(1) or match.group(2)) if match else None
-
-    def resolve_variable(
-        self, column_name: str, resolve_header: HeaderResolver
-    ) -> HeaderResolution:
-        return resolve_header(column_name)
+        return header_unit(column_name)

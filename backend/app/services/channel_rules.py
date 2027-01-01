@@ -17,7 +17,8 @@ from app.core.layout_profile import (
     echo,
 )
 from app.core.profiled_table import PARSER_VERSION as TABLE_VERSION
-from app.core.record_producers import RecordProducer
+from app.core.profiled_table import ProfiledTableProducer
+from app.core.record_producers import RecordProducer, header_unit
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     DataSource,
@@ -204,6 +205,42 @@ def refuse_stale(db: Session, rules: Rules) -> None:
         raise Refusal(RefusalKind.CONFLICT, RULES_STALE, rules=stale)
 
 
+def previous_answers(
+    db: Session, source: DataSource, columns: list[str]
+) -> dict[tuple[str, str | None], str]:
+    """Offer a confirmed choice only for the same plain CSV channel in this workspace."""
+    rows = db.execute(
+        select(MetricMapping.column_name, MetricMapping.unit_symbol_raw, MeasurementType.code)
+        .join(DataSource, DataSource.id == MetricMapping.data_source_id)
+        .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
+        .where(
+            DataSource.workspace_id == source.workspace_id,
+            DataSource.parser_version == source.parser_version,
+            DataSource.id != source.id,
+            MetricMapping.column_name.in_(columns),
+            MetricMapping.is_confirmed.is_(True),
+            MetricMapping.resolution_method == "manual",
+            MeasurementType.is_active.is_(True),
+        )
+        .order_by(MetricMapping.updated_at, MetricMapping.id)
+    )
+    return {(name, unit): code for name, unit, code in rows}
+
+
+def profile_unit(
+    producer: ProfiledTableProducer, rules: Rules, name: str, raw: str | None
+) -> str | None:
+    """Infer a missing unit only when the layout leaves it open.
+
+    A confirmed metric and unit can disambiguate annotations in a label. Actual
+    unit cells and gas references in the value header still constrain that choice.
+    """
+    rule = rules.get(name)
+    if raw is None and not (isinstance(rule, MetricRule) and rule.unit_id is not None):
+        raw = header_unit(name)
+    return producer.binding_unit(name, raw)
+
+
 def bind_channel(
     db: Session,
     rules: Rules,
@@ -227,7 +264,7 @@ def bind_channel(
     rule = rules.get(column_name)
     if rule is None:
         return resolve_column(
-            db, producer, metrics, units, column_name, unit_symbol, source_header=source_header
+            producer, metrics, units, column_name, unit_symbol, source_header=source_header
         )
     if isinstance(rule, IgnoreRule):
         return ColumnResolution(

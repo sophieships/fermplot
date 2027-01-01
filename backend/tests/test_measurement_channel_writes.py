@@ -130,10 +130,11 @@ def test_every_channel_stores_the_curated_points_of_its_generation(client, auth)
 def test_non_finite_points_keep_their_condition_in_the_channel(client, auth, ambr_station_zip):
     with SessionLocal() as db:
         units = {unit.symbol: unit.id for unit in db.query(Unit).all()}
+        metrics = {}
         for code, symbol in AMBR_UNITS.items():
-            db.query(MeasurementType).filter(
-                MeasurementType.code == code
-            ).one().default_unit_id = units[symbol]
+            metric = db.query(MeasurementType).filter(MeasurementType.code == code).one()
+            metrics[metric.id] = code
+            metric.default_unit_id = units[symbol]
         db.commit()
     response = client.post(
         "/api/upload",
@@ -150,15 +151,16 @@ def test_non_finite_points_keep_their_condition_in_the_channel(client, auth, amb
 
     channels = _channels(detail["data_source_id"])
     assert {
-        (channel.variable_name, channel.row_index[i], CHANNEL_VALUE_CONDITION_CODES[condition])
+        metrics[channel.measurement_type_id]: [
+            CHANNEL_VALUE_CONDITION_CODES[c]
+            for c in (channel.value_condition or [0] * channel.point_count)[:3]
+        ]
         for channel in channels
-        for i, condition in enumerate(channel.value_condition or [])
-        if condition
+        if channel.measurement_type_id is not None
     } == {
-        ("ph", 0, "nan"),
-        ("ph", 1, "nan"),
-        ("temperature", 0, "nan"),
-        ("temperature", 1, "nan"),
+        "temperature": ["nan", "nan", "finite"],
+        "ph": ["nan", "nan", "finite"],
+        "do": ["finite", "finite", "finite"],
     }
     assert all(channel.ts_utc for channel in channels)
 

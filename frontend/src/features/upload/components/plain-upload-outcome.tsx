@@ -11,6 +11,7 @@ import {
   type UploadCompletion,
   useUploadIngestion,
 } from '../hooks/use-upload-ingestion';
+import { metricQuestion } from '../lib/channel-choices';
 import {
   SourceProfileLine,
   UploadIngestionFailureAlert,
@@ -178,15 +179,7 @@ export function ResolutionStatusDisplay({
           <div className="font-medium">Ambiguous:</div>
           <ul className="mt-1 space-y-1">
             {Object.entries(status.ambiguous).map(([column, data]) => (
-              <li key={column}>
-                {column} &rarr; {data.selected}
-                {data.candidates.length > 1 && (
-                  <span className="text-current/80">
-                    {' '}
-                    (candidates: {data.candidates.join(', ')})
-                  </span>
-                )}
-              </li>
+              <li key={column}>{metricQuestion(column, data.candidates)}</li>
             ))}
           </ul>
         </div>

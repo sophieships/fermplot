@@ -17,9 +17,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, GAS_REFERENCES, MOLAR_FLOW_ROOT
-from app.core.record_producers import unit_may_be_cut
+from app.core.record_producers import TRAILING_HEADER_UNIT, unit_may_be_cut
 from app.models.domain import MeasurementType, Unit, UnitAlias, UnitResolutionState
-from app.services.metric_resolver import TRAILING_HEADER_UNIT
 from app.services.species_conversion import (
     Formulas,
     RootPair,
@@ -44,6 +43,40 @@ UNIT_VALUE_NOT_FINITE_CODE = "unit_value_not_finite"
 UNIT_NOTICE_REASONS: dict[str, str] = {
     UnitResolutionState.EXPLICIT_UNRESOLVED.value: "unresolved",
     UnitResolutionState.INCOMPATIBLE.value: "incompatible",
+}
+
+# Header-only spellings never override a catalogue entry or repair a rejected alias.
+_HEADER_ALIASES = {
+    "g/l": "g/L",
+    "mg/l": "mg/L",
+    "mg/dl": "mg/dL",
+    "µg/mL": "mg/L",
+    "μg/mL": "mg/L",
+    "microns": "um",
+    "ml": "mL",
+    "cells/ml": "cells/mL",
+    "Zellen/ml": "cells/mL",
+    "Zellen/mL": "cells/mL",
+    "10^6/mL": "10^6 cells/mL",
+    "x10^6 cells/mL": "10^6 cells/mL",
+    "1e6 cells/mL": "10^6 cells/mL",
+    "e6/mL": "10^6 cells/mL",
+    "1/min": "RPM",
+    "U/min": "RPM",
+    "tr/min": "RPM",
+    "mmol/L/h": "mmol/L*hr",
+    "mmol/(L·h)": "mmol/L*hr",
+    "mOsmol/kg": "mOsm/kg",
+    "Vol%": "%",
+    "vol%": "%",
+    "Vol.-%": "%",
+    "vol.-%": "%",
+    "% sat": "%",
+    "%sat": "%",
+    "% a.s.": "%",
+    "% air sat": "%",
+    "% air sat.": "%",
+    "% air saturation": "%",
 }
 
 MICRO_SIGN = "µ"
@@ -247,7 +280,11 @@ class UnitResolver:
         """
         if unit_may_be_cut(unit_raw):
             return UnitResolution(UnitResolutionState.EXPLICIT_UNRESOLVED, None, unit_raw)
-        return self.resolve(unit_raw)
+        result = self.resolve(unit_raw)
+        if result.unit is None and not result.catalog_rejected and unit_raw in _HEADER_ALIASES:
+            if (unit := self.resolve(_HEADER_ALIASES[unit_raw]).unit) is not None:
+                return UnitResolution(UnitResolutionState.RESOLVED, unit, unit_raw)
+        return result
 
     def by_id(self, unit_id: UUID | None) -> Unit | None:
         """Return the catalog unit named by a stored identity."""

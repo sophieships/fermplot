@@ -143,7 +143,7 @@ def test_a_preview_without_rules_resolves_as_before_and_the_digest_covers_the_ru
     ).json()
 
     methods = {item["channel"]: (item["binding"] or {}).get("method") for item in plain["series"]}
-    assert methods[GLUCOSE] == "fuzzy"
+    assert methods[GLUCOSE] == "unresolved"
     assert len({plain["preview_digest"], ruled["preview_digest"], ignored["preview_digest"]}) == 3
 
 
@@ -254,7 +254,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     assert source["channels"] == Counter()
 
 
-def test_a_unit_the_reader_cuts_binds_no_unit_and_leaves_display_only_readings(profiling, client):
+def test_a_truncated_unit_leaves_the_metric_as_a_candidate(profiling, client):
     headers = profiling.session()
     kelvin = _temperatures(f"{CUT}K", 310.15)
     staged_id = _staged(client, headers, "kelvin.csv", kelvin)
@@ -265,26 +265,16 @@ def test_a_unit_the_reader_cuts_binds_no_unit_and_leaves_display_only_readings(p
     _ingest()
 
     source = source_state(job_id)
-    data = client.get(
-        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v2",
-        headers=profiling.admin,
-    ).json()
-    warnings = {warning["code"]: warning.get("detail") for warning in data["warnings"]}
     binding = series["binding"]
-    assert (binding["metric"]["code"], binding["unit_resolution"], binding["unit"]) == (
-        "temperature",
+    assert (binding["metric"], binding["unit_resolution"], binding["unit"]) == (
+        None,
         "explicit_unresolved",
         None,
     )
-    assert source["mappings"] == {TEMP: ("exact", "temperature", None, False, None)}
-    assert source["channels"] == {TEMP: 2}
-    (reported,) = data["reported_variables"]
-    assert reported["values"] == [310.15, 310.15]
-    assert reported["display_only_reason"] == "reported_unit_unresolved"
-    assert (data["variables"], warnings.get("unit_unresolved")) == (
-        [],
-        [{"column_name": TEMP, "unit_symbol": CUT, "row_count": 2, "reason": "unresolved"}],
-    )
+    assert binding["candidates"] == ["temperature"]
+    assert source["mappings"] == {TEMP: ("unresolved", None, None, False, None)}
+    assert series["withheld"] == "mapping_unconfirmed"
+    assert source["channels"] == Counter({TEMP: 2})
 
 
 UNKNOWN = "is not in the unit catalog, so it cannot be matched to 'C'"
@@ -438,3 +428,22 @@ def test_a_refused_preview_never_approves_once_the_catalogue_admits_the_unit(pro
         409,
         "preview_digest_mismatch",
     )
+
+
+def test_a_unit_conflict_is_answered_once_for_the_layout(profiling, client):
+    headers = profiling.session()
+    staged = _staged(client, headers, "first.csv", _temperatures("g/L", 3))
+    preview = _preview(client, headers, staged, TEMP_LAYOUT, "UTC").json()
+    assert preview["refusal"] is None
+    (series,) = preview["series"]
+    assert series["unit_symbol"] == "g/L"
+    assert series["binding"]["metric"] is None
+    assert "temperature" in series["binding"]["candidates"]
+    _, revision = _approved_revision(
+        client, headers, staged, TEMP_LAYOUT, channels={TEMP: metric_rule("glucose", "g/L")}
+    )
+    next_job = uploaded(client, headers, revision, _temperatures("g/L", 4))
+    _ingest()
+    result = source_state(next_job)
+    assert result["mappings"][TEMP][:3] == ("profile", "glucose", "g/L")
+    assert not result["normalize"]["resolution_status"]["ambiguous"]

@@ -135,6 +135,7 @@ class MetricMappingUpdate(BaseModel):
     measurement_type_code: Optional[str] = Field(None, min_length=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(None, min_length=1)
+    dismiss: bool = False
     clear_unit: bool = False
     confirm: bool = False
 
@@ -146,6 +147,10 @@ class MetricMappingUpdate(BaseModel):
             self.unit_symbol is not None,
             self.clear_unit,
         ]
+        if self.dismiss and (
+            any(unit_fields) or self.measurement_type_code is not None or self.confirm
+        ):
+            raise ValueError("Dismiss a question separately from assigning a metric or unit")
         if sum(unit_fields) > 1:
             raise ValueError("Use only one of unit_id, unit_symbol, or clear_unit")
         return self

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
 from datetime import datetime
 from typing import Any, ClassVar, Literal, NotRequired, Protocol, Self, TypedDict
 
@@ -14,8 +14,26 @@ OriginKind = Literal["declared", "derived"]
 HeaderResolution = tuple[
     str, Literal["resolved", "fuzzy", "ambiguous", "unresolved"], list[str] | None
 ]
-HeaderResolver = Callable[[str], HeaderResolution]
 
+REACTOR_TERMS = (
+    "br",
+    "r",
+    "v",
+    "f",
+    "run",
+    "vessel",
+    "reactor",
+    "bioreactor",
+    "fermenter",
+    "tank",
+    "ferm",
+    "unit",
+)
+
+TRAILING_HEADER_UNIT = re.compile(r"\s*(?:\([^)]*\)|\[[^\]]*\])\s*$")
+_BRACKET = re.compile(r"\[([^\[\]]*)\]|\(([^()]*)\)")
+_LOOSE_UNIT = re.compile(r"(?:\s+(°C|rpm|RPM|%|g/L|mg/L|mM|mL|L)|_(C))$")
+NEUTRAL = frozenset({"offline", "online", "pv", "ist", "actual", "value", "probe", "measured", "-"})
 UNIT_RAW_LIMIT = 50
 
 
@@ -26,6 +44,48 @@ def stated_unit(text: str | None) -> str | None:
     ``UNIT_RAW_LIMIT``, and blank text states no unit.
     """
     return (text or "").strip()[:UNIT_RAW_LIMIT] or None
+
+
+def header_parts(header: str, *, keep_qualifiers: bool = False) -> tuple[str, list[str]]:
+    """Keep every annotation for validation, including consecutive brackets."""
+    parts = []
+
+    def extract(match: re.Match[str]) -> str:
+        parts.append((match[1] or match[2] or "").strip())
+        return " "
+
+    name, *comma = _BRACKET.sub(extract, header).split(",")
+    name = _LOOSE_UNIT.sub(extract, name.strip()).strip()
+    parts.extend(item.strip() for item in comma)
+    if name.casefold().endswith("cells/ml"):
+        parts = ["10^6 cells/mL" if part == "x10^6" else part for part in parts]
+    return name, [
+        part for part in parts if part and (keep_qualifiers or part.casefold() not in NEUTRAL)
+    ]
+
+
+def is_wavelength(name: str, part: str) -> bool:
+    return bool(
+        re.fullmatch(r"600\s*(?:nm)?", part, re.I)
+        and re.search(
+            r"(?:^|[ ./_:-])(?:od(?: ?600)?|do|optical density|optische dichte|"
+            r"densidad óptica|absorbance|d\.o\.)$",
+            name,
+            re.I,
+        )
+    )
+
+
+def header_unit(header: str) -> str | None:
+    """Read the unit text separately from channel qualifiers and OD wavelengths."""
+    name, parts = header_parts(header)
+    if not parts and re.search(r"(?:\[\s*-\s*\]|\(\s*-\s*\)|,\s*-)\s*$", header):
+        return "-"
+    for part in parts:
+        if is_wavelength(name, part):
+            continue
+        return stated_unit(part)
+    return None
 
 
 def unit_may_be_cut(unit_raw: str | None) -> bool:
@@ -96,12 +156,6 @@ class RecordProducer(Protocol):
 
         A file whose SHA-256 is not ``expected_checksum`` is refused before it is parsed.
         """
-        ...
-
-    def resolve_variable(
-        self, column_name: str, resolve_header: HeaderResolver
-    ) -> HeaderResolution:
-        """Resolve a record's ``column_name`` to a metric code, status and candidates."""
         ...
 
     def column_label(self, column_name: str) -> str:

@@ -18,12 +18,9 @@ from app.core.layout_profile import (
     cell_refusal,
     echo,
     execute,
-    header_parts,
     trailing_unit,
 )
 from app.core.record_producers import (
-    HeaderResolution,
-    HeaderResolver,
     OriginKind,
     ParseResult,
     RawRecord,
@@ -217,12 +214,6 @@ class ProfiledTableProducer:
             profile, result["raw_records"], result["metadata"]["accounting"]["header_row"], {}
         )
         return result if refusal is None else _failure(refusal)
-
-    def resolve_variable(
-        self, column_name: str, resolve_header: HeaderResolver
-    ) -> HeaderResolution:
-        """Resolve a header, or a long table's tag, the way a plain CSV header resolves."""
-        return resolve_header(header_parts(column_name)[0])
 
     def column_label(self, column_name: str) -> str:
         """Return the header text or tag, which is already the channel's own name."""

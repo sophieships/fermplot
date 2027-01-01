@@ -25265,6 +25265,11 @@
             "title": "Confirm",
             "type": "boolean"
           },
+          "dismiss": {
+            "default": false,
+            "title": "Dismiss",
+            "type": "boolean"
+          },
           "measurement_type_code": {
             "anyOf": [
               {

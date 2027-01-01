@@ -253,7 +253,7 @@ BIOPROCESS_METRICS: list[SeedMetric] = [
         "description": "Ammonia concentration in mM",
         "measurement_category": "offline_assay",
         "is_timeseries": True,
-        "alternative_names": ["Ammonia", "NH4+", "Ammonia (mM)", "NH3"],
+        "alternative_names": ["Ammonia", "Ammonia (mM)", "NH3"],
         "quantity_kind": "concentration",
         "species": "ammonia",
     },

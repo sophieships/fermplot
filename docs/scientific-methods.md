@@ -8,6 +8,8 @@ Backend services and their `reference` tests define input and refusal rules.
 A single run can display source readings that calculations exclude. See
 [reported values and calculation approvals](measurement-eligibility.md) for
 unit decisions and the distinction between unreviewed and omitted readings.
+[Column matching](column-matching.md) explains how headers and units determine
+which readings need review.
 
 ## Incomplete time-series imports
 

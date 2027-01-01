@@ -139,11 +139,13 @@ def test_a_unit_declared_on_the_mapping_records_the_mapping_as_origin(
 ):
     run_id = create_run("declared-unit")
     detail = ingest(client, ingest_env, "declared.csv", f"Time (h),{column}\n0,1000\n", run_id)
-    assert mapping_for(run_id, column).unit_resolution == stated
-
-    _declare_and_reprocess(
-        client, ingest_env, run_id, column, detail["data_source_id"], {"unit_symbol": "mg/L"}
-    )
+    mapping = mapping_for(run_id, column)
+    assert mapping.unit_resolution == stated
+    choice = {"unit_symbol": "mg/L"}
+    if stated == "explicit_unresolved":
+        assert mapping.measurement_type_id is None
+        choice["measurement_type_code"] = "glucose"
+    _declare_and_reprocess(client, ingest_env, run_id, column, detail["data_source_id"], choice)
 
     evidence = _evidence(run_id, column)
     assert _symbol(evidence["source_unit_id"]) == "mg/L"

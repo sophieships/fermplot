@@ -98,8 +98,23 @@ from app.services.attempt_lease import AttemptProgress
 from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
-from app.services.channel_rules import RULES_STALE, Rules, bind_channel, pinned_rules, stale_rules
-from app.services.column_resolution import recheck_retained_gas_flows, reusable_layout_mappings
+from app.services.channel_rules import (
+    RULES_STALE,
+    Rules,
+    bind_channel,
+    pinned_rules,
+    previous_answers,
+    profile_unit,
+    stale_rules,
+)
+from app.services.column_resolution import (
+    ColumnResolution,
+    mapped_metrics,
+    recheck_retained_gas_flows,
+    resolution_status,
+    reusable_layout_mappings,
+    review_collisions,
+)
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
@@ -547,7 +562,11 @@ class IngestionPipeline:
         code = empty_ingestion_code(rows_parsed, int(normalize.get("rows_normalized") or 0))
         if code == EMPTY_PARSE_CODE:
             return self._unparsed_ingestion_failure(job)
-        if code is None:
+        if (
+            code is None
+            or normalize.get("resolution_status", {}).get("ambiguous")
+            or normalize.get("dismissed_columns")
+        ):
             return None
 
         catalog_size = self._db.query(MeasurementType).count()
@@ -1068,7 +1087,6 @@ class IngestionPipeline:
             else read_catalog_epoch(self._db)
         )
 
-        resolver = MetricResolver(self._db)
         data_source, run = self._source_and_run(data_source_id)
         rules = self._channel_rules(job, step, data_source)
         producer = record_producer(interpretation, run.origin_ts_utc, run.origin_kind)
@@ -1078,6 +1096,7 @@ class IngestionPipeline:
             else None
         )
         unit_resolver = load_unit_resolver(self._db)
+        resolver = MetricResolver(self._db, unit_resolver)
 
         column_names = sorted({r.column_name for r in raw_rows})
         column_units = {r.column_name: r.unit_raw for r in raw_rows}
@@ -1086,6 +1105,12 @@ class IngestionPipeline:
         gas_flow_stamps: dict[str, GasFlowStamp | None] = {}
         retained_mappings: dict[str, MetricMapping] = {}
 
+        answers = (
+            previous_answers(self._db, data_source, column_names)
+            if isinstance(producer, CSVProcessor)
+            else {}
+        )
+        bindings: dict[str, ColumnResolution | None] = {}
         keys, by_layout = reusable_layout_mappings(self._db, data_source, job, column_units)
         refused = set()
         for col_name in column_names:
@@ -1107,10 +1132,13 @@ class IngestionPipeline:
                 continue
 
             unit_raw = column_units[col_name]
-            if isinstance(producer, ProfiledTableProducer):
-                unit_raw = producer.binding_unit(col_name, unit_raw)
+            if isinstance(producer, CSVProcessor):
+                unit_raw = resolver.csv_unit(col_name, unit_raw)
+            elif isinstance(producer, ProfiledTableProducer):
+                unit_raw = profile_unit(producer, rules, col_name, unit_raw)
             try:
-                resolved = bind_channel(
+                column_units[col_name] = unit_raw
+                bindings[col_name] = bind_channel(
                     self._db,
                     rules,
                     producer,
@@ -1129,13 +1157,25 @@ class IngestionPipeline:
                 raise CodedIngestionInputError(
                     str(exc), code=exc.code, context=exc.context
                 ) from exc
+        review_collisions(
+            bindings,
+            producer,
+            {m.measurement_type_id for m in retained_mappings.values() if m.measurement_type_id},
+        )
+        for col_name, resolved in bindings.items():
             if resolved is None:
                 continue
+            unit_raw = column_units[col_name]
             if resolved.binding_refused:
                 refused.add(col_name)
             layout_key = keys[col_name]
             mapping = resolved.mapping(
-                data_source_id, col_name, unit_raw, layout_key, by_layout.get(layout_key)
+                data_source_id,
+                col_name,
+                unit_raw,
+                layout_key,
+                by_layout.get(layout_key),
+                answers.get((col_name, unit_raw)),
             )
             if mapping.is_confirmed:
                 retained_mappings[col_name] = mapping
@@ -1149,21 +1189,7 @@ class IngestionPipeline:
             self._db, data_source.id, retained_mappings.values()
         )
 
-        measurement_type_ids = {
-            mapping.measurement_type_id
-            for mapping in mapping_cache.values()
-            if mapping.measurement_type_id is not None
-        }
-        measurement_types = (
-            self._db.scalars(
-                select(MeasurementType).where(MeasurementType.id.in_(measurement_type_ids))
-            ).all()
-            if measurement_type_ids
-            else []
-        )
-        measurement_type_map = {
-            measurement_type.id: measurement_type for measurement_type in measurement_types
-        }
+        measurement_type_map = mapped_metrics(self._db, mapping_cache)
         gas_flow_stamps.update(
             recheck_retained_gas_flows(
                 retained_mappings,
@@ -1171,14 +1197,10 @@ class IngestionPipeline:
                 unit_resolver,
                 producer,
                 self._column_labels,
+                refused,
             )
         )
 
-        refused.update(
-            name
-            for name, mapping in retained_mappings.items()
-            if name in gas_flow_stamps and mapping.measurement_type_id is None
-        )
         unit_fingerprints = unit_evidence_fingerprints(self._db)
         normalized_batch: list[NormalizedPoint] = []
         conversions: dict[str, ColumnConversion] = {}
@@ -1190,7 +1212,11 @@ class IngestionPipeline:
             if raw.acquisition_id is None or raw.acquisition_source_segment_id is None:
                 raise ValueError("A new normalized generation requires a recorded acquisition")
             mapping = mapping_cache.get(raw.column_name)
-            if mapping is None or mapping.ignore_reason is not None:
+            if (
+                mapping is None
+                or mapping.ignore_reason is not None
+                or (mapping.is_confirmed and mapping.measurement_type_id is None)
+            ):
                 rows_skipped += 1
                 continue
             if mapping.measurement_type_id is None and raw.column_name not in refused:
@@ -1270,29 +1296,13 @@ class IngestionPipeline:
             for column_name, mapping in mapping_cache.items()
             if mapping.measurement_type_id is None and mapping.ignore_reason is None
         )
-        resolution_status: dict[str, object] = {
-            "resolved": [],
-            "ambiguous": {},
-            "unresolved": unresolved_columns,
-        }
-        for column_name, mapping in mapping_cache.items():
-            if mapping.measurement_type_id is None:
-                continue
-            if mapping.resolution_method == "fuzzy":
-                measurement_type = measurement_type_map.get(mapping.measurement_type_id)
-                resolution_status["ambiguous"][column_name] = {
-                    "selected": (
-                        measurement_type.code if measurement_type is not None else column_name
-                    ),
-                    "candidates": list(mapping.candidates_json or []),
-                }
-            else:
-                resolution_status["resolved"].append(column_name)
+        dismissed = [name for name in unresolved_columns if mapping_cache[name].is_confirmed]
         self._record_step(
             job,
             step,
             t0,
             {
+                **({"dismissed_columns": dismissed} if dismissed else {}),
                 "columns_resolved": len(mapping_cache),
                 "columns_matched": (
                     len(mapping_cache) - len(unresolved_columns) - len(ignored_columns)
@@ -1302,7 +1312,7 @@ class IngestionPipeline:
                 "rows_normalized": norm_count,
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
-                "resolution_status": resolution_status,
+                "resolution_status": resolution_status(mapping_cache, measurement_type_map),
                 # Schema contract: read back by GET /runs/{id}/data and GET /ingestions/{job_id}.
                 "unresolved_units": {
                     "row_count": sum(unusable_unit_rows.values()),

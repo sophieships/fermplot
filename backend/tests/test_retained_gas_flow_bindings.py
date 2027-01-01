@@ -157,6 +157,7 @@ def test_mapping_patch_refuses_an_invalid_gas_unit(gas_flow_ingest_env, client):
         f"Time (h),{headers},pH (pH)\n0,1.0,1.0,1.0,7.0\n",
         run_id,
     )
+    before = {header: mapping_for(run_id, header) for header, _, _ in cases}
     for header, unit_symbol, code in cases:
         with SessionLocal() as db:
             reference = db.scalars(select(Unit).where(Unit.symbol == unit_symbol)).one()
@@ -166,8 +167,8 @@ def test_mapping_patch_refuses_an_invalid_gas_unit(gas_flow_ingest_env, client):
                 db.commit()
 
         reply = client.patch(
-            f"/api/metric-mappings/{mapping_for(run_id, header).id}",
-            json={"unit_id": str(unit_id), "confirm": True},
+            f"/api/metric-mappings/{before[header].id}",
+            json={"measurement_type_code": "airflow_lpm", "unit_id": str(unit_id), "confirm": True},
             headers=keyed({"Authorization": gas_flow_ingest_env}),
         )
         assert reply.status_code == 422, reply.text
@@ -178,7 +179,12 @@ def test_mapping_patch_refuses_an_invalid_gas_unit(gas_flow_ingest_env, client):
             retained.unit_resolution,
             retained.unit_origin,
             retained.is_confirmed,
-        ) == (None, "explicit_unresolved", None, False)
+        ) == (
+            before[header].unit_id,
+            before[header].unit_resolution,
+            before[header].unit_origin,
+            False,
+        )
     assert curated_codes(run_id) == {"ph"}
 
     (original,) = channel_rows(run_id, "pH (pH)")
@@ -187,9 +193,9 @@ def test_mapping_patch_refuses_an_invalid_gas_unit(gas_flow_ingest_env, client):
     for header, _, _ in cases:
         retained = mapping_for(run_id, header)
         assert (retained.unit_id, retained.unit_resolution, retained.unit_origin) == (
-            None,
-            "explicit_unresolved",
-            None,
+            before[header].unit_id,
+            before[header].unit_resolution,
+            before[header].unit_origin,
         )
     (replacement,) = channel_rows(run_id, "pH (pH)")
     assert replacement.ingestion_job_id != original.ingestion_job_id

@@ -49,10 +49,11 @@ from app.services.channel_rules import (
     RULES_STALE,
     Rules,
     bind_channel,
+    profile_unit,
     rules_document,
     stale_rules,
 )
-from app.services.column_resolution import ColumnResolution
+from app.services.column_resolution import ColumnResolution, review_collisions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
     empty_ingestion_code,
@@ -269,7 +270,7 @@ def _empty_refusal(
         if bound is not None and bound.ignore_reason is None and not bound.binding_refused
     )
     code = empty_ingestion_code(rows_parsed, rows_normalized)
-    if code is None:
+    if code is None or any(b and b.candidates for b in bindings.values()):
         return None
     if code == EMPTY_PARSE_CODE:
         _, detail = unparsed_failure(
@@ -306,7 +307,7 @@ def _bind(
     On a unit conflict (except non-molar gas flow), rebinds with ``unit_raw=None`` so
     the preview still displays the rule's declared binding alongside the refusal.
     """
-    metrics = MetricResolver(db)
+    metrics = MetricResolver(db, units)
     bindings: dict[str, ColumnResolution | None] = {}
     conflicts: dict[str, LayoutRefusal] = {}
     for name in sorted(gathered):
@@ -318,7 +319,7 @@ def _bind(
                 metrics,
                 units,
                 name,
-                producer.binding_unit(name, gathered[name].unit_raw),
+                profile_unit(producer, rules, name, gathered[name].unit_raw),
                 source_header=producer.channel_header(name),
             )
         except LayoutRefusal as exc:
@@ -329,6 +330,7 @@ def _bind(
                 and exc.context.get("reason") != GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW
                 else None
             )
+    review_collisions(bindings, producer)
     return bindings, conflicts
 
 
@@ -396,7 +398,7 @@ def _read_preview(
             SeriesRead(
                 channel=name,
                 column_position=gathered[name].position,
-                unit_symbol=_stated(producer.binding_unit(name, gathered[name].unit_raw)),
+                unit_symbol=_stated(profile_unit(producer, rules, name, gathered[name].unit_raw)),
                 record_count=gathered[name].count,
                 first=_reading(gathered[name].first),
                 last=_reading(gathered[name].last),
