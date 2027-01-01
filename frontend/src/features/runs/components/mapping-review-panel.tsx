@@ -24,7 +24,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { UnitPicker } from '@/components/unit-picker';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
@@ -36,11 +35,11 @@ import {
   validateChangeReason,
 } from '@/lib/change-reason';
 import { humanizeCode } from '@/lib/status';
-import { formatUnitSymbol } from '@/lib/units';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useMappingCommand } from '../hooks/use-mapping-command';
 import { MAPPING_REVIEW_DENIED } from '../lib/metric-mapping-write';
+import { UnitCell, UnitConfirm } from './mapping-unit-review';
 
 interface MappingReviewPanelProps {
   runId: string;
@@ -76,76 +75,6 @@ function reprocessOutcome(
     case 'dead_letter':
       return { failure: 'Reprocessing stopped after a failure and will not restart by itself.' };
   }
-}
-
-function UnitCell({
-  mapping,
-  children,
-}: {
-  mapping: MetricMapping;
-  children?: React.ReactNode;
-}): React.ReactElement {
-  const labels: Record<string, string> = {
-    resolved: 'Resolved',
-    absent: 'No unit assigned',
-    absent_default: 'Metric default',
-    explicit_unresolved: 'Unknown unit',
-  };
-  const label = Object.hasOwn(labels, mapping.unit_resolution)
-    ? labels[mapping.unit_resolution]
-    : 'Unknown unit resolution';
-  const unresolved = mapping.unit_resolution === 'explicit_unresolved';
-  const unit = formatUnitSymbol(mapping.unit?.symbol);
-
-  return (
-    <div className="min-w-36 space-y-1">
-      <div className="flex flex-wrap items-center gap-2">
-        {unit && <span>{unit}</span>}
-        <Badge variant={unresolved ? 'outline' : 'secondary'}>{label}</Badge>
-      </div>
-      <div className="max-w-56 break-words text-xs text-muted-foreground">
-        {mapping.unit_symbol_raw === null ? 'No unit in file' : `File: ${mapping.unit_symbol_raw}`}
-      </div>
-      {unresolved && (
-        <div className="max-w-56 text-xs text-muted-foreground">
-          Resolve the unit before reprocessing this source.
-        </div>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function UnitConfirm({
-  mapping,
-  disabled,
-  onConfirm,
-}: {
-  mapping: MetricMapping;
-  disabled: boolean;
-  onConfirm: (unitId: string) => void;
-}): React.ReactElement {
-  const [unitId, setUnitId] = useState('');
-  // Confirming the unit a profile rule already gives would pin the mapping with no decision.
-  const keepsProfileUnit = mapping.resolution_method === 'profile' && unitId === mapping.unit?.id;
-
-  return (
-    <div className="flex flex-wrap items-center gap-2 pt-1">
-      <UnitPicker
-        metricCode={mapping.current_metric?.code ?? null}
-        admissibleUnitIds={mapping.admissible_unit_ids}
-        value={unitId}
-        onValueChange={setUnitId}
-        disabled={disabled}
-        ariaLabel={`Unit for ${mapping.original_column}`}
-      />
-      {unitId && !keepsProfileUnit && (
-        <Button size="sm" disabled={disabled} onClick={() => onConfirm(unitId)}>
-          Confirm and reprocess
-        </Button>
-      )}
-    </div>
-  );
 }
 
 function MetricCell({

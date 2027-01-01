@@ -147,6 +147,7 @@ from app.services.scientific_eligibility import (
     EVIDENCE_KEY,
     record_normalization_unit_evidence,
     retained_profile_revisions,
+    reviewed_column_units,
 )
 from app.services.superseded_snapshots import capture_superseded_generation_snapshots
 from app.services.unit_conversion import (
@@ -1202,6 +1203,9 @@ class IngestionPipeline:
         )
 
         unit_fingerprints = unit_evidence_fingerprints(self._db)
+        reviewed_units = reviewed_column_units(
+            mapping_cache, measurement_type_map, unit_resolver, unit_fingerprints
+        )
         normalized_batch: list[NormalizedPoint] = []
         conversions: dict[str, ColumnConversion] = {}
         rows_skipped = 0
@@ -1270,6 +1274,7 @@ class IngestionPipeline:
                 mapping,
                 measurement_type,
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
+                reviewed_unit_pin=reviewed_units.get(raw.column_name),
                 rules_revision_id=profile_revisions.get(mapping.id)
                 or data_source.channel_rules_revision_id,
                 specified_schema_digest=schema_digest,

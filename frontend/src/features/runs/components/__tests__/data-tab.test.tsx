@@ -10,6 +10,7 @@ import {
   refusal,
   stubApiFetch,
 } from '@/__tests__/fetch-stub';
+import { selectedMetricFixture } from '@/__tests__/fixtures/response';
 import {
   makeAssay,
   makeSample,
@@ -465,6 +466,10 @@ describe('DataTab panel footnotes', () => {
     );
     await renderPanels();
     expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent('Glucose (grams/L)');
+    expect(screen.getByRole('link', { name: /Review units in Mappings/ })).toHaveAttribute(
+      'href',
+      `/runs/${RUN_ID}?tab=mappings`
+    );
   });
 });
 
@@ -940,6 +945,37 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
   const search = 'metrics=ph,od_600';
 
   beforeEach(() => serveData(({ query }) => runData(withheld, query)));
+
+  it('directs an unclassified metric with no default unit to its catalog entry', async () => {
+    const metric = selectedMetricFixture({
+      id: '00000000-0000-4000-8000-000000000003',
+      code: 'broth_sugar',
+      display_name: 'Broth sugar',
+    });
+    api.on('get', '/api/metric-types/selected', { metrics: [metric], catalogue_epoch: '1' });
+    serveData(
+      runData({
+        assays: [],
+        variables: [],
+        eligibility_exclusions: [
+          {
+            ...withheldOd600,
+            measurement_type_id: metric.id,
+            variable_name: metric.code,
+            ineligibility_reason: 'unit_evidence_unreviewed',
+            unit: 'g/L',
+          },
+        ],
+      })
+    );
+    await renderTab();
+    expect(await screen.findByRole('link', { name: 'Broth sugar in Metrics' })).toHaveAttribute(
+      'href',
+      '/data-library/metrics?metric=broth_sugar'
+    );
+    expect(screen.getByText(/set the quantity kind or default unit/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: /mapping/i })).not.toBeInTheDocument();
+  });
 
   it('points to mappings when all uploaded readings were withheld', async () => {
     serveData(runData({ assays: [], variables: [], eligibility_exclusions: [withheldOd600] }));
