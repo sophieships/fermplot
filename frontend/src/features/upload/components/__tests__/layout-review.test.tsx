@@ -68,7 +68,8 @@ it('saves the readings shown as an approved profile and uploads under it', async
   await chooseDayFirst();
   await waitFor(() => expect(approve).toBeEnabled());
   const shown = within(screen.getByRole('region', { name: 'Readings' }));
-  expect(shown.getByText('7,05')).toBeVisible();
+  expect(screen.getByRole('table', { name: 'Source rows' })).toBeVisible();
+  expect(shown.getByRole('table')).toHaveTextContent('7,05');
   expect(shown.getByText('1 Nov 2026, 13:00 UTC')).toBeVisible();
   fireEvent.click(approve);
 
@@ -93,65 +94,7 @@ it('saves the readings shown as an approved profile and uploads under it', async
   expect(screen.queryByRole('button', { name: 'Split into runs' })).not.toBeInTheDocument();
 });
 
-it('shows omitted constants and saves an optional identifier without requiring an answer', async () => {
-  const header = ['Timestamp', 'pH', 'Status'];
-  const unread = { role: 'unread', reason: 'text' };
-  serveInspection(api, {
-    ...semicolon,
-    sample: [{ row: 3, cells: header }],
-    proposal: {
-      evidence: {},
-      fields: {
-        ...semicolon.proposal.fields,
-        'header.find': header,
-        'columns.0': DAY_FIRST,
-        'columns.2': unread,
-      },
-      questions: [],
-      defaults: [
-        {
-          id: 'columns.2',
-          kind: 'identifier',
-          columns: [2],
-          per_column: false,
-          evidence: [{ row: 4, column: 2, text: 'released' }],
-          options: [
-            {
-              id: 'unread',
-              label: 'Not imported',
-              sets: { 'columns.2': unread },
-              table: null,
-              explains: null,
-            },
-            {
-              id: 'identifier',
-              label: 'Identifier',
-              sets: { 'columns.2': { role: 'identifier' } },
-              table: null,
-              explains: null,
-            },
-          ],
-        },
-      ],
-    },
-  });
-  openReview();
-  const choice = await screen.findByRole('combobox', { name: 'Status: released' });
-  expect(choice).toHaveDisplayValue('Not imported');
-  await waitFor(() => expect(approveButton()).toBeEnabled());
-  fireEvent.change(choice, { target: { value: 'identifier' } });
-  await waitFor(() => expect(approveButton()).toBeEnabled());
-  fireEvent.click(approveButton());
-  await waitFor(() =>
-    expect(createdProfiles(api)[0].layout.columns).toEqual([
-      DAY_FIRST,
-      { role: 'value', time_column: 0 },
-      { role: 'identifier' },
-    ])
-  );
-});
-
-it('marks only the series run data would withhold, and still approves', async () => {
+it('marks only the series excluded from calculations and allows approval', async () => {
   const [admitted] = readings.series;
   api.on('post', PREVIEW, {
     ...readings,
@@ -165,8 +108,10 @@ it('marks only the series run data would withhold, and still approves', async ()
 
   await waitFor(() => expect(approveButton()).toBeEnabled());
   const rows = within(screen.getByRole('region', { name: 'Readings' })).getAllByRole('row');
-  expect(within(rows[1]).queryByText(/^Withheld/)).not.toBeInTheDocument();
-  expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
+  expect(within(rows[1]).queryByText(/^Excluded from calculations/)).not.toBeInTheDocument();
+  expect(
+    within(rows[2]).getByText('Excluded from calculations · Reported unit missing')
+  ).toBeVisible();
 });
 
 it('explains how to repair a missing time column without offering a dead-end choice', async () => {

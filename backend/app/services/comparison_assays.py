@@ -22,7 +22,6 @@ from app.services.channel_summaries import summarize_readings
 from app.services.comparison_treatments import ComparisonTraces, TreatmentAssayReadings
 from app.services.run_companions import (
     AssayDescriptors,
-    admitted_assays,
     assay_eligibility_rows,
     assay_quality_rows,
     assay_selection,
@@ -93,6 +92,8 @@ class _AssayGroup:
     name: str
     points: list[AssayPoint] = field(default_factory=list)
     non_numeric_count: int = 0
+    last_missing: float = -np.inf
+    last_measured: float = -np.inf
     missing_point_count: int = 0
     treatment_readings: TreatmentAssayReadings | None = None
     retain_points: bool = True
@@ -101,18 +102,24 @@ class _AssayGroup:
     summary_usable: bytearray = field(default_factory=bytearray)
 
     def add(self, result: AssayResult, sample: Sample, *, available: bool) -> None:
-        value = result.canonical_value_numeric if available else None
+        value = result.canonical_value_numeric if available and result.censoring is None else None
         numeric = value is not None and isfinite(value)
         if not numeric:
             self.non_numeric_count += int(available)
-            if self.treatment_readings is None:
-                return
         source_hours, hours, instant, time, missing = place_sample(
             sample.sample_time_hours, sample.sample_ts_utc, self.descriptor.view
         )
         if missing is not None:
             self.missing_point_count += int(numeric)
             return
+        sample_at = (
+            time if time is not None else instant.timestamp() if instant is not None else None
+        )
+        if available and sample_at is not None and result.quality in DEFAULT_QUALITY_FILTER:
+            if numeric:
+                self.last_measured = max(self.last_measured, sample_at)
+            else:
+                self.last_missing = max(self.last_missing, sample_at)
         if self.treatment_readings is not None and time is not None and isfinite(time):
             self.treatment_readings.append(time, value if numeric else None)
             if not self.retain_points:
@@ -140,6 +147,11 @@ class _AssayGroup:
             )
         )
 
+    def _endpoint(self, summary: SeriesSummary | None) -> SeriesSummary | None:
+        if summary and self.last_missing > self.last_measured:
+            return summary.model_copy(update={"last": None})
+        return summary
+
     def _reduce(self, budget: int) -> PreparedAssaySeries:
         points = self.points
         if self.descriptor.view.frame == "absolute":
@@ -152,7 +164,13 @@ class _AssayGroup:
         values = np.array([point.value for point in points])
         usable = np.array([point.quality in DEFAULT_QUALITY_FILTER for point in points])
         native_hours = np.array([point.run_hours for point in points], dtype=np.float64)
-        summary = _assay_summary(x, values, native_hours, usable)
+        summary = self._endpoint(_assay_summary(x, values, native_hours, usable))
+        if summary and (np.isnan(native_hours) & np.isfinite(values)).any():
+            frame = self.descriptor.view.frame
+            if frame in {"absolute", "anchor_relative"}:
+                summary = summary.model_copy(
+                    update={"hours_basis": "first_sample" if frame == "absolute" else "anchor"}
+                )
         reduction = decimate_series(x, values, budget)
         return PreparedAssaySeries(
             self.descriptor,
@@ -181,7 +199,12 @@ class _AssayGroup:
                 series_diagnostic(
                     AnalysisWarningCode.NON_NUMERIC_SKIPPED,
                     f"Skipped {self.non_numeric_count} assay result(s) for '{self.code}' "
-                    "without numeric canonical values.",
+                    "without numeric canonical values."
+                    + (
+                        " The last sample has no measured value."
+                        if self.last_missing > self.last_measured
+                        else ""
+                    ),
                     **detail,
                 )
             )
@@ -216,11 +239,13 @@ class _AssayGroup:
         if not self.retain_points:
             assert self.treatment_readings is not None
             times, values = self.treatment_readings.columns()
-            self.treatment_readings.summary = _assay_summary(
-                times,
-                values,
-                np.frombuffer(self.summary_run_hours, dtype=np.float64),
-                np.frombuffer(self.summary_usable, dtype=np.bool_),
+            self.treatment_readings.summary = self._endpoint(
+                _assay_summary(
+                    times,
+                    values,
+                    np.frombuffer(self.summary_run_hours, dtype=np.float64),
+                    np.frombuffer(self.summary_usable, dtype=np.bool_),
+                )
             )
             return None
         series = self._reduce(prepared.selection.point_budget)
@@ -286,12 +311,9 @@ def with_comparison_assays(
             str(run_id), metric.code, descriptor, "no_numeric_measurements"
         )
 
-    selected = admitted_assays(independent, reason, selection.qualities)
-    source = (
-        selected
-        if treatments is None
-        else independent.filter(or_(reason.is_(None), reason == RESULT_CENSORED))
-    )
+    source = independent.filter(or_(reason.is_(None), reason == RESULT_CENSORED))
+    if treatments is None:
+        source = source.filter(AssayResult.quality.in_(selection.qualities))
     rows = source.add_columns(Acquisition, Sample).order_by(AssayResult.id).yield_per(1000)
     groups: dict[_AssayKey, _AssayGroup] = {}
     for result, metric, _, _, acquisition, sample in rows:
@@ -315,7 +337,7 @@ def with_comparison_assays(
         groups[key].add(
             result,
             sample,
-            available=result.quality in selection.qualities and result.censoring is None,
+            available=result.quality in selection.qualities,
         )
 
     metric_names = {

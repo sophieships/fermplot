@@ -81,11 +81,32 @@ labels are for planning only and supply no measurement or unit evidence.
 Scientists can save, edit and delete named workspace templates. A preview digest covers the
 source revision and settings. Starting up to 24 drafts checks that digest and writes the batch
 in one command. Default names continue after the highest numbered run with that prefix in the
-workspace. A name conflict rejects the whole batch. The receipt identifies the first draft.
+workspace. A name conflict rejects the whole batch. The receipt identifies the first draft
+and lists the new run IDs in order.
 Each run keeps its own settings and the originating template ID, name and revision. Editing or
 deleting a template leaves those copies intact. Uploading from a draft attaches the file to
-that run. New drafts start unassigned. Once assigned, the experiment's factors govern
-analysis, including when they differ from the copied plan.
+that run.
+
+A follow-up batch selects one experiment revision and a source setup, vessel and planned
+unit per draft. Empty settings are available when starting from a design. The command locks
+the experiment and checks every source digest before binding drafts to free units or creating
+treatment copies. A copy keeps the block and note. It gets a new label, position and reviewed
+planned values. Changing any planned value clears the replicate group, replicate kind and
+design role. A validation role never transfers to a copy. Placement, execution history and
+prediction commitments stay on the original unit. The first assignment starts a planned
+experiment. A refusal rolls back drafts, assignments, planned values and activation together.
+Ordinary drafts start unassigned.
+
+The planner shows copied and planned values together. It uses the plan for matching
+temperature (Celsius), agitation (rpm), pH, strain, medium and feed settings. When a temperature
+or agitation unit matches but the name is unfamiliar, the scientist chooses whether to
+apply that factor to the setpoint. A changed medium leaves out the source medium recipe
+and mixtures that use it. The planner identifies the recipe by the source medium name,
+that name followed by “medium”, or “Medium”. Vessel changes do not scale settings.
+Assigned experiment factors govern analysis. Sampling times are free text for the vessel
+sheet and do not create observations. Browser printing reads the run, its
+current assignment, planned factors and direct seed links. The QR code encodes the same
+address printed on the sheet.
 
 ## Reads, data revisions, and snapshots
 
@@ -95,6 +116,12 @@ command that alters scientific or plot inputs. Scientific reads
 read-only PostgreSQL snapshot returning points, companions, and revisions coherently.
 Browser query keys include `data_revision` so cache invalidation never serves stale series
 data across writes.
+
+Compare lists metrics at default quality on the elapsed-time axis through
+`POST /api/runs/compare/metrics`. Discovery checks channel metadata and eligible
+numeric assays. Where a review or a quality edit can change availability it checks
+row identifiers and sparse status flags together. It never loads time or value
+arrays. The plotted comparison reports exclusions and computes summaries.
 
 ## Command runners, receipts, and audit trail
 
@@ -142,6 +169,14 @@ refusals record refusal entries. The
 application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its
 partitions, with no `UPDATE` or `DELETE`.
 
+A workspace `files:stage` credential is exclusive and capped at technician. It admits
+only `POST /api/source-files`. A per-credential limit runs before body parsing and audit,
+including malformed uploads and denied routes. Every use within the budget records
+a separate credential audit entry before body parsing, including denied operations and
+retries. The staging command checks live authority under a credential share lock before
+committing the file and its creation audit. Reading, promoting and deleting require
+separate human authority.
+
 Audit entries use no in-database hash chain. Chain-head locking serialized concurrent
 writes (up to ~47 s audit INSERT durations under four writers) without stopping a
 database-privileged actor from recomputing hashes. Tamper evidence against database
@@ -152,14 +187,16 @@ administrators requires signed copies outside the database.
 ```mermaid
 flowchart LR
   file[time-series file] --> mem["parse, normalize, validate (in memory)"]
-  mem -->|valid metric + unit| chunks[measurement_channels]
+  mem -->|numeric readings| chunks[measurement_channels]
   chunks --> reads["plots, exports, and scientific responses"]
 ```
 
 - Time-series ingestion parses, normalizes, and validates readings in memory, then writes
   chunked curated `measurement_channels` rows (~100,000 points per chunk) directly while
-  retaining the original uploaded source file. Readings with unresolved or incompatible
-  units produce no curated channel rows and are reported in ingestion diagnostics.
+  retaining the original uploaded source file. An unresolved unit can be stored for
+  display. An incompatible unit is still rejected. Run data keeps reported readings
+  separate from eligible series so scientific queries cannot request them by accident.
+  [Unassigned channels](import-methods.md#unassigned-channels) retain their workspace and source mapping.
 - **Run origin:** `runs.origin_ts_utc` is the instant elapsed hours count from. A person
   declares it, or a successful ingestion derives it from the earliest timestamp in its
   file; a derived origin never replaces a declared one. The first derived origin gives
@@ -201,6 +238,19 @@ flowchart LR
   `GET /api/runs/{run_id}/superseded-snapshots/{job_id}` remain refused). Every export logs
   an `AuditAction.EXPORT` row recording both the owning human principal and, when delegated,
   the delegated credential ID and fingerprint.
+- **Taking out an import.** Preview locks the run then the source and rolls back.
+  Confirmation repeats the checks, records the reason and advances the revision.
+  Removed rows stay outside live tables until restored with their IDs and overrides.
+  Uploads and jobs remain in history. A withdrawn file can be uploaded again.
+  Direct and folder uploads follow moves and replacements to the live source.
+  Other imports or results keep a sample live. Each import records its fields so
+  removal preserves shared fields and corrections. Reprocess legacy assays first.
+  Without a derived zero, timestamped samples recover supplied hours. A returning
+  zero reprojects sample and phase hours. A first import checks supplied hours.
+  Pins and seed links stay with the run. Event files group all sheets by run and
+  filename, retaining row evidence. Linked events block removal.
+  See [withdrawing and restoring files](import-methods.md#withdrawing-and-restoring-files)
+  for the effect on derived time zero and saved results.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.
@@ -262,3 +312,8 @@ and served by nginx (routing `/api` to FastAPI and fallback paths to `index.html
 workspace data is fetched client-side through TanStack Query with per-resource revisioned
 key factories, generated OpenAPI response types, and shared receipt/idempotency hooks
 ([`frontend/README.md`](../frontend/README.md)).
+
+### Comparing daily exports
+
+[Source changes](import-methods.md#comparing-daily-exports) cover version comparison,
+replacing or moving a file, and rereading the original bytes with another layout.

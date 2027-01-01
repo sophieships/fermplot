@@ -236,7 +236,7 @@ describe('the cohort summary, panels and presets', () => {
       within(table)
         .getAllByRole('row')
         .slice(1)
-        .map((row) => within(row).getAllByRole('cell')[0].textContent);
+        .map((row) => within(row).getByText(/^run_[ab]$/).textContent);
 
     expect(order()).toEqual(['run_a', 'run_b']);
     const header = within(table).getByRole('columnheader', { name: /Product Concentration/ });
@@ -517,7 +517,7 @@ describe('the cohort summary, panels and presets', () => {
 
   it('offers Custom only once the plotted metrics match no preset, already selected', async () => {
     const base = comparison([series(RUN_A), series(RUN_B)]);
-    api.on('post', COMPARE, {
+    serveCompare(api, {
       ...base,
       metrics: [
         ...base.metrics,

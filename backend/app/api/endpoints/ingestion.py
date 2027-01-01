@@ -38,12 +38,12 @@ from app.models.domain import (
     AuditAction,
     CommandReceipt,
     DataSource,
+    DataSourceKind,
     IngestionJob,
     Run,
     TargetType,
     UploadedFile,
 )
-from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionAcceptedResponse,
@@ -52,11 +52,13 @@ from app.schemas.ingestion import (
     IngestionJobListResponse,
     IngestionJobSummary,
     IngestionResult,
+    ReprocessPayload,
     RunIngestionHistoryResponse,
 )
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.ingestion_failure_messages import safe_failure_message
+from app.services.metric_mapping_commands import apply_layout_choice
 from app.services.run_commands import locked_run
 from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import (
@@ -135,7 +137,8 @@ def _job_detail(
         failure_kind=getattr(job, "failure_kind", None),
         error_code=_error_code(job),
         safe_error_message=_safe_error_message(job),
-        retry_allowed=_retry_allowed(job, principal),
+        removed=data_source.removed_at is not None,
+        retry_allowed=data_source.removed_at is None and _retry_allowed(job, principal),
         result=result,
         curation_action_id=(job.step_details or {}).get("worker", {}).get("curation_action_id"),
         job_attempt=getattr(job, "job_attempt", 0) or 0,
@@ -380,7 +383,7 @@ def _visible_source(db: Session, principal: Principal, source_id: UUID) -> DataS
         .filter(DataSource.id == source_id)
         .first()
     )
-    if data_source is None:
+    if data_source is None or data_source.source_kind == DataSourceKind.EVENTS:
         raise workspace_not_found()
     return data_source
 
@@ -422,7 +425,9 @@ def _stage_retry(db: Session, context: CommandContext, job_id: UUID) -> CommandR
     return CommandResult(202, "ingestion_job", job.id, None, None)
 
 
-def _stage_reprocess(db: Session, context: CommandContext, source_id: UUID) -> CommandResult:
+def _stage_reprocess(
+    db: Session, context: CommandContext, source_id: UUID, mapping_id: UUID | None = None
+) -> CommandResult:
     """Queue a new reprocess generation for a source with no active one."""
     data_source = _visible_source(db, context.actor, source_id)
     run = locked_run(db, context, data_source.run_id)
@@ -430,6 +435,9 @@ def _stage_reprocess(db: Session, context: CommandContext, source_id: UUID) -> C
     refuse_reinterpreted_source(
         db, run.id, data_source.checksum, data_source.interpretation_fingerprint
     )
+    if mapping_id is not None:
+        for other in apply_layout_choice(db, context, source_id, mapping_id):
+            _stage_reprocess(db, context, other)
     job = enqueue_audited_reprocess_job(db, context, data_source)
     return CommandResult(202, "ingestion_job", job.id, None, None)
 
@@ -475,7 +483,7 @@ def reprocess_data_source(
     request: Request,
     response: Response,
     data_source_id: str,
-    payload: ChangeReasonPayload,
+    payload: ReprocessPayload,
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
@@ -493,7 +501,9 @@ def reprocess_data_source(
             path={"data_source_id": str(source_uuid)},
             body=payload.model_dump(mode="json"),
         ),
-        handler=lambda context: _stage_reprocess(db, context, source_uuid),
+        handler=lambda context: _stage_reprocess(
+            db, context, source_uuid, payload.apply_mapping_to_layout
+        ),
         check_visibility=lambda: _visible_source(db, actor, source_uuid),
         source_of=lambda: source_uuid,
     )

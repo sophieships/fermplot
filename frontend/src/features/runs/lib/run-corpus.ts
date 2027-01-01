@@ -14,6 +14,7 @@ export const OPTIONAL_DETAILS = [
   ['ph', 'Target pH'],
   ['agitation_rpm', 'Target agitation (rpm)'],
   ['planned_feeds', 'Planned feeds'],
+  ['planned_sampling_times', 'Sampling times'],
   ['planned_metrics', 'Planned metrics and units'],
   ['design_conditions', 'Source design factors'],
   ['tags', 'Tags'],

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.assay_rows import ParsedAssayRow
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, SampleImport
 from app.services.assay_sample_metadata import ResolvedSampleMetadata
@@ -191,3 +196,64 @@ def reconcile_assay_sample(
         sample.sample_time_hours = assay_sample_hours(
             row_number, sample, origin, origin_declared=origin_declared
         )
+
+
+def group_endpoint_readings(rows: Sequence[ParsedAssayRow]) -> dict[str, list[dict[str, Any]]]:
+    """Keep untimed cells on their source even if another file later dates the sample."""
+    endpoints: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if row.is_endpoint:
+            endpoints.setdefault(row.sample_code, []).append(
+                {
+                    "row_number": row.row_number,
+                    "field": row.source_field,
+                    "name": row.analyte,
+                    "value": row.value,
+                    "unit": row.unit or None,
+                    "quality": row.quality,
+                }
+            )
+    return endpoints
+
+
+def stage_sample_import(
+    db: Session,
+    sample: Sample,
+    job_id: UUID,
+    data_source_id: str,
+    reported: dict[str, Any],
+    endpoints: list[dict[str, Any]] | None,
+) -> None:
+    """Persist the association without transferring ownership of the physical sample."""
+    db.add(
+        SampleImport(
+            reported=reported,
+            endpoint_readings=endpoints,
+            sample_id=sample.id,
+            data_source_id=data_source_id,
+            ingestion_job_id=job_id,
+        )
+    )
+    db.flush()
+
+
+def reported_sample_fields(
+    db: Session, sample: Sample | None, metadata: ResolvedSampleMetadata
+) -> dict[str, Any]:
+    """Keep source facts before reconciliation derives hours or fills another sample."""
+    facts = asdict(metadata)
+    if metadata.sample_ts_utc is not None:
+        facts["sample_ts_utc"] = metadata.sample_ts_utc.isoformat()
+    if sample is not None and sample.source_type != "csv_upload":
+        prior = db.scalar(select(SampleImport.reported).where(SampleImport.sample_id == sample.id))
+        facts["manual"] = (
+            prior["manual"]
+            if prior is not None and "manual" in prior
+            else [
+                key
+                for key, value in sample_metadata_snapshot(sample).items()
+                if value is not None
+                and not (key == "withdrawal_kind" and sample.kind_origin["kind"] == "default_rule")
+            ]
+        )
+    return facts

@@ -32,19 +32,25 @@ from app.core.layout_profile import (
     LAYOUT_PROFILE_INVALID,
     LayoutProfile,
     LayoutRefusal,
+    RecordingClock,
+    Sheet,
     answer,
     list_series,
     parse_profile,
-    propose,
+    propose_sheet,
+    read_sheet,
+    row_questions,
 )
 from app.core.nucleoview import NucleoViewOptions
-from app.core.source_interpretation import SourceInterpretation
+from app.core.source_interpretation import SourceInterpretation, current_interpretation
+from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.core.vi_cell_xr import ViCellXrOptions
 from app.db.database import get_db
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import SourcePreviewJob
 from app.schemas.auth import Principal
 from app.schemas.source_files import SourceFilePreview, SpecifiedSchemaUpload
+from app.services.assay_csv_header import TIME_COLUMNS, header_has_assay_columns
 from app.services.channel_rules import revision_rules
 from app.services.source_preview_jobs import preview_request, verified_result
 from app.services.source_profile_tables import revision_layout
@@ -326,13 +332,41 @@ class UploadLayout(NamedTuple):
 QUESTIONS = {"clock_review_required", "clock_reset_repeated", "sample_results_conflict"}
 
 
+def _check_plain_assay(sheet: Sheet, names: list[str], timezone: str | None) -> None:
+    # The plain assay reader has exactly one value column, even for numeric repeat labels.
+    # Either time field may be blank when a file supplies both.
+    for p, name in enumerate(names):
+        if name in TIME_COLUMNS and any(row_questions(sheet, [p], [names.index("value")])):
+            raise LayoutRefusal(
+                "sample_results_conflict", "Choose which sample result to keep.", {}
+            )
+    if "sample_timestamp" not in names:
+        return
+    column = names.index("sample_timestamp")
+    profile = current_interpretation("assay", timezone)
+    clock = RecordingClock(b"", None, utc_now())
+    for index, cells in sheet.all_rows():
+        if not (raw := cells[column].strip()):
+            continue
+        try:
+            stamp = parse_timestamp(raw, profile, row_number=index + 1, column_name=names[column])
+        except TimestampParseError:
+            continue
+        clock.place(stamp, index + 1, column)
+
+
 def check_questions(data: bytes, profile: LayoutProfile | None, timezone: str | None) -> None:
     """Check only complete delimited samples available from the checksum pass."""
     if not data or data.startswith(b"PK") or (profile and profile.container.kind != "delimited"):
         return
     try:
         if profile is None:
-            proposal = propose(data)
+            sheet = read_sheet(data)
+            names = [name.strip().casefold() for name in sheet.header]
+            if header_has_assay_columns(names):
+                _check_plain_assay(sheet, names, timezone)
+                return
+            proposal = propose_sheet(sheet)
             if any(q.kind == "sample_result" for q in proposal.questions):
                 raise LayoutRefusal(
                     "sample_results_conflict", "Choose which sample result to keep.", {}

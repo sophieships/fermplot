@@ -208,8 +208,6 @@ class _Execution:
         reason: str,
         name: str,
         time: str,
-        *,
-        withhold: bool = False,
     ) -> None:
         self.omissions.record(
             ("source_excluded", reason),
@@ -219,7 +217,6 @@ class _Execution:
             p,
             self.table.where(index, p),
             time,
-            withhold=withhold,
         )
 
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
@@ -314,7 +311,7 @@ class _Execution:
         time_text = cell_text(cells[time_position])
         if (reason := self.marks.exclusion(index, position, cells)) is not None:
             self.excluded_reading = True
-            self._exclude(index, position, text, reason, name, time_text, withhold=True)
+            self._exclude(index, position, text, reason, name, time_text)
             return
         if when is None:
             when = self._refuse(
@@ -439,9 +436,7 @@ class _Execution:
                     **self.counts,
                     **({"sample_codes": self.samples.codes} if self.samples.codes else {}),
                     **self.omissions.accounting(),
-                    **(
-                        {"gap_intervals": bounds} if (bounds := self.omissions.gaps(origin)) else {}
-                    ),
+                    **({"gap_intervals": bounds} if (bounds := self.omissions.gaps()) else {}),
                     **(self.recording.report if self.recording is not None else {}),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,

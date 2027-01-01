@@ -13,9 +13,9 @@ import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import { RunQualityCell } from '../components/run-quality-cell';
 import { RunSparkline } from '../components/run-sparkline';
-import type { runsTableFeatures } from '../components/runs-table';
 import type { GroupedRow } from './grouping';
 import { metricColumnWidth } from './metric-column-width';
+import type { runsTableFeatures } from './run-columns';
 import { summaryUnavailableLabel } from './summary-availability';
 
 const helper = createColumnHelper<typeof runsTableFeatures, GroupedRow>();
@@ -141,6 +141,13 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           );
         }
         const value = entry ? valueFor(entry, column) : undefined;
+        if (value === null && column.aggregation === 'last' && metric?.skipped_readings) {
+          return (
+            <span className="text-muted-foreground text-xs">
+              Last reading missing · {metric.skipped_readings} skipped
+            </span>
+          );
+        }
         if (typeof value !== 'number') {
           return (
             <span
@@ -157,7 +164,17 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           );
         }
         const text = formatColumnValue(value, decimals);
-        return text === NO_VALUE ? NO_SUMMARY : <ColumnValue text={text} places={places} />;
+        if (text === NO_VALUE) return NO_SUMMARY;
+        return (
+          <>
+            <ColumnValue text={text} places={places} />
+            {metric?.skipped_readings ? (
+              <span className="text-muted-foreground block text-xs">
+                {metric.skipped_readings} skipped
+              </span>
+            ) : null}
+          </>
+        );
       },
     });
   });

@@ -1,4 +1,4 @@
-import { DownloadExcel } from '@/components/download-excel';
+import { DownloadExcel, type MeetingSheetReader } from '@/components/download-excel';
 import type { EvidenceOption } from '@/features/artifacts/index';
 import { SaveEvidenceDialog } from '@/features/boards';
 import type { CohortPanel } from '../lib/compare-cohort';
@@ -18,13 +18,18 @@ import {
 type SelectionProps = Omit<TreatmentSelection, 'comparison' | 'drawn' | 'metricNames'> & {
   comparison: CompareSelection['comparison'] | null;
   loading: boolean;
+  meeting?: MeetingSheetReader;
   overlayCodes: readonly string[] | null;
 };
 export function CompareSaveSelection(props: SelectionProps) {
   return (
     <>
       {props.comparison && (
-        <DownloadExcel disabled={props.loading} selection={props.comparison.request} />
+        <DownloadExcel
+          meeting={props.meeting}
+          disabled={props.loading}
+          selection={props.comparison.request}
+        />
       )}
       <SaveSelection {...props} />
     </>

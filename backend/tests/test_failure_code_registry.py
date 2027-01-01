@@ -61,6 +61,7 @@ _CODE_SOURCES = (
     "core/withdrawal_kinds.py",
     "services/acquisitions.py",
     "services/assay_csv.py",
+    "services/assay_csv_header.py",
     "services/assay_samples.py",
     "services/channel_rules.py",
     "services/curation/remap_handler.py",

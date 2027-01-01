@@ -50,6 +50,7 @@ class RunSummaryMetricValue(ResponseModel):
     series_count: int = Field(default=0, ge=0)
     unavailable_reason: RunSummaryUnavailableReason | None = None
     excluded_observation_count: int = Field(default=0, ge=0)
+    skipped_readings: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
     value: Optional[FiniteFloat] = None
     unit: Optional[str] = None
     tie_count: Optional[int] = Field(

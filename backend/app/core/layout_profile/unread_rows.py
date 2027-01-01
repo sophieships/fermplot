@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Sequence
-from datetime import datetime
 from typing import Any
 
-from app.core.elapsed import elapsed_hours
 from app.core.layout_profile.cells import When, moment
 from app.core.layout_profile.columns import UNREAD_TEXTS
 from app.core.layout_profile.grammar import MAX_COLUMNS, UnreadRows
@@ -157,16 +155,15 @@ class Omissions:
             else:
                 self.intervals.setdefault(channel, []).append((previous, when))
 
-    def gaps(self, origin: datetime | None) -> dict[str, list[tuple[float, float]]]:
-        def hour(when: When) -> float:
-            if isinstance(when, ParsedTimestamp):
-                assert origin is not None
-                return elapsed_hours(when.utc, origin)
-            return when
+    def gaps(self) -> dict[str, list[tuple[float | str, float | str]]]:
+        """Keep each boundary in the source frame because the run origin can move."""
+
+        def native(when: When) -> float | str:
+            return when.utc.isoformat() if isinstance(when, ParsedTimestamp) else when
 
         open_ended = self.unbounded.union(*self.pending.values())
         return {
-            name: [(hour(a), hour(b)) for a, b in bounds]
+            name: [(native(a), native(b)) for a, b in bounds]
             for name, bounds in self.intervals.items()
             if name not in open_ended
         }
@@ -216,11 +213,7 @@ class Omissions:
         position: int,
         where: dict[str, str],
         time_text: str,
-        *,
-        withhold: bool = True,
     ) -> None:
-        if withhold:
-            self.channels.add(channel)
         group = self._group(*key, where)
         group["count"] += 1
         if self.offset is not None:

@@ -2124,54 +2124,6 @@
       },
       {
         "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 47,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 51,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 58,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 65,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 51,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 58,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 63,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
         "startColumn": 24,
         "endColumn": 65,
         "lineCount": 1
@@ -2686,24 +2638,6 @@
       },
       {
         "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 59,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
         "startColumn": 19,
         "endColumn": 72,
         "lineCount": 1
@@ -2780,24 +2714,6 @@
       }
     ],
     "tests/test_integration_metric_catalog_recovery.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 54,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 58,
-        "lineCount": 1
-      },
       {
         "rule": "missing-union-attribute",
         "startColumn": 19,
@@ -5338,18 +5254,6 @@
       }
     ],
     "tests/test_response_preview.py": [
-      {
-        "rule": "unknown-argument",
-        "startColumn": 58,
-        "endColumn": 81,
-        "lineCount": 1
-      },
-      {
-        "rule": "unknown-argument",
-        "startColumn": 58,
-        "endColumn": 83,
-        "lineCount": 1
-      },
       {
         "rule": "missing-union-attribute",
         "startColumn": 11,

@@ -34,7 +34,7 @@ check_space() {
     (( available >= 8388608 )) || die "Free at least 8 GiB on Docker's disk."
 }
 
-# Compose gives exported settings precedence even over an explicit --env-file.
+# Exported settings override --env-file.
 compose() (
     cd "$project"
     if [[ -f tls/compose.yml ]]; then set -- -f tls/compose.yml "$@"; fi
@@ -88,6 +88,9 @@ MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:$owner@db:5432/fermplot
 DATABASE_URL=postgresql+psycopg://fermplot_app:$runtime@db:5432/fermplot
 JWT_SECRET=$jwt
 EMAIL_BACKEND=disabled
+FERMPLOT_LAB_INSTALL=1
+FEATURE_ARTIFACTS_ENABLED=true
+FEATURE_REPORTS_ENABLED=true
 EOF
 }
 
@@ -118,7 +121,6 @@ services:
 EOF
 }
 
-# Split the /24 between the original and candidate networks.
 check_networks() {
     local subnet=${FERMPLOT_SUBNET:-} base=0 name offset=0 range
     if [[ -n $active ]]; then

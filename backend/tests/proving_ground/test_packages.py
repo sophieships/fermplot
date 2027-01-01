@@ -66,3 +66,74 @@ job="Review the second measurement"
     key = read_key(lab / "2")
     assert set(key.readings) == {"1/meter.tsv", "2/meter2.tsv"}
     assert key.left_out[0].file == "1/meter.tsv"
+
+
+def test_private_coordinates_and_pending_assignment(tmp_path):
+    lab = tmp_path / "cups"
+    lab.mkdir()
+    (lab / "lab.toml").write_text("""
+story="Two containers"
+job="Find the last valid sample"
+duration_h=10
+[files."meter.csv"]
+kind="meter"
+[[steps]]
+job="Check the container"
+[[steps]]
+job="Discard the contaminated sample"
+""")
+    for step in ["1", "2"]:
+        folder = lab / step
+        (folder / "files").mkdir(parents=True)
+        (folder / "files/meter.csv").write_text("Sample,Signal\n")
+        point = dict(
+            vessel="Copper",
+            metric="Signal",
+            unit="g/L",
+            row=2,
+            column=2,
+            time=int(step) + 1,
+            value=0.25,
+            sample=step,
+        )
+        key: dict[str, object] = dict(readings={"meter.csv": [point]}, answers=[], left_out=[])
+        if step == "1":
+            key["questions"] = ["Which container?"]
+            key["defer"] = {"meter.csv": [2]}
+            key["readings"] = {"meter.csv": [point, dict(point, sample="bad", row=3)]}
+        else:
+            key.update(
+                private_inputs=True,
+                withdrawn=["bad"],
+                answers=[
+                    dict(
+                        vessel="Copper",
+                        metric="Last hour",
+                        unit="h",
+                        time=3,
+                        value=3,
+                        tolerance=0,
+                        calculation="Read the last hour",
+                        inputs=["Signal"],
+                    )
+                ],
+            )
+        (folder / "truth.json").write_text(json.dumps(key))
+    tasks, *_ = build_tasks(tmp_path, ["cups"], tmp_path, False)
+    assert tasks[0]["brief"]["vessels"] == {}
+    assert "Which container?" not in json.dumps(tasks[0]["brief"])
+    assert tasks[1]["brief"]["requested"] == [
+        dict(
+            vessel="Copper",
+            metric="Last hour",
+            label="Last hour",
+            code=None,
+            unit="h",
+            calculation="Read the last hour",
+        )
+    ]
+    first = read_key(lab / "1")
+    assert [p.sample for p in first.readings["1/meter.csv"]] == ["bad"]
+    resolved = read_key(lab / "2")
+    assert not resolved.pending
+    assert [p.sample for points in resolved.readings.values() for p in points] == ["1", "2"]

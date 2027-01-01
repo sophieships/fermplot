@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import {
-  DEFAULT_METRIC_PRESET,
   METRICS_PARAM,
   type MetricPresetId,
   PRESET_PARAM,
@@ -82,14 +81,16 @@ export function useRunPlotParams(): RunPlotParams {
     metrics,
     xMode: parseXMode(search[X_PARAM]),
     layoutMode: parseLayoutMode(search[LAYOUT_PARAM]),
-    showAll: search[SHOW_ALL_PARAM] === '1',
+    showAll:
+      search[SHOW_ALL_PARAM] === '1' ||
+      (metrics === null && search[PRESET_PARAM] == null && search[SHOW_ALL_PARAM] == null),
     pointHour: Number.isFinite(pointHour) && metrics?.length === 1 ? pointHour : null,
     pointCell,
     showInvalidated: search.invalidated === '1',
     logMetrics,
     setPreset: (preset) =>
       write({
-        [PRESET_PARAM]: preset === DEFAULT_METRIC_PRESET ? null : preset,
+        [PRESET_PARAM]: preset,
         [METRICS_PARAM]: null,
         [SHOW_ALL_PARAM]: null,
         ...CLEAR_POINT,
@@ -104,7 +105,7 @@ export function useRunPlotParams(): RunPlotParams {
     setLayoutMode: (mode) => write({ [LAYOUT_PARAM]: mode === 'panels' ? null : mode }),
     setShowAll: (showAll) =>
       write({
-        [SHOW_ALL_PARAM]: showAll ? '1' : null,
+        [SHOW_ALL_PARAM]: showAll ? '1' : '0',
         [METRICS_PARAM]: null,
         ...CLEAR_POINT,
       }),

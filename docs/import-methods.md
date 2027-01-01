@@ -1,5 +1,22 @@
 # Reading time-series exports
 
+## Unassigned channels
+
+A channel without an assigned metric belongs to the same workspace, source
+mapping and acquisition as any other channel. Its private column label never enters
+the shared catalog. PostgreSQL requires the source mapping and forbids a metric
+version, unit binding, review or evidence until reprocessing assigns the metric.
+Only the run plot and export include those channels. A saved layout decision is
+scoped to the source workspace and the parser, header, column and units.
+
+## Untimed sample readings
+
+Untimed sample or well readings stay on the sample import association with their
+original source rows, labels and units. This scopes replacement to a single source
+generation. Another file that dates the same physical sample cannot turn the untimed
+values into timed results. The run snapshot bounds the table like other companions
+and the export streams all readings.
+
 ## Coverage and calculation gaps
 
 A reviewed layout keeps each usable reading on its own clock. When a cell cannot be
@@ -9,13 +26,20 @@ Blank rows and rows outside the selection provide no evidence of coverage. A clo
 restart or a change of vessel still requires a corrected layout.
 
 The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. When a time is known, an unreadable value retains
-its time and original text with no number. For an unreadable clock, increasing
-neighboring times bound its possible interval. A missing timestamp cannot be localized to a calculation
-window. The affected channel is therefore withheld across its full span from response and
-balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
-An omitted peak could otherwise lower a maximum by the entire observed range. No value
-is imputed. Unaffected channels retain their original values.
+original text and coordinates. A reading with a known time but no usable value keeps
+the raw text and time. It counts as missing in its window. This includes instrument
+errors and comments in a value column. A row with only unreadable values still
+counts against the readable majority.
+
+If the clock is unreadable, the preceding and following times on the same clock
+bound the gap when they are known and increasing. A calculation overlapping that
+gap is withheld. With no such bounds, the affected channel is withheld for the
+whole source channel. Absolute bounds stay on the instrument clock when the run
+origin moves. Elapsed bounds remain in hours. A gap that only touches a window
+edge does not overlap it because both neighbors are measured. A duplicate timestamp
+could place one more reading exactly at the edge. Without a bound on that value
+there is no finite bound on the effect. A channel with no placed readings is
+matched by metric, as are earlier imports without source-specific intervals.
 
 ## Numbers and limits
 
@@ -32,7 +56,13 @@ Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
 numeric censoring bounds. A non-detect or explicit missing marker such as `#N/A`
-keeps its text and time. An empty cell supplies no endpoint candidate. Compare warns when any sample of the metric was omitted.
+keeps its text and time. An empty cell supplies no endpoint candidate. Compare
+reports the count of skipped results. A missing final sample leaves the final
+value empty even if an earlier sample has a number. The nearest-time comparison
+also checks unread readings before selecting a value. A non-detect with no numeric
+limit counts as an unknown left limit for a study. A measured endpoint supersedes
+an earlier limit for last-value and event methods evaluated from version 7 onward.
+Earlier stored results keep the stricter censoring check.
 
 ## Dates and elapsed time
 
@@ -57,7 +87,49 @@ Single-segment, tab-separated LabVIEW exports with a relative time axis use elap
 seconds. Comments remain in the source report. A disconnected probe marked `-9999`
 in this format supplies no numeric value.
 
+## Withdrawing and restoring files
+
+Taking out or restoring a file recomputes derived time zero from the earliest remaining
+timestamped source. Elapsed-only measurements and declared origins stay fixed. Other
+timestamped readings and sample times shift by the full difference between origins.
+If no timestamped source remains, the derived zero is cleared. Saved results retain
+their original input revision. See [source history](architecture.md#ingestion-layers-channel-rows-and-curation).
+
+## Comparing daily exports
+
+A scientist can check a newer time-series file against an existing source. Matching
+requires the same interpretation, columns, metrics and units. The comparison uses each
+column's original instant or elapsed hour and its reported value before curation.
+Repeated times in one column cannot be paired unambiguously. The review counts
+additions, omissions and changes, and shows old and new values for the first 200 changes. Confirmation either
+keeps both acquisitions or withdraws the earlier generation and reapplies point edits,
+quality marks and deviation notes only to unchanged readings. Kept column mappings
+follow the interpretation. A declared clock alignment stays with the old source.
+Restoring a replaced file withdraws its replacement in the same command.
+
+Moving a file locks both runs in ID order, imports the original bytes with the stored
+interpretation into the destination and withdraws the original generation. Both run
+revisions change together. The original source keeps its run-specific curation.
+Restoring it reverses the move across both runs.
+
+Reading a source again with a different approved profile or time zone reuses the
+retained upload. Its new interpretation has a separate identity. The old generation
+and its corrections stay recoverable. For a small file, a failed read rolls the change back.
+A time zone change includes other assay files connected through shared samples, so
+the affected files can be read and restored together.
+
+For a large file the review warns that confirmation withdraws the original and
+queues a normal ingestion job in the same transaction. Growing exports are estimated
+at the earlier file's readings per byte. Kept mappings follow the same layout.
+Corrections, exclusions, notes, pins and alignment stay with the earlier source.
+After the worker finishes or fails the scientist can restore the previous generation.
+The interim revision has no readings from either version.
+
 ## Repeated sample results
+
+A sample ID that recurs at different times can name a series. For example,
+alternating rows for Flask A and Flask B at hours 0 and 2 prompt a series choice.
+A different sample ID at every time needs no such choice.
 
 Two results compete only when the sample, time and every other label match
 and both rows hold a number for the same analyte. Complementary columns contribute
