@@ -111,6 +111,7 @@ def with_import_history(
         .where(
             UploadedFile.workspace_id == workspace_id,
             DataSource.workspace_id == workspace_id,
+            DataSource.removed_at.is_(None),
             UploadedFile.status != UploadedFileStatus.FAILED,
             path.in_(paths),
         )

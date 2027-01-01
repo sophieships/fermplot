@@ -74,10 +74,19 @@ def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
         MeasurementPointOverride.data_source_id == source.id
     )
     results = db.query(AssayResult).filter(AssayResult.data_source_id == source.id)
-    samples = (
-        db.query(Sample)
+    sample_corrections, endpoint_readings = db.execute(
+        select(
+            func.count().filter(Sample.correction_history != []),
+            func.coalesce(func.sum(func.jsonb_array_length(SampleImport.endpoint_readings)), 0),
+        )
+        .select_from(Sample)
         .join(SampleImport, Sample.id == SampleImport.sample_id)
-        .filter(SampleImport.data_source_id == source.id)
+        .where(SampleImport.data_source_id == source.id)
+    ).one()
+    channel_readings = db.scalar(
+        select(func.sum(MeasurementChannel.point_count)).where(
+            MeasurementChannel.data_source_id == source.id
+        )
     )
     manifests = select(ArtifactDependency.manifest_id).where(ArtifactDependency.run_id == run.id)
     reports = db.scalars(
@@ -104,12 +113,7 @@ def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
         run_name=run.name,
         filename=source.source_name,
         revision=str(run.data_revision),
-        readings=db.scalar(
-            select(func.sum(MeasurementChannel.point_count)).where(
-                MeasurementChannel.data_source_id == source.id
-            )
-        )
-        or 0,
+        readings=(channel_readings or 0) + endpoint_readings,
         samples=0,
         events=events.count() if events is not None else 0,
         pins=db.query(Note)
@@ -137,7 +141,7 @@ def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
         corrections=(
             points.filter(MeasurementPointOverride.value.is_not(None)).count()
             + results.filter(AssayResult.correction_history != []).count()
-            + samples.filter(Sample.correction_history != []).count()
+            + sample_corrections
             + (
                 events.filter(RunEvent.import_source["edited"].as_boolean()).count()
                 if events is not None

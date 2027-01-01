@@ -10,6 +10,7 @@ from app.db.database import engine
 from app.models.domain import MeasurementType
 from tests.channel_rules_fixtures import apply, rules_upload
 from tests.database_synchronization import _count_statements
+from tests.source_change_fixtures import _confirm, _review
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     PLAIN_CSV,
@@ -114,6 +115,23 @@ def test_a_viewer_can_page_the_sources_pinned_to_a_stale_revision(client, od_pro
         (row["variable_name"], row["ineligibility_reason"], row["count"])
         for row in run_data.json()["eligibility_exclusions"]
     ] == [("od_600", "unit_evidence_unreviewed", 2)]
+
+
+def test_withdrawn_source_keeps_upload_history_but_leaves_rule_review(
+    client, od_profile, profiling
+):
+    headers, _, profile, revision, _, source = od_profile
+    change = f"/api/data-sources/{source['data_source_id']}/change"
+    remove, _ = _review(client, profiling.admin, change)
+    _confirm(client, keyed(profiling.admin), change, remove)
+
+    (entry,) = _profile(client, headers, profile)["revisions"]
+    assert (entry["source_count"], entry["pinned_source_count"]) == (1, 0)
+    path = f"/api/source-profiles/{profile}/revisions/{revision}"
+    assert client.get(path, headers=headers).json()["pinned_source_count"] == 0
+    page = client.get(f"{path}/sources", headers=headers).json()
+    assert page["total"] == 0
+    assert page["data_sources"] == []
 
 
 def test_the_run_checks_each_current_rules_pin_once_per_page(client, od_profile):
