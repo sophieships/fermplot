@@ -21,33 +21,13 @@ from app.core.layout_profile.sniff import (
 from app.core.layout_profile.time_typing import type_time
 from app.core.layout_profile.units import marks_units_row
 from app.core.layout_profile.workbook_cells import shown
-from app.core.layout_profile.workbook_headers import combine
+from app.core.layout_profile.workbook_headers import Candidate, HeaderRows, combine, unlikely_name
 from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
 from app.core.layout_profile.xlsx_parts import SheetKind
 
 TIMED_ROWS = 20
 FEW_ROWS = 40
-HeaderRows = Literal[1, 2]
 Unlikely = Literal["name", "text", "empty", "unreadable"]
-_UNLIKELY_WORDS = frozenset(
-    {
-        "readme",
-        "note",
-        "notes",
-        "description",
-        "descriptions",
-        "calibration",
-        "calibrations",
-        "setting",
-        "settings",
-        "info",
-        "information",
-        "about",
-        "instructions",
-        "legend",
-    }
-)
-_WORD = re.compile(r"[a-z]+")
 _UNIT_MARK = re.compile(r"[%/°µ]|^[(\[].*[)\]]$")
 
 
@@ -57,44 +37,6 @@ def _blank(value: Value) -> bool:
 
 def _valued(value: Value) -> bool:
     return looks_valued(value) if isinstance(value, str) else not isinstance(value, bool)
-
-
-@dataclass(frozen=True)
-class Candidate:
-    """A table a sheet may hold: a header within its first rows over rows of readings.
-
-    Attributes:
-        header_row: The zero-based row the header starts at.
-        header_rows: How many rows the header takes: names, or group labels over names.
-        units: Whether a units row stands below the header.
-        left: The zero-based first column.
-        right: The zero-based last column.
-        last_row: The zero-based last row of readings.
-        timed: Whether a column reads as times.
-        header: The header cells across the columns, a two-row header's joined.
-        groups: Expanded group labels for a two-row header.
-        unit_cells: The units row's cells, when there is one.
-    """
-
-    header_row: int
-    header_rows: HeaderRows
-    units: bool
-    left: int
-    right: int
-    last_row: int
-    timed: bool
-    header: tuple[str, ...]
-    unit_cells: tuple[str, ...] | None
-    groups: tuple[str, ...] | None
-    across: bool = False
-    unnamed: bool = False
-    readings: int = 0
-    review_quality: bool = False
-
-    @property
-    def data_start(self) -> int:
-        """Return the zero-based row below the header and its units row."""
-        return self.header_row + self.header_rows + self.units
 
 
 class SheetCells:
@@ -172,6 +114,14 @@ class SheetCells:
             filled = self.filled(row)
             if not filled:
                 continue
+            if (
+                rows
+                and row > rows[-1] + 1
+                and len(filled) == 1
+                and self._names(row + 1)
+                and not _valued(self.value(row, filled[0]))
+            ):
+                return rows, True, left, right
             if len(filled) >= 2 and not self._data_like(row, filled):
                 return rows, True, left, right
             inside = [column for column in filled if left <= column <= right]
@@ -220,8 +170,7 @@ class SheetCells:
                     self.grid.rows[next_header] == self.grid.rows[top]
                     or (
                         next_header > data[-1] + 1
-                        and named_header([shown(v) for v in self.grid.rows[next_header]])
-                        and named_header([shown(v) for v in self.grid.rows[top]])
+                        and (self._names(next_header) or self._names(next_header + 1))
                     )
                 ):
                     short = False
@@ -249,6 +198,9 @@ class SheetCells:
             unit_cells,
             groups,
             readings=len(data),
+            title=shown(self.value(top - 1, above[0]))
+            if len(above := self.filled(top - 1)) == 1
+            else None,
             review_quality=quality_signal(
                 header, ([shown(self.value(r, c)) for c in range(left, right + 1)] for r in data)
             ),
@@ -261,11 +213,41 @@ class SheetCells:
         assert table is not None
         return table
 
+    def _legend(self, top: int) -> Candidate | None:
+        title = self.filled(top)
+        if len(title) != 1 or self.filled(top - 1) or not self._names(top + 1):
+            return None
+        columns = self.filled(top + 1)
+        header = tuple(shown(self.value(top + 1, c)) for c in range(columns[0], columns[-1] + 1))
+        if named_header(header):
+            return None
+        end = top + 2
+        while filled := self.filled(end):
+            if filled != columns or any(_valued(self.value(end, c)) for c in columns):
+                return None
+            end += 1
+        if end == top + 2:
+            return None
+        return Candidate(
+            top + 1,
+            1,
+            False,
+            columns[0],
+            columns[-1],
+            end - 1,
+            False,
+            header,
+            None,
+            None,
+            title=shown(self.value(top, title[0])),
+        )
+
     def _block(self, top: int) -> list[Candidate]:
         if self._grouping(top) and self._names(top + 1):
             return [c for c in (self.table(top, 2),) if c is not None]
         if not self._names(top):
-            return []
+            legend = self._legend(top)
+            return [legend] if legend else []
         below = top + 1
         header = self.filled(top)
         loose = self._names(below) and not self._unitish(below, top, header[0], header[-1])
@@ -395,9 +377,7 @@ class SheetSurvey:
 
 
 def _unlikely(name: str, cells: SheetCells, candidates: tuple[Candidate, ...]) -> Unlikely | None:
-    words = _WORD.findall(name.casefold())
-    pairs = {f"{a}{b}" for a, b in zip(words, words[1:], strict=False)}
-    if _UNLIKELY_WORDS & ({*words} | pairs):
+    if unlikely_name(name):
         return "name"
     if cells.empty():
         return "empty"

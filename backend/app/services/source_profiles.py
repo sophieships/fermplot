@@ -36,6 +36,7 @@ from app.services.channel_rules import Rules, refuse_stale, revision_rules, rule
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 from app.services.source_profile_examples import Example, read_example
+from app.services.source_profile_names import available_name
 from app.services.source_profile_tables import (
     queue_approved_tables,
     requires_series_review,
@@ -360,7 +361,11 @@ def _new_profile_id(db: Session, workspace_id: UUID, audit: AuditContext, name: 
         .returning(SourceProfile.id)
     )
     if profile_id is None:
-        raise Refusal(RefusalKind.CONFLICT, "source_profile_name_taken")
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            "source_profile_name_taken",
+            suggested_name=available_name(db, workspace_id, name),
+        )
     return profile_id
 
 

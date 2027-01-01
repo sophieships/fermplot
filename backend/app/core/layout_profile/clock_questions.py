@@ -2,10 +2,12 @@
 
 import re
 
-from app.core.gas_references import is_setpoint_label
+from app.core.layout_profile.cells import CellRejected, moment, read_time
 from app.core.layout_profile.column_names import INSTRUMENT
-from app.core.layout_profile.proposal import Cell, Option, Question
+from app.core.layout_profile.columns import Timestamp
+from app.core.layout_profile.proposal import Option, Question
 from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
+from app.core.layout_profile.sections import names_clock
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number, time_role, type_time
 from app.core.layout_profile.units import header_unit, time_unit
@@ -78,36 +80,59 @@ def clocks_for(position: int, clocks: list[int]) -> list[int]:
     return sorted(run)
 
 
-def identifier_question(
-    constants: list[int],
-    clocks: list[int],
-    long: bool,
-    filled: list[Cells],
-    decimal: str,
-    header: tuple[str, ...],
-) -> Question:
-    named = {f"columns.{p}": {"role": "identifier"} for p in constants}
-    options = [Option("identifier", "Identifier", named)]
-    sets: dict[str, dict[str, dict[str, str | int]]] = {
-        k: {} for k in ("value", "setpoint", "unread")
-    }
-    evidence = []
-    for p in constants:
-        path = f"columns.{p}"
-        row, text = next(iter(filled[p]))
-        evidence.append(Cell(row + 1, p, text))
-        numeric = is_number(text, decimal)
-        if not numeric or long:
-            sets["unread"][path] = {"role": "unread", "reason": "other" if numeric else "text"}
-        else:
-            fitting = clocks_for(p, clocks)
-            if len(fitting) == 1:
-                sets["value"][path] = {"role": "value", "time_column": fitting[0]}
-            if is_setpoint_label(header[p]) or re.search(
-                r"(?<![a-z])target(?![a-z])", header[p], re.I
-            ):
-                sets["setpoint"][path] = {"role": "unread", "reason": "setpoint"}
-    options.extend(Option(key, key.title(), roles) for key, roles in sets.items() if roles)
-    return Question(
-        "", "identifier", tuple(constants), tuple(options), tuple(evidence), per_column=True
-    )
+def preferred_clock(
+    sheet: Sheet, filled: list[Cells], typings: dict[int, TimeTyping], decimal: str
+) -> int | None:
+    """Prefer a complete named clock when every shared time agrees."""
+    if len(typings) != 2:
+        return None
+    left, right = sorted(typings)
+    if right != left + 1:
+        return None
+    count = len(sheet.packed.indices) if sheet.packed else len(sheet.rows)
+    candidates = [p for p in typings if names_clock(sheet.header[p]) and len(filled[p]) == count]
+    if not candidates:
+        return None
+    primary = candidates[0]
+    other = right if primary == left else left
+    clock = typings[primary].time
+    alternate = typings[other].time
+    if clock is None or alternate is None or count < 2:
+        return None
+    equivalent = clock.kind == alternate.kind
+    previous = None
+    spare = iter(filled[other])
+    point = next(spare, None)
+    for index, text in filled[primary]:
+        try:
+            current = moment(
+                read_time(
+                    clock,
+                    text,
+                    decimal=decimal,
+                    zone="UTC",
+                    row_number=index + 1,
+                    column_name=sheet.header[primary],
+                )
+            )
+            if previous is not None and current <= previous:
+                return None
+            previous = current
+            if point and point[0] == index:
+                if isinstance(clock, Timestamp) and text != point[1]:
+                    # A naive timestamp and an offset time can coincide only in the test zone.
+                    equivalent = False
+                equivalent &= current == moment(
+                    read_time(
+                        alternate,
+                        point[1],
+                        decimal=decimal,
+                        zone="UTC",
+                        row_number=index + 1,
+                        column_name=sheet.header[other],
+                    )
+                )
+                point = next(spare, None)
+        except CellRejected:
+            return None
+    return primary if equivalent else None

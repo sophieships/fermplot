@@ -21,6 +21,7 @@ import {
 import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
 import type { ReviewFile } from '../lib/upload-destination';
 import { ControllerClockQuestion } from './controller-clock-question';
+import { LayoutDefaults } from './layout-defaults';
 import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
@@ -103,7 +104,7 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
     onSplit,
   } = props;
   const { stagedId, inspection, proposal, draft, preview } = review;
-  const approval = useProfileApproval(stagedId);
+  const approval = useProfileApproval(stagedId, review.setName);
   const stem = file.name.replace(/\.[^.]+$/, '');
   const { name, setName } = review;
   const working = busy || approval.busy;
@@ -307,6 +308,14 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
         blocks={stale ? [] : current?.preview.accounting?.block_sample}
         timeColumns={timeColumns(draft, proposal)}
       />
+      {review.tableConfirmed && (
+        <LayoutDefaults
+          proposal={proposal}
+          header={header?.cells ?? []}
+          answers={review.answers}
+          onAnswer={review.answer}
+        />
+      )}
       {proposal.questions
         .filter(
           (question) =>

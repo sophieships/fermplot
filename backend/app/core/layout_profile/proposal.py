@@ -121,11 +121,13 @@ class Proposal:
             answer's ``sets`` replace them.
         questions: The questions whose answers complete the profile.
         evidence: The cells behind settled fields, by path.
+        defaults: Editable decisions already in fields. The first option is selected.
     """
 
     fields: Mapping[str, Any]
     questions: tuple[Question, ...]
     evidence: Mapping[str, tuple[Cell, ...]]
+    defaults: tuple[Question, ...] = ()
 
 
 def _invalid(message: str, **context: object) -> LayoutRefusal:
@@ -225,11 +227,19 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
             has no grammar 1 profile; ``layout_profile_invalid`` when the answered
             fields are not a grammar 1 profile.
     """
-    known = {question.id for question in proposal.questions}
+    known = {question.id for question in (*proposal.questions, *proposal.defaults)}
     unknown = sorted(set(answers) - known)
     if unknown:
         raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
     fields = dict(proposal.fields)
+    clock = None
+    for decision in proposal.defaults:
+        if decision.id in answers:
+            fields.update(_applied(decision, answers[decision.id]))
+            if decision.kind == "time_column":
+                clock = next(
+                    c for c in decision.columns if fields[f"columns.{c}"]["role"] == "time"
+                )
     for question in proposal.questions:
         if question.kind == "sample_result" and any(
             fields.get(f"columns.{cell.column}", {}).get("role") == "series_key"
@@ -245,6 +255,10 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
             if path.startswith("columns.") and "series" in value:
                 value = {**fields[path], **value}
             fields[path] = value
+    if clock is not None:
+        for path, role in fields.items():
+            if path.startswith("columns.") and role["role"] == "value":
+                fields[path] = {**role, "time_column": clock}
     return parse_profile(canonical_bytes(_document(fields), UTF8_COMPACT))
 
 
@@ -260,7 +274,7 @@ def across_question(
         evidence = (Cell(row + 1, 0, f"Row {row + 1} left out of readings · {example}"),)
     down = Option("down", "Time down the first column", {}, table=Table(sheet, top + 1))
     question = Question("orientation", "shape", (), (option, down), evidence)
-    return Proposal({**draft.fields, **fields}, (question, *draft.questions), draft.evidence)
+    return replace(draft, fields={**draft.fields, **fields}, questions=(question, *draft.questions))
 
 
 def numbered(questions: list[Question]) -> tuple[Question, ...]:

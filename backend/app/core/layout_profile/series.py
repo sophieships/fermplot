@@ -4,29 +4,24 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from itertools import chain, islice
 
-from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
-from app.core.layout_profile.clock_review import FIRST_YEAR
-from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
-from app.core.layout_profile.columns import TimeEncoding, Timestamp
+from app.core.layout_profile.column_names import SAMPLE_NAME, STATE_NAME, VESSEL_NAME
+from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.joint_keys import combined
-from app.core.layout_profile.label_review import Labels
+from app.core.layout_profile.label_review import Clock, Labels, instants, sample_prefix, seed_stage
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
-from app.core.strict_timestamp import ParsedTimestamp
 
 MAX_CANDIDATES = 12
 _GROUP = re.compile(r"^(?:site|block|strain|replicate)(?:[ _-]?(?:id|no|number))?$", re.I)
 EVIDENCE_BREAKS = 5
-_NO_MARKERS: frozenset[str] = frozenset()
 
 MAX_LABELS = 65_536
-Clock = tuple[int, str | None]
 
 
 def series_question(
@@ -40,29 +35,6 @@ def series_question(
     """Offer keys for varying labels even when the clock never breaks."""
     header = sheet.header
 
-    def instants(index: int, cells: list[str]) -> Iterator[tuple[Clock, float]]:
-        for position, encoding in clocks.items():
-            text = cells[position]
-            if is_missing(text, _NO_MARKERS):
-                continue
-            if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
-                text = join_clock(text, cells[encoding.clock_column])
-            try:
-                when = read_time(
-                    encoding,
-                    text,
-                    decimal=decimal,
-                    zone="UTC",
-                    row_number=index + 1,
-                    column_name="",
-                )
-            except CellRejected:
-                continue
-            # A reset reaches clock review before it can be mistaken for a second vessel.
-            if isinstance(when, ParsedTimestamp) and when.utc.year < FIRST_YEAR:
-                continue
-            yield (position, None if tag is None else cells[tag].strip()), moment(when)
-
     identifiers = [
         i for i, h in enumerate(header) if VESSEL_NAME.fullmatch(h) or _GROUP.fullmatch(h)
     ]
@@ -75,8 +47,12 @@ def series_question(
     first: dict[tuple[int, str], tuple[str, ...]] = {}
     breaks = 0
     restart = None
+    complete = len(clocks) == 1
     for index, cells in sheet.all_rows():
-        if index in labels.excluded or (clocks and not any(cells[p].strip() for p in clocks)):
+        if index in labels.excluded:
+            continue
+        if clocks and not any(cells[p].strip() for p in clocks):
+            complete = False
             continue
         if samples:
             instant = tuple(cells[p] for p in clocks)
@@ -88,7 +64,9 @@ def series_question(
         for c, values in distinct.items():
             if len(values) <= MAX_LABELS:
                 values[cells[c].strip()] = None
-        for clock, when in instants(index, cells):
+        valid = False
+        for clock, when in instants(clocks, decimal, tag, index, cells):
+            valid = True
             previous = last.get(clock)
             if previous is None:
                 if len(last) >= MAX_LABELS:
@@ -104,6 +82,7 @@ def series_question(
                     if cells[c].strip() != previous[1][c].strip():
                         explained[c] += 1
             last[clock] = when, cells
+        complete &= valid
     group = [c for c in identifiers if len(distinct[c]) > 1] or identifiers[:1]
     if group and all("" not in distinct[c] for c in group):
         starts = []
@@ -112,7 +91,7 @@ def series_question(
             if i in labels.references:
                 continue
             key = tuple(row[c].strip() for c in group)
-            for (clock, _), when in instants(i, row):
+            for (clock, _), when in instants(clocks, decimal, tag, i, row):
                 if when == 0 and prior.get((key, clock), 0) > 0:
                     if not starts or starts[-1] != i:
                         starts.append(i)
@@ -137,7 +116,15 @@ def series_question(
         if c in grouping or ("" not in distinct[c] and 1 < len(distinct[c]) <= breaks + 1)
     ]
     if samples:
-        pool = [c for c in pool if c in returns]
+        # A specimen code does not disqualify a separate label that explains a clock reset.
+        pool = [
+            c
+            for c in pool
+            if c in returns
+            or (c in labels.columns and header[c].casefold() == "unit")
+            or (restart is not None and c in grouping and c not in samples)
+            or (restart is None and (c in samples or STATE_NAME.fullmatch(header[c])))
+        ]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
         raise too_many_labels()
     if len(grouping) > MAX_CANDIDATES:
@@ -151,7 +138,7 @@ def series_question(
             if index in labels.excluded:
                 continue
             key = tuple(cells[c].strip() for c in columns)
-            for clock, when in instants(index, cells):
+            for clock, when in instants(clocks, decimal, tag, index, cells):
                 if (prior := latest.get((clock, key))) is not None and when <= prior:
                     return False
                 latest[clock, key] = when
@@ -161,6 +148,23 @@ def series_question(
 
     viable = [c for c in pool if (c in grouping and restart is None) or clean([c])]
     pool = [c for c in pool if c not in samples or c in viable]
+    optional = (
+        {
+            c
+            for c in samples - labels.repeated
+            if len({sample_prefix(v) for v in distinct[c] if v}) == 1
+        }
+        if clocks and not breaks
+        else set()
+    )
+    if complete and not breaks and tag is None:
+        optional.update(
+            c
+            for c in grouping
+            if STATE_NAME.fullmatch(header[c]) and not any(seed_stage(v) for v in distinct[c])
+        )
+    if any(c not in optional for c in viable):
+        viable = [c for c in viable if c not in optional]
     if not viable and restart is None:
         return None
     options: list[Option] = []
@@ -188,6 +192,16 @@ def series_question(
                 {},
             ),
         )
+    if viable and optional.issuperset(viable):
+        columns = tuple(sorted(viable))
+        default = Option("none", "One run · labels not imported", {"series": None})
+        shown_labels = tuple(
+            Cell(sheet.header_index + 1, c, ", ".join(k for k in distinct[c] if k)) for c in columns
+        )
+        labels.defaults.append(
+            Question("series", "series", columns, (default, *options[:-1]), shown_labels)
+        )
+        return None
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))
     if not evidence:

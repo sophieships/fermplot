@@ -81,6 +81,18 @@ def _fingerprints(revision_id: str, job_id: str) -> tuple[str | None, str | None
         return revision, source.layout_fingerprint
 
 
+def test_inspection_and_concurrent_name_conflicts_suggest_a_free_name(profiling, client):
+    headers = profiling.session()
+    example = _staged(client, headers, "reader.csv", EXAMPLE)
+    for name in ["reader", "reader 2"]:
+        assert _propose(client, headers, example, LAYOUT, name=name).status_code == 201
+    later = _staged(client, headers, "reader.csv", LATER)
+    assert _inspect(client, headers, later)["suggested_profile_name"] == "reader 3"
+    conflict = _propose(client, headers, later, LAYOUT, name="reader")
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["suggested_name"] == "reader 3"
+
+
 def test_a_later_file_of_a_reviewed_layout_matches_exactly_and_ingests_under_it(profiling, client):
     headers = profiling.session()
     profile_id, revision_id = _approved_revision(

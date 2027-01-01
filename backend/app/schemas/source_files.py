@@ -168,6 +168,9 @@ class ProposalRead(Closed):
     fields: dict[str, Any]
     questions: list[QuestionRead]
     evidence: dict[str, list[SourceCellRead]]
+    defaults: list[QuestionRead] = Field(
+        default_factory=list, description="Editable choices, selected option first."
+    )
 
 
 class UnitRef(Closed):
@@ -225,6 +228,7 @@ class TableRead(Closed):
     last_row: int
     first_column: str
     last_column: str
+    title: str | None = Field(default=None, exclude_if=lambda value: value is None)
     timed: bool
 
 
@@ -269,6 +273,7 @@ class SourceFileInspection(Closed, ResponseModel):
     )
     has_resolved_metric: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     vessels: list[str] = Field(default_factory=list, exclude_if=lambda values: not values)
+    suggested_profile_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
     proposal: ProposalRead | None
     channels: list[ChannelCandidatesRead]
     refusal: SourceFileRefusalRead | None

@@ -90,7 +90,7 @@ export function useLayoutReview(
   );
   const [route, setRoute] = useState<MatchRoute>(restored?.route ?? 'matches');
 
-  const [name, setName] = useState(restored?.profileName ?? file.name.replace(/\.[^.]+$/, ''));
+  const [editedName, setName] = useState(restored?.profileName);
   const inspectionOf = (target: TableChoice) => inspectionOptions(scopeKey, stagedId, target);
   const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
   // The table shown changes only once its inspection is in: a refused choice keeps the last one.
@@ -101,6 +101,8 @@ export function useLayoutReview(
 
   const choiceKey = JSON.stringify([choice.sheet, choice.headerRow]);
   const answers = answered[choiceKey] ?? NO_ANSWERS;
+  const name =
+    editedName ?? inspection.data?.suggested_profile_name ?? file.name.replace(/\.[^.]+$/, '');
   const proposal = inspection.data?.proposal ?? null;
   const container = inspection.data?.container ?? null;
   const unknownContainer =

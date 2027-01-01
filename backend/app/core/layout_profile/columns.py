@@ -19,7 +19,9 @@ UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
 
 ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other", "setpoint", "flag", "side", "labview_comment"]
+UnreadReason = Literal[
+    "constant", "text", "comment", "other", "setpoint", "flag", "side", "labview_comment"
+]
 TimestampFormat = Literal[
     "iso8601",
     "dd.mm.yyyy hh:mm:ss",
@@ -239,6 +241,8 @@ class UnreadColumn(GrammarModel):
 
     role: Literal["unread"]
     reason: UnreadReason
+    unit_text: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    one_run: bool = Field(default=False, exclude_if=lambda value: not value)
     repeated: bool = Field(default=False, exclude_if=lambda value: not value)
 
 

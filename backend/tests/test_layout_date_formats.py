@@ -236,3 +236,24 @@ def test_a_day_column_is_the_clock(header):
     data = f"{header},pH\n0,7\n1.5,6.8\n".encode()
     records = execute(data, answer(propose(data), {}), timezone="UTC")["raw_records"]
     assert [row["time_hours"] for row in records] == [0, 36]
+
+
+@pytest.mark.parametrize("name", ["Draws to date (mL)", "Update count", "Clockwise RPM"])
+def test_incidental_clock_terms_leave_measurements_intact(name):
+    data = f"Time (h),{name}\n0,2\n1,4".encode()
+    records = execute(data, answer(propose(data), {}), timezone=None)["raw_records"]
+    assert [(r["time_hours"], r["value_numeric"]) for r in records] == [(0, 2), (1, 4)]
+
+
+def test_explicit_elapsed_clock_does_not_need_a_time_of_day_choice():
+    data = b"Elapsed,DO (%)\n00:10:00,22\n00:30:00,30"
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert result["raw_records"][1]["time_hours"] == 0.5
+
+
+def test_equivalent_clocks_are_editable_but_conflicting_clocks_require_a_choice():
+    data = b"Time (h),Time (min),pH\n0,0,6\n1,60,7"
+    draft = propose(data)
+    assert answer(draft, {}).positions("time") == [0]
+    assert answer(draft, {"clock": "1"}).positions("time") == [1]
+    assert [q.kind for q in propose(data.replace(b"60", b"45")).questions] == ["time_column"]

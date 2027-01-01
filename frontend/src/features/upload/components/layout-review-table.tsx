@@ -255,6 +255,7 @@ export function LayoutReviewTable({
                 className="accent-primary mt-1"
               />
               <span>
+                {entry.table.title && <span>{entry.table.title} · </span>}
                 <span className="font-mono">
                   {entry.sheet === sheet
                     ? tableSpan(entry.table)
@@ -262,6 +263,10 @@ export function LayoutReviewTable({
                 </span>
                 <span className="text-muted-foreground block text-xs">
                   {tableFacts(entry.table)}
+                  {review.tableConfirmed &&
+                    !isChosen(entry) &&
+                    entry.table.title &&
+                    ' · Not imported'}
                 </span>
               </span>
             </label>

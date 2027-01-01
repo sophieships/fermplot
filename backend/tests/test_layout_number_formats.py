@@ -119,3 +119,12 @@ def test_text_percentages_reject_plain_values_and_header_suffixes_preserve_units
     assert records[1]["channel_descriptor"]["repeat"] == "2"
     assert records[2]["value_numeric"] == 0.3
     assert records[2]["channel_descriptor"]["scale"] == "x10"
+
+
+def test_comma_delimited_readings_offer_grouping_without_requiring_it():
+    data = b"Time (h),pH\n0,7.123\n1,7.456"
+    draft = propose(data)
+    result = execute(data, answer(draft, {}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7.123, 7.456]
+    grouped = execute(data, answer(draft, {"decimal": "grouping"}), timezone=None)
+    assert [r["value_numeric"] for r in grouped["raw_records"]] == [7123, 7456]

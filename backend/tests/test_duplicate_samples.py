@@ -10,9 +10,16 @@ BODY = b"0,V01-S01,21.143,0\n1,V01-S02,21.099,0.005\n"
 DRAW = b"1.95,V01-S03,20.857,0.033\n"
 
 
+def _one_run(data):
+    draft = propose(data)
+    (series,) = draft.questions
+    assert series.kind == "series"
+    return answer(draft, {series.id: "none"})
+
+
 def test_sugar_panel_keeps_the_first_copy_and_reports_the_second_in_both_readers():
     data = HEADER + BODY + DRAW + DRAW
-    layout = answer(propose(data), {})
+    layout = _one_run(data)
     result = execute(data, layout, timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [
         21.143,
@@ -41,14 +48,14 @@ def test_sugar_panel_keeps_the_first_copy_and_reports_the_second_in_both_readers
 def test_a_conflicting_sample_requires_one_real_row_and_the_choice_cannot_follow_a_new_value():
     data = HEADER + BODY + DRAW + DRAW.replace(b"0.033", b"0.034")
     draft = propose(data)
-    (q,) = draft.questions
+    series, q = draft.questions
     assert [o.label for o in q.options] == [
         "Row 4 · Acetate (g/L) 0.033",
         "Row 5 · Acetate (g/L) 0.034",
     ]
     with pytest.raises(LayoutRefusal, match="not answered"):
-        answer(draft, {})
-    resolved = answer(draft, {q.id: "5"})
+        answer(draft, {series.id: "none"})
+    resolved = answer(draft, {series.id: "none", q.id: "5"})
     result = execute(data, resolved, timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]][-2:] == [20.857, 0.034]
     (group,) = result["metadata"]["accounting"]["omissions"]
@@ -91,13 +98,13 @@ def test_labeled_replicates_at_the_same_time_keep_their_individual_results():
 
 def test_complementary_samples_keep_both_analytes_and_skip_only_a_selected_cell():
     data = HEADER + BODY.splitlines(keepends=True)[0] + b"1,S2,18,\n1,S2,,0.4\n"
-    layout = answer(propose(data), {})
+    layout = _one_run(data)
     result = execute(data, layout, timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]][-2:] == [18, 0.4]
     data += b"1,S2,19,\n"
     proposal = propose(data)
-    (q,) = proposal.questions
-    result = execute(data, answer(proposal, {q.id: "3"}), timezone=None)
+    series, q = proposal.questions
+    result = execute(data, answer(proposal, {series.id: "none", q.id: "3"}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]][-2:] == [18, 0.4]
 
 
@@ -106,7 +113,7 @@ def test_complementary_samples_keep_both_analytes_and_skip_only_a_selected_cell(
 )
 def test_source_labels_distinguish_results(label, a, b, value):
     data = f"Time (h),Sample Name,Glucose (g/L),{label}\n0,S1,24,{a}\n1,S2,18,{a}\n1,S2,{value},{b}\n".encode()
-    rows = execute(data, answer(propose(data), {}), timezone=None)["raw_records"]
+    rows = execute(data, _one_run(data), timezone=None)["raw_records"]
     assert [r["value_numeric"] for r in rows] == [24, 18, value]
 
 
@@ -132,7 +139,7 @@ def test_repeating_sample_labels_can_separate_flasks(sample, rows):
 @pytest.mark.parametrize("marker", ["NA", "ND", "<0.1", ""])
 def test_missing_or_censored_values_do_not_compete(marker):
     data = HEADER + f"0,S1,20.1,{marker}\n0,S1,{marker},0.1\n1,S2,19,0.2\n".encode()
-    result = execute(data, answer(propose(data), {}), timezone=None)
+    result = execute(data, _one_run(data), timezone=None)
     assert [
         r["value_numeric"] for r in result["raw_records"] if r["value_numeric"] is not None
     ] == [20.1, 0.1, 19, 0.2]
@@ -141,14 +148,14 @@ def test_missing_or_censored_values_do_not_compete(marker):
 def test_id_and_name_together_identify_one_sample():
     data = b"Time (h),Sample ID,Sample Name,Glucose (g/L)\n9,L-001,F1 1h,20\n10,L-002,F1 2h,18\n10,L-002,F1 2h,12\n"
     draft = propose(data)
-    (q,) = draft.questions
-    chosen = answer(draft, {q.id: "4"})
+    series, q = draft.questions
+    chosen = answer(draft, {series.id: "none", q.id: "4"})
     assert [r["value_numeric"] for r in execute(data, chosen, timezone=None)["raw_records"]] == [
         20,
         12,
     ]
     exact = data.replace(b",12", b",18")
-    read = execute(exact, answer(propose(exact), {}), timezone=None)
+    read = execute(exact, _one_run(exact), timezone=None)
     assert read["metadata"]["accounting"]["omissions"][0]["items"][0]["note"] == "same as row 3"
 
 

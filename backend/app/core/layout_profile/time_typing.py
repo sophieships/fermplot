@@ -14,6 +14,7 @@ from app.core.layout_profile.cells import (
     join_clock,
     read_time,
     read_value,
+    trailing_unit,
 )
 from app.core.layout_profile.column_names import INSTRUMENT
 from app.core.layout_profile.columns import (
@@ -263,7 +264,11 @@ def _hms(header: str, cells: Cells, shown: _Shown) -> TimeTyping:
             Choice("elapsed_ms", "Minutes and seconds", time_role(minutes)),
         )
         return TimeTyping(None, "time_encoding", choices, shown, encoding)
-    if any(int(text.split(":")[0]) >= 24 for _, text in cells):
+    if re.search(
+        r"(?<![a-z])(?:elapsed|duration|laufzeit|prozesszeit|run time|process time)(?![a-z])",
+        header,
+        re.I,
+    ) or any(int(text.split(":")[0]) >= 24 for _, text in cells):
         return TimeTyping(encoding, evidence=shown)
     choices = (
         Choice("elapsed_hms", "Elapsed h:mm:ss", time_role(encoding)),
@@ -308,18 +313,24 @@ def type_time(
     if matched == len(cells):
         return _hms(header, cells, shown)
     title = without_measured_unit(header)
-    named = (
-        TIME_NAME.search(title) is not None
-        or (
-            header_unit(header) is not None
-            and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
-        )
-        or (
-            unit_cell is not None
-            and time_unit(unit_cell) is not None
-            and header.casefold().endswith(("time", "zeit", "tid"))
-        )
+    unit = trailing_unit(header) or unit_cell
+    if (
+        unit is not None
+        and unit.strip()
+        and time_unit(unit) is None
+        and re.search(r"[%°/]|^(?:[µmk]?g|[µm]?l|rpm|vvm|mbar|bar|kpa|mv|ph)$", unit, re.I)
+    ):
+        return None
+    named = TIME_NAME.search(title) is not None or (
+        header_unit(header) is not None
+        and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
     )
+    if (
+        unit_cell is not None
+        and time_unit(unit_cell) is not None
+        and title.casefold().endswith(("time", "zeit", "tid"))
+    ):
+        named = True
     stamped = STAMP_NAME.search(title) is not None
     numbers = sum(is_number(text, decimal) for _, text in cells)
     if header.casefold() == "tag" and not numbers:

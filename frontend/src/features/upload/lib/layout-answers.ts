@@ -131,6 +131,15 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unanswered = false;
   let unreadable: string | null = null;
   let unknownQuestion = false;
+  let clock: number | null = null;
+  for (const decision of proposal.defaults ?? []) {
+    const option = decision.options.find((item) => item.id === answers[decision.id]);
+    if (!option) continue;
+    Object.assign(fields, option.sets);
+    if (decision.kind === 'time_column') {
+      clock = decision.columns.find((p) => columnRole(fields, p)?.role === 'time') ?? null;
+    }
+  }
   for (const question of proposal.questions) {
     if (!applies(question, fields)) continue;
     if (question.options[0]?.id === 'unplaced' && !fields.series) continue;
@@ -159,6 +168,14 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
           path.startsWith('columns.') && role?.series
             ? { ...asRecord(fields[path]), ...role }
             : value;
+      }
+    }
+  }
+  if (clock !== null) {
+    for (const [path, value] of Object.entries(fields)) {
+      const role = asRecord(value);
+      if (path.startsWith('columns.') && role?.role === 'value') {
+        fields[path] = { ...role, time_column: clock };
       }
     }
   }
